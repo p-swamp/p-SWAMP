@@ -271,3 +271,6 @@ node_modules/
 # modified Nordic44 is committed (CC BY-NC-SA 4.0, see grids/nordic44/README.md).
 grids/*
 !grids/nordic44/
+
+# Corporate CA certificates for local build environment
+k8s/jena/docker/ca-certificates.crt
