@@ -100,7 +100,7 @@ spec:
             - name: PSWAMP_CIM_PATH
               value: /workspace/p-SWAMP/grids/nordic44
             - name: PSWAMP_CIM_URL
-              value: http://$(PSWAMP_OXIGRAPH_HOST):3030/ds
+              value: http://$(PSWAMP_CIM_STORE_HOST):3030/ds
             - name: LAZYCIM_DATA_DIR
               value: /tmp/lazycim
             # Random load variations in the live grid simulation (modules/rtsim-from-cim). Off: stock
@@ -213,7 +213,7 @@ spec:
               value: frame-stats,excursion,islanding-detection,line-outage,n4sid,mode-bank
             # A module that reads the grid (cim = True) reads it here.
             - name: PSWAMP_CIM_URL
-              value: http://$(PSWAMP_OXIGRAPH_HOST):3030/ds
+              value: http://$(PSWAMP_CIM_STORE_HOST):3030/ds
           resources:
             requests:
               cpu: "100m"
@@ -277,7 +277,7 @@ spec:
               value: http://$(PSWAMP_REMOTE_DATA_HOST):8100
             # It reads the sources, and through them the CIM graph (it never writes it).
             - name: PSWAMP_CIM_URL
-              value: http://$(PSWAMP_OXIGRAPH_HOST):3030/ds
+              value: http://$(PSWAMP_CIM_STORE_HOST):3030/ds
             - name: LAZYCIM_DATA_DIR
               value: /tmp/lazycim
           resources:
@@ -499,7 +499,7 @@ metadata:
 data:
   PSWAMP_KAFKA_HOST: p-swamp-kafka
   PSWAMP_REMOTE_DATA_HOST: p-swamp-remote-data-stub
-  PSWAMP_OXIGRAPH_HOST: p-swamp-jena
+  PSWAMP_CIM_STORE_HOST: p-swamp-jena
 ---
 # Jena/Fuseki, TDB2 in an emptyDir (no PVC): the store of the CIM graph. No
 # volume that survives a restart: the server loads the grid into the empty
