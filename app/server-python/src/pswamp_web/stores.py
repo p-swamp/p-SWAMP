@@ -10,8 +10,9 @@ the state machine part; the shapes match, so folding it back as the pure half of
 that class is mechanical.
 """
 
-import time
 from collections import OrderedDict
+
+from pswamp_models.common import AlarmAction
 
 from .wire import Alarm, AlarmEvent
 
@@ -25,7 +26,8 @@ class AlarmStore:
 
     The transitions are p-SWAMP's, from ``AlarmMonitor.run_alarm_consumer``:
     an "init" event opens an alarm as unseen, "not_critical" closes it out,
-    and acknowledging or silencing it are operator actions from the UI.
+    and acknowledging or silencing it are operator actions from the UI, which
+    arrive as ``AlarmAction`` messages (``act``).
     """
 
     _TRANSITIONS = {
@@ -81,18 +83,19 @@ class AlarmStore:
         if event_type == "not_critical":
             alarm["t_end"] = t
 
-    def annotate(self, alarm_id: str, event_type: str, message: str) -> bool:
-        """Record an operator action. Returns False for an unknown alarm."""
-        if alarm_id not in self._alarms:
+    def act(self, action: AlarmAction) -> bool:
+        """Apply an operator's action, at the time it was taken. Returns False for an unknown alarm."""
+        alarm = self._alarms.get(action.alarm_uuid)
+        if alarm is None:
             return False
         self.handle(
             {
-                "uuid": alarm_id,
-                "time_stamp": time.time(),
-                "app": self._alarms[alarm_id]["app_uuid"],
-                "app_name": self._alarms[alarm_id]["app_name"],
-                "type": event_type,
-                "message": message,
+                "uuid": action.alarm_uuid,
+                "time_stamp": action.timestamp,
+                "app": alarm["app_uuid"],
+                "app_name": alarm["app_name"],
+                "type": action.type,
+                "message": action.message,
             }
         )
         return True

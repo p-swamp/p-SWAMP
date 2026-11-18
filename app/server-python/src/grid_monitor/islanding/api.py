@@ -5,9 +5,10 @@ The web counterpart of the desktop's islanding alarm view and alarm overview. Th
 once a second, and are sent when they arrive.
 
 **An alarm is everyone's.** The grid is one, so its alarm list is too: an operator who acknowledges,
-silences or annotates an alarm does so for every viewer, and every open view is sent the change at
-once (``LIVE.nudge``). The commands still say whose browser they come from (``client_id``), as every
-command does: it is in the access log, and it is not authentication.
+silences or annotates an alarm does so for every viewer. The command publishes an ``AlarmAction`` on
+the live run (``LIVE.act``), and every open view is sent the change when the follower hears it back,
+as for an alarm a module raised. The action says whose browser it came from (``client_id``), as every
+command does: it is in the access log and on the message, and it is not authentication.
 
 **An alarm's view reads its capture** (``capture.py``): the measurements from before it was raised
 until after it cleared, which ``LIVE`` keeps for every alarm. Two GETs, since a capture of minutes
@@ -19,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query, WebSocket
 from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, get_logger
 
+from pswamp_models.common import AlarmActionType
 from pswamp_web.pump import serve_updates
 from pswamp_web.wire import AlarmCapture, AlarmCaptureInstant, AlarmList, IslandingState
 
@@ -64,29 +66,40 @@ class AlarmNote(BaseModel):
 #     POST /api/islanding/alarms/<uuid>/acknowledge
 
 
-def _annotate(client_id: str, alarm_uuid: str, event_type: str, message: str) -> None:
-    """Apply one operator event to the alarm, for everyone, or 404."""
-    if not LIVE.alarms.annotate(alarm_uuid, event_type, message):
+ACTION_RESPONSES: dict[int | str, dict] = {
+    404: {"description": "No such alarm in the list."},
+    503: {"description": "The action could not be published on the live run (the broker is unreachable)."},
+}
+
+
+async def _act(client_id: str, alarm_uuid: str, action: AlarmActionType, message: str) -> None:
+    """Publish one operator action on the alarm, for everyone; 404 for an alarm not in the list, 503
+    when the transport would not take it."""
+    try:
+        known = await LIVE.act(alarm_uuid, action, message, client_id)
+    except Exception as error:
+        logger.exception("alarm %s: %s from client %s not published", alarm_uuid, action, client_id)
+        raise HTTPException(status_code=503, detail=f"the action could not be published: {error}") from error
+    if not known:
         raise HTTPException(status_code=404, detail=f"no alarm {alarm_uuid}")
-    logger.info("alarm %s: %s, from client %s", alarm_uuid, event_type, client_id)
-    LIVE.nudge()
+    logger.info("alarm %s: %s, from client %s", alarm_uuid, action, client_id)
 
 
-@router.post("/alarms/{alarm_uuid}/acknowledge", operation_id="islanding_acknowledge")
+@router.post("/alarms/{alarm_uuid}/acknowledge", operation_id="islanding_acknowledge", responses=ACTION_RESPONSES)
 async def acknowledge(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Mark an alarm as seen by an operator."""
-    _annotate(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
+    await _act(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
     return CommandAck(applied="acknowledge")
 
 
-@router.post("/alarms/{alarm_uuid}/silence", operation_id="islanding_silence")
+@router.post("/alarms/{alarm_uuid}/silence", operation_id="islanding_silence", responses=ACTION_RESPONSES)
 async def silence(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Stop an alarm from asserting itself, without resolving it."""
-    _annotate(client_id, alarm_uuid, "silence", "Silenced by operator")
+    await _act(client_id, alarm_uuid, "silence", "Silenced by operator")
     return CommandAck(applied="silence")
 
 
-@router.post("/alarms/{alarm_uuid}/annotate", operation_id="islanding_annotate")
+@router.post("/alarms/{alarm_uuid}/annotate", operation_id="islanding_annotate", responses=ACTION_RESPONSES)
 async def annotate(alarm_uuid: str, client_id: ClientId, body: AlarmNote) -> CommandAck:
     """Attach a free-text operator note to an alarm.
 
@@ -96,7 +109,7 @@ async def annotate(alarm_uuid: str, client_id: ClientId, body: AlarmNote) -> Com
     note = body.message.strip()[:MAX_NOTE]
     if not note:
         raise HTTPException(status_code=422, detail="note is empty")
-    _annotate(client_id, alarm_uuid, "user_message", note)
+    await _act(client_id, alarm_uuid, "user_message", note)
     return CommandAck(applied="annotate")
 
 

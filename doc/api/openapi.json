@@ -4213,6 +4213,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "No such alarm in the list."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4222,6 +4225,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "The action could not be published on the live run (the broker is unreachable)."
           }
         },
         "summary": "Acknowledge",
@@ -4278,6 +4284,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "No such alarm in the list."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4287,6 +4296,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "The action could not be published on the live run (the broker is unreachable)."
           }
         },
         "summary": "Annotate",
@@ -4443,6 +4455,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "No such alarm in the list."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4452,6 +4467,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "The action could not be published on the live run (the broker is unreachable)."
           }
         },
         "summary": "Silence",

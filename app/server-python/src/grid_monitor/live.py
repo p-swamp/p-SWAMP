@@ -9,8 +9,12 @@ whose lifespan starts the shared run; this only reads that run off the transport
 busy, and its results on another, which drops nothing.
 
 Everything runs on the event loop. A panel reads the state here directly, on its own ticker
-(``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``). An operator
-action on an alarm wakes every view with ``nudge``: an alarm is everyone's.
+(``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``).
+
+**An operator's action on an alarm is a message too** (``AlarmAction``): ``act`` publishes it on the
+run, and the alarm list changes when it is heard back, as for a module's ``AlarmEvent``. So the list
+is only ever changed by what is on the run, and whatever follows the run hears every step of an
+alarm's life, the operators' included.
 
 Each alarm gets a capture (``capture.py``): the measurements and islanding assessments from before it
 was raised until after it cleared, kept here whether anyone is watching or not, for its view's slider.
@@ -25,6 +29,7 @@ from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import numpy as np
 from fastapi import WebSocket
@@ -32,6 +37,7 @@ from shared import app_pipeline, get_logger, read_client_id, refuse_socket, tran
 
 from pswamp_core.pipeline import live_key
 from pswamp_core.subscription import Overflow
+from pswamp_models.common import AlarmAction, AlarmActionType
 from pswamp_models.common import AlarmEvent as AlarmMessage
 from pswamp_models.islanding_detection import IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageResult, MeasuredCurrent
@@ -125,7 +131,7 @@ class LiveGrid:
         with (
             link.subscribe(PmuFrame, app=PIPELINE.app, key=KEY, overflow=Overflow.DROP_OLDEST, maxsize=FRAME_BACKLOG) as frames,
             link.subscribe(
-                PlayerStatus, *PIPELINE.results, app=PIPELINE.app, key=KEY, overflow=Overflow.GROW
+                PlayerStatus, AlarmAction, *PIPELINE.results, app=PIPELINE.app, key=KEY, overflow=Overflow.GROW
             ) as results,
         ):
             await asyncio.gather(self._frames(frames), self._results(results))
@@ -169,11 +175,25 @@ class LiveGrid:
             )
             self.captures.keep(lambda uuid: uuid in self.alarms)
             self._wake(ALARMS)
+        elif isinstance(message, AlarmAction):
+            if self.alarms.act(message):
+                self._wake(ALARMS)
         elif isinstance(message, LineOutageResult):
             self._status(message, message.result.status)
             self._windows[message.app.name] = float(message.parameters.get("window_s", 0.0))
             if self._outages(message):
                 self._wake(LINE_OUTAGE)
+
+    async def act(self, alarm_uuid: str, type: AlarmActionType, message: str, client_id: str) -> bool:
+        """Publish an operator's action on an alarm, for everyone; False, and nothing published, for
+        an alarm not in the list. The list changes when the action is heard back (``handle``)."""
+        if alarm_uuid not in self.alarms:
+            return False
+        action = AlarmAction(
+            timestamp=datetime.now(UTC), alarm_uuid=alarm_uuid, type=type, message=message, client_id=client_id
+        )
+        await transport().publish(action, app=PIPELINE.app, key=KEY)
+        return True
 
     def _capture(self, alarm: AlarmMessage) -> None:
         """Start an alarm's capture as it is raised, reaching back over the window of the module that

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from pswamp_core.cim import SAMPLE_GRID, CimSettings, open_store, stage
-from pswamp_models.common import AlarmEvent, AppIdentity
+from pswamp_models.common import AlarmAction, AlarmEvent, AppIdentity
 from pswamp_models.islanding_detection import IslandingDetectionBody, IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageBody, LineOutageChange, LineOutageResult, MeasuredCurrent
 from pswamp_models.pmu import PmuFrame, PmuHeader
@@ -238,4 +238,24 @@ def test_an_alarm_s_operator_actions_are_everyone_s(server):
         assert server.post("/api/islanding/alarms/al-test/acknowledge?client_id=5103").status_code == 200
         status = lambda m: next(a["status"] for a in m["alarms"]["alarms"] if a["uuid"] == "al-test")  # noqa: E731
         assert status(receive_until(theirs, lambda m: status(m) == "acknowledged"))  # another client sees it
+        assert server.post("/api/islanding/alarms/al-test/annotate?client_id=5103", json={"message": " a note "}).status_code == 200
+        events = lambda m: next(a["events"] for a in m["alarms"]["alarms"] if a["uuid"] == "al-test")  # noqa: E731
+        last = receive_until(theirs, lambda m: events(m)[-1]["type"] == "user_message")
+        assert events(last)[-1]["message"] == "a note"
     assert server.post("/api/islanding/alarms/no-such/silence?client_id=5103").status_code == 404
+
+
+def test_an_operator_action_is_applied_when_it_is_heard_on_the_run(server):
+    """The list changes by what is on the run, not by the POST: an action that arrives from
+    anywhere else (another server's operator, a replay of a recording) is applied the same way."""
+    from grid_monitor.live import LIVE
+
+    LIVE.handle(AlarmEvent(timestamp=T0, alarm_uuid="al-heard", app=APP, type="init", status="Emergency", message="test"))
+    later = T0 + timedelta(seconds=3)
+    LIVE.handle(AlarmAction(timestamp=later, alarm_uuid="al-heard", type="silence", message="Silenced", client_id="9"))
+    alarm = next(a for a in LIVE.alarms.list() if a.uuid == "al-heard")
+    assert alarm.status == "silenced"
+    assert alarm.events[-1].t == later.timestamp()  # when it was done, not when it was heard
+    # One for an alarm this list does not hold is dropped, as a POST for it is refused.
+    LIVE.handle(AlarmAction(timestamp=later, alarm_uuid="al-unknown", type="silence", message="", client_id="9"))
+    assert "al-unknown" not in LIVE.alarms

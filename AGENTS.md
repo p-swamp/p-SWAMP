@@ -874,8 +874,13 @@ simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
   nothing. From them it keeps the measurement window, the latest islanding
   assessment, the alarm list (`pswamp_web.stores.AlarmStore`), the outage log,
   each module's status (from its results) and the feed's. The panels read that
-  state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`, and an
-  operator action on an alarm wakes every view (`LIVE.nudge()`). `accept(ws)` is
+  state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`.
+  **An operator's action on an alarm is a message on the run** (`AlarmAction`, in
+  `pswamp_models.common` beside `AlarmEvent`): the command publishes it
+  (`LIVE.act`, 404 for an alarm not in the list) and the list changes when the
+  follower hears it back, as for an alarm a module raised. So the list is changed
+  only by what is on the run, and whatever follows the run (a recorder) hears every
+  step of an alarm's life. Don't apply an action in the POST handler. `accept(ws)` is
   how every panel's socket opens: it checks `?client_id=` (1008 without one) and
   accepts.
 - **`window.py`** — `MeasurementWindow`: the last 30 s of every column of the
@@ -1116,8 +1121,10 @@ they arrive on no connection, which is what makes them different from the socket
 handler beside them:
 
 - **A command on the grid's state is everyone's.** The alarm list is one, so
-  `islanding/`'s commands change it for every viewer, and wake every view
-  (`LIVE.nudge()`). The command still takes `client_id`, as every command does.
+  `islanding/`'s commands change it for every viewer: each publishes an
+  `AlarmAction` on the live run, and the views wake when `LIVE` hears it back.
+  The command still takes `client_id`, as every command does, and the message
+  carries it.
 - **If the command changes per-connection view state, publish that state.** The
   handler's local `ClientState` is unreachable from a request, so register it in a
   `SessionRegistry` (`pswamp_web/sessions.py`) for the life of the socket and let
@@ -1126,8 +1133,9 @@ handler beside them:
 - **Then decide how the result reaches the screen**, which follows from the
   delivery pattern above: a ticker-driven page needs *nothing* — the next tick
   sees the changed state (`time_window` sets `needs_full` and stops there). An
-  event-driven page must wake its push task explicitly, because an operator
-  action is not an application event; `LIVE.nudge()` is that.
+  event-driven page must wake its push task explicitly when the command changes
+  state no message on the run carries; `LIVE.nudge()` is that. (An alarm action
+  needs neither: it is a message on the run, and wakes the views as one.)
 
 ## Adding a page
 
