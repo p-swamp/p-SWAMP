@@ -280,6 +280,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/islanding/alarms/{alarm_uuid}/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alarm Capture
+         * @description Every station's frequency from before the alarm was raised until after it cleared, or until
+         *     now while it lasts. Thinned to a few thousand points per station; ``capture/at`` has full
+         *     resolution.
+         */
+        get: operations["islanding_alarm_capture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/islanding/alarms/{alarm_uuid}/capture/at": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alarm Capture At
+         * @description The capture's sample at or just before ``t``: every station's frequency and voltage phasor,
+         *     and the islanding assessment in force then. 404 also while the capture holds no sample.
+         */
+        get: operations["islanding_alarm_capture_at"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/islanding/alarms/{alarm_uuid}/silence": {
         parameters: {
             query?: never;
@@ -612,6 +655,91 @@ export interface components {
             t_end: number | null;
             /** T Start */
             t_start: number;
+            /** Uuid */
+            uuid: string;
+        };
+        /**
+         * AlarmCapture
+         * @description An alarm's capture, as its view plots it: every station's frequency from before the alarm
+         *     until after it cleared (or until now, while it lasts). A long capture is thinned: each stretch
+         *     is sent as its minimum and its maximum, so ``t`` has two points per stretch.
+         */
+        AlarmCapture: {
+            /** App Name */
+            app_name: string;
+            /**
+             * Capturing
+             * @description Still growing: the alarm lasts, or cleared less than 10 s ago.
+             */
+            capturing: boolean;
+            /**
+             * F
+             * @description One list per station, parallel to t, in Hz.
+             */
+            f: (number | null)[][];
+            /**
+             * N Samples
+             * @description Samples held, at full resolution.
+             */
+            n_samples: number;
+            /** Sampling Rate */
+            sampling_rate: number;
+            /**
+             * Stations
+             * @description The stations, parallel to f.
+             */
+            stations: string[];
+            /**
+             * T
+             * @description Epoch seconds.
+             */
+            t: (number | null)[];
+            /**
+             * T Alarm End
+             * @description When the alarm cleared; null while it lasts.
+             */
+            t_alarm_end: number | null;
+            /** T Alarm Start */
+            t_alarm_start: number;
+            /**
+             * T From
+             * @description Where the capture starts: before the module's window, before the alarm.
+             */
+            t_from: number;
+            /**
+             * Truncated
+             * @description Cut short at its maximum length.
+             */
+            truncated: boolean;
+            /** Uuid */
+            uuid: string;
+        };
+        /**
+         * AlarmCaptureInstant
+         * @description One sample of an alarm's capture, at full resolution: what its view shows under the slider.
+         */
+        AlarmCaptureInstant: {
+            /** Ang Ref */
+            ang_ref?: number | null;
+            /**
+             * Frequencies
+             * @description Per station, parallel to the capture's stations, in Hz.
+             */
+            frequencies: (number | null)[];
+            /** @description The islanding assessment in force at t. */
+            islanding: components["schemas"]["IslandingResult"] | null;
+            /** Mag Ref */
+            mag_ref?: number | null;
+            /**
+             * Phasors
+             * @description Per station, in volts and radians.
+             */
+            phasors: components["schemas"]["Phasor"][];
+            /**
+             * T
+             * @description The sample's time: at or just before the one asked for.
+             */
+            t: number;
             /** Uuid */
             uuid: string;
         };
@@ -1769,10 +1897,7 @@ export interface components {
             ang: number | null;
             /** Channel */
             channel: string;
-            /**
-             * Island
-             * @default null
-             */
+            /** Island */
             island: number | null;
             /** Mag */
             mag: number | null;
@@ -2794,6 +2919,85 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CommandAck"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    islanding_alarm_capture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alarm_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmCapture"];
+                };
+            };
+            /** @description No capture of that alarm: it is not in the list, or one of the oldest, or raised before the server started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    islanding_alarm_capture_at: {
+        parameters: {
+            query?: {
+                /** @description Epoch seconds; the newest sample when left out. */
+                t?: number | null;
+            };
+            header?: never;
+            path: {
+                alarm_uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmCaptureInstant"];
+                };
+            };
+            /** @description No capture of that alarm: it is not in the list, or one of the oldest, or raised before the server started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

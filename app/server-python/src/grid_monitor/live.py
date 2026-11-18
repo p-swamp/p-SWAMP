@@ -11,6 +11,9 @@ busy, and its results on another, which drops nothing.
 Everything runs on the event loop. A panel reads the state here directly, on its own ticker
 (``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``). An operator
 action on an alarm wakes every view with ``nudge``: an alarm is everyone's.
+
+Each alarm gets a capture (``capture.py``): the measurements and islanding assessments from before it
+was raised until after it cleared, kept here whether anyone is watching or not, for its view's slider.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -46,6 +50,7 @@ from pswamp_web.wire import (
     sample,
 )
 
+from .capture import LEAD_DEFAULT_S, AlarmCaptures
 from .topology import Topology, read_topology
 from .window import MeasurementWindow
 
@@ -67,6 +72,8 @@ FRAME_BACKLOG = 500
 STREAMING_WITHIN = 2.0
 #: Events the outage log keeps.
 OUTAGE_LOG = 100
+#: Islanding assessments kept for a capture's lead (at about one a second, the window's 30 s).
+RECENT_ASSESSMENTS = 60
 
 # What wakes a view.
 ISLANDING, ALARMS, LINE_OUTAGE = "islanding", "alarms", "line_outage"
@@ -103,6 +110,12 @@ class LiveGrid:
         #: One row per module, by name: a run that starts over gets new instances, which replace the old.
         self._statuses: dict[str, tuple[str, _Status]] = {}
         self._header = asyncio.Event()
+        #: Each alarm's measurements, from before it was raised until after it cleared.
+        self.captures = AlarmCaptures()
+        #: Each module's window, as it last reported it, by name: how far back an alarm of it reaches.
+        self._windows: dict[str, float] = {}
+        #: The latest islanding assessments, for a capture's lead.
+        self._recent: deque[IslandingResult] = deque(maxlen=RECENT_ASSESSMENTS)
 
     # --- following the run --------------------------------------------------
 
@@ -120,6 +133,7 @@ class LiveGrid:
     async def _frames(self, frames) -> None:
         async for _, frame in frames:
             self.window.append(frame)
+            self.captures.take_latest(self.window)
             self.frames += 1
             self._last_frame_at = time.time()
             self._header.set()
@@ -137,8 +151,12 @@ class LiveGrid:
         elif isinstance(message, IslandingDetectionResult):
             self._status(message, message.result.status)
             self.islanding = self._islanding(message)
+            self._windows[message.app.name] = self.islanding.parameters.window_length
+            self._recent.append(self.islanding)
+            self.captures.take_result(self.islanding)
             self._wake(ISLANDING)
         elif isinstance(message, AlarmMessage):
+            self._capture(message)
             self.alarms.handle(
                 {
                     "uuid": message.alarm_uuid,
@@ -149,11 +167,30 @@ class LiveGrid:
                     "message": message.message,
                 }
             )
+            self.captures.keep(lambda uuid: uuid in self.alarms)
             self._wake(ALARMS)
         elif isinstance(message, LineOutageResult):
             self._status(message, message.result.status)
+            self._windows[message.app.name] = float(message.parameters.get("window_s", 0.0))
             if self._outages(message):
                 self._wake(LINE_OUTAGE)
+
+    def _capture(self, alarm: AlarmMessage) -> None:
+        """Start an alarm's capture as it is raised, reaching back over the window of the module that
+        raised it; end it when it clears."""
+        t = alarm.timestamp.timestamp()
+        if alarm.type == "init":
+            lead = self._windows.get(alarm.app.name, LEAD_DEFAULT_S)
+            self.captures.start(alarm.alarm_uuid, alarm.app.name, t, lead, self.window)
+            capture = self.captures.get(alarm.alarm_uuid)
+            if capture is not None and capture.n_samples:
+                first = capture.t_from
+                earlier = [r for r in self._recent if r.t < first]
+                # The assessment in force at the capture's start, then every one after it.
+                for result in earlier[-1:] + [r for r in self._recent if r.t >= first]:
+                    capture.take_result(result)
+        elif alarm.type == "not_critical":
+            self.captures.end(alarm.alarm_uuid, t)
 
     def _status(self, result, status: str) -> None:
         self._statuses[result.app.name] = (result.app.uuid, _Status(result.app.name, status, result.timestamp.timestamp(), time.time()))

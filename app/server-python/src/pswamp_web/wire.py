@@ -256,7 +256,9 @@ class Phasor(BaseModel):
     channel: str
     mag: Sample  # volts
     ang: Sample  # radians
-    island: int | None = None  # 0 is the main system
+    # 0 is the main system. No default: the model is in a socket message and an HTTP answer, whose
+    # schemas would otherwise differ on it (api_contract refuses that).
+    island: int | None
 
 
 class PhasorSnapshot(BaseModel):
@@ -386,6 +388,37 @@ class IslandingState(BaseModel):
     type: Literal["state"] = "state"
     islanding: IslandingResult | None = None
     alarms: AlarmList
+
+
+class AlarmCapture(BaseModel):
+    """An alarm's capture, as its view plots it: every station's frequency from before the alarm
+    until after it cleared (or until now, while it lasts). A long capture is thinned: each stretch
+    is sent as its minimum and its maximum, so ``t`` has two points per stretch."""
+
+    uuid: str
+    app_name: str
+    stations: list[str] = Field(description="The stations, parallel to f.")
+    t_from: float = Field(description="Where the capture starts: before the module's window, before the alarm.")
+    t_alarm_start: float
+    t_alarm_end: float | None = Field(description="When the alarm cleared; null while it lasts.")
+    capturing: bool = Field(description="Still growing: the alarm lasts, or cleared less than 10 s ago.")
+    truncated: bool = Field(description="Cut short at its maximum length.")
+    n_samples: int = Field(description="Samples held, at full resolution.")
+    sampling_rate: float
+    t: list[Sample] = Field(description="Epoch seconds.")
+    f: list[list[Sample]] = Field(description="One list per station, parallel to t, in Hz.")
+
+
+class AlarmCaptureInstant(BaseModel):
+    """One sample of an alarm's capture, at full resolution: what its view shows under the slider."""
+
+    uuid: str
+    t: float = Field(description="The sample's time: at or just before the one asked for.")
+    frequencies: list[Sample] = Field(description="Per station, parallel to the capture's stations, in Hz.")
+    phasors: list[Phasor] = Field(description="Per station, in volts and radians.")
+    mag_ref: Sample = None
+    ang_ref: Sample = None
+    islanding: IslandingResult | None = Field(description="The islanding assessment in force at t.")
 
 
 # --- application status -----------------------------------------------------

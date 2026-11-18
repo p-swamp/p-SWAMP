@@ -8,14 +8,19 @@ once a second, and are sent when they arrive.
 silences or annotates an alarm does so for every viewer, and every open view is sent the change at
 once (``LIVE.nudge``). The commands still say whose browser they come from (``client_id``), as every
 command does: it is in the access log, and it is not authentication.
+
+**An alarm's view reads its capture** (``capture.py``): the measurements from before it was raised
+until after it cleared, which ``LIVE`` keeps for every alarm. Two GETs, since a capture of minutes
+at 50 Hz is far too much for one message: the overview, every station's frequency thinned to a few
+thousand points, and one instant at full resolution, what the view's slider is on.
 """
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi import APIRouter, HTTPException, Query, WebSocket
 from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, get_logger
 
 from pswamp_web.pump import serve_updates
-from pswamp_web.wire import AlarmList, IslandingState
+from pswamp_web.wire import AlarmCapture, AlarmCaptureInstant, AlarmList, IslandingState
 
 from ..live import ALARMS, ISLANDING, LIVE, accept
 
@@ -93,3 +98,39 @@ async def annotate(alarm_uuid: str, client_id: ClientId, body: AlarmNote) -> Com
         raise HTTPException(status_code=422, detail="note is empty")
     _annotate(client_id, alarm_uuid, "user_message", note)
     return CommandAck(applied="annotate")
+
+
+# --- an alarm's capture -------------------------------------------------------
+
+
+def _capture_or_404(alarm_uuid: str):
+    capture = LIVE.captures.get(alarm_uuid)
+    if capture is None:
+        raise HTTPException(status_code=404, detail=f"no capture of alarm {alarm_uuid}")
+    return capture
+
+
+CAPTURE_RESPONSES: dict[int | str, dict] = {
+    404: {"description": "No capture of that alarm: it is not in the list, or one of the oldest, or raised before the server started."},
+}
+
+
+@router.get("/alarms/{alarm_uuid}/capture", operation_id="islanding_alarm_capture", responses=CAPTURE_RESPONSES)
+async def alarm_capture(alarm_uuid: str) -> AlarmCapture:
+    """Every station's frequency from before the alarm was raised until after it cleared, or until
+    now while it lasts. Thinned to a few thousand points per station; ``capture/at`` has full
+    resolution."""
+    return _capture_or_404(alarm_uuid).overview()
+
+
+@router.get("/alarms/{alarm_uuid}/capture/at", operation_id="islanding_alarm_capture_at", responses=CAPTURE_RESPONSES)
+async def alarm_capture_at(
+    alarm_uuid: str,
+    t: float | None = Query(default=None, description="Epoch seconds; the newest sample when left out."),
+) -> AlarmCaptureInstant:
+    """The capture's sample at or just before ``t``: every station's frequency and voltage phasor,
+    and the islanding assessment in force then. 404 also while the capture holds no sample."""
+    instant = _capture_or_404(alarm_uuid).at(t)
+    if instant is None:
+        raise HTTPException(status_code=404, detail=f"the capture of alarm {alarm_uuid} holds no sample yet")
+    return instant

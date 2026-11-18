@@ -97,6 +97,9 @@ class AlarmStore:
         )
         return True
 
+    def __contains__(self, alarm_id: object) -> bool:
+        return alarm_id in self._alarms
+
     def list(self) -> list[Alarm]:
         """Newest first, the order the Qt alarm overview shows them in."""
         return [Alarm(**alarm) for alarm in reversed(self._alarms.values())]

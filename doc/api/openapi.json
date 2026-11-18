@@ -60,6 +60,195 @@
         "title": "Alarm",
         "type": "object"
       },
+      "AlarmCapture": {
+        "description": "An alarm's capture, as its view plots it: every station's frequency from before the alarm\nuntil after it cleared (or until now, while it lasts). A long capture is thinned: each stretch\nis sent as its minimum and its maximum, so ``t`` has two points per stretch.",
+        "properties": {
+          "app_name": {
+            "title": "App Name",
+            "type": "string"
+          },
+          "capturing": {
+            "description": "Still growing: the alarm lasts, or cleared less than 10 s ago.",
+            "title": "Capturing",
+            "type": "boolean"
+          },
+          "f": {
+            "description": "One list per station, parallel to t, in Hz.",
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "F",
+            "type": "array"
+          },
+          "n_samples": {
+            "description": "Samples held, at full resolution.",
+            "title": "N Samples",
+            "type": "integer"
+          },
+          "sampling_rate": {
+            "title": "Sampling Rate",
+            "type": "number"
+          },
+          "stations": {
+            "description": "The stations, parallel to f.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stations",
+            "type": "array"
+          },
+          "t": {
+            "description": "Epoch seconds.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "T",
+            "type": "array"
+          },
+          "t_alarm_end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the alarm cleared; null while it lasts.",
+            "title": "T Alarm End"
+          },
+          "t_alarm_start": {
+            "title": "T Alarm Start",
+            "type": "number"
+          },
+          "t_from": {
+            "description": "Where the capture starts: before the module's window, before the alarm.",
+            "title": "T From",
+            "type": "number"
+          },
+          "truncated": {
+            "description": "Cut short at its maximum length.",
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "uuid": {
+            "title": "Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "app_name",
+          "stations",
+          "t_from",
+          "t_alarm_start",
+          "t_alarm_end",
+          "capturing",
+          "truncated",
+          "n_samples",
+          "sampling_rate",
+          "t",
+          "f"
+        ],
+        "title": "AlarmCapture",
+        "type": "object"
+      },
+      "AlarmCaptureInstant": {
+        "description": "One sample of an alarm's capture, at full resolution: what its view shows under the slider.",
+        "properties": {
+          "ang_ref": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ang Ref"
+          },
+          "frequencies": {
+            "description": "Per station, parallel to the capture's stations, in Hz.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Frequencies",
+            "type": "array"
+          },
+          "islanding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IslandingResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The islanding assessment in force at t."
+          },
+          "mag_ref": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mag Ref"
+          },
+          "phasors": {
+            "description": "Per station, in volts and radians.",
+            "items": {
+              "$ref": "#/components/schemas/Phasor"
+            },
+            "title": "Phasors",
+            "type": "array"
+          },
+          "t": {
+            "description": "The sample's time: at or just before the one asked for.",
+            "title": "T",
+            "type": "number"
+          },
+          "uuid": {
+            "title": "Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "t",
+          "frequencies",
+          "phasors",
+          "islanding"
+        ],
+        "title": "AlarmCaptureInstant",
+        "type": "object"
+      },
       "AlarmList": {
         "properties": {
           "alarms": {
@@ -2314,7 +2503,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Island"
           },
           "mag": {
@@ -2337,7 +2525,8 @@
           "station",
           "channel",
           "mag",
-          "ang"
+          "ang",
+          "island"
         ],
         "title": "Phasor",
         "type": "object"
@@ -4101,6 +4290,116 @@
           }
         },
         "summary": "Annotate",
+        "tags": [
+          "islanding"
+        ]
+      }
+    },
+    "/api/islanding/alarms/{alarm_uuid}/capture": {
+      "get": {
+        "description": "Every station's frequency from before the alarm was raised until after it cleared, or until\nnow while it lasts. Thinned to a few thousand points per station; ``capture/at`` has full\nresolution.",
+        "operationId": "islanding_alarm_capture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alarm_uuid",
+            "required": true,
+            "schema": {
+              "title": "Alarm Uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmCapture"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No capture of that alarm: it is not in the list, or one of the oldest, or raised before the server started."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm Capture",
+        "tags": [
+          "islanding"
+        ]
+      }
+    },
+    "/api/islanding/alarms/{alarm_uuid}/capture/at": {
+      "get": {
+        "description": "The capture's sample at or just before ``t``: every station's frequency and voltage phasor,\nand the islanding assessment in force then. 404 also while the capture holds no sample.",
+        "operationId": "islanding_alarm_capture_at",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alarm_uuid",
+            "required": true,
+            "schema": {
+              "title": "Alarm Uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Epoch seconds; the newest sample when left out.",
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Epoch seconds; the newest sample when left out.",
+              "title": "T"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmCaptureInstant"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No capture of that alarm: it is not in the list, or one of the oldest, or raised before the server started."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm Capture At",
         "tags": [
           "islanding"
         ]
