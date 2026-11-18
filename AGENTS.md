@@ -882,6 +882,20 @@ simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
   frames, one ring buffer for every view. A frame with a new layout (the
   simulation rebuilt its model) starts it over and moves its `generation`, which
   is how a view knows its chosen columns are no longer the same columns.
+- **`capture.py`** — each alarm's capture, what its view's slider goes through
+  (the desktop alarm views read Kafka back for it): an alarm's `init` starts one
+  with what the window still holds from the raising module's window plus 5 s
+  before the alarm, and it takes every frame (per station f, V magnitude and
+  angle, float32) and islanding assessment until 10 s after `not_critical`. In
+  memory, like everything here: whether anyone is watching or not, so a client
+  opening the alarm later gets all of it; gone with its alarm from the list, at
+  most 20 kept, 15 min each. Read with `GET /api/islanding/alarms/{uuid}/capture`
+  (every station's frequency, thinned to min/max pairs past 2,000 points) and
+  `…/capture/at?t=` (one sample at full resolution: phasors and the assessment in
+  force). While an alarm lasts the view fetches the capture only every 30 s (which
+  re-thins it) and extends the chart in between from the main window's live
+  frequency stream, matched by station; at the slider's right end the dial and the
+  islands are the live ones (`useAlarmCapture.ts`).
 - **`topology.py`** — the grid the view draws, `GET /api/grid/model`, read once
   from the CIM graph (through a reader of its own, on a thread: a few dozen
   queries, which wait for the CIM graph app to load the grid). **A bus is a

@@ -227,6 +227,16 @@ test.describe('Grid monitor', () => {
         await expect(details.getByText('Detected by')).toBeVisible()
         await expect(details.getByRole('cell', { name: 'init', exact: true })).toBeVisible()
 
+        // The alarm's measurements, from before it was raised: the slider goes back through them.
+        const slider = details.getByRole('slider', { name: 'Time in the alarm' })
+        const cursor = details.getByTestId('alarm-cursor')
+        await expect(cursor).not.toHaveText('—', { timeout: 10_000 })
+        const newest = await cursor.textContent()
+        await slider.focus()
+        await page.keyboard.press('Home')
+        await expect(cursor).not.toHaveText(newest ?? '')
+        await expect(details.getByRole('button', { name: 'Newest' })).toBeVisible()
+
         // Operator actions land in the alarm's event log, pushed back down the socket.
         await details.getByRole('button', { name: 'Acknowledge' }).click()
         await expect(details.getByRole('cell', { name: 'acknowledge', exact: true })).toBeVisible()

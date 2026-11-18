@@ -61,7 +61,7 @@ export function AlarmDetailsDock({
           variant="dashboard"
           className="shrink-0 overflow-y-auto lg:w-[340px]"
         />
-        <AlarmView alarm={alarm} />
+        <AlarmView key={alarm.uuid} alarm={alarm} />
       </div>
     </Panel>
   )
