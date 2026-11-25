@@ -618,6 +618,11 @@ The rules to keep:
   `uv run pswamp new module <slug> <label> --source [--playable]`.
   `<APP>_MAX_RUNS` (default 8, `run_registry` in `shared.py`) caps the app's
   runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` through from the shell.
+  `<APP>_EXTRA_MODULES` (`name,...`) **adds** installed analysis modules to the
+  file's list (never a source, never a name already there). It exists so that a
+  module developed outside the repo can be tried in the stack
+  (`pswamp dev server --extra-modules`); don't use it to configure a module of
+  this repo, which belongs in the file.
 - **A module lives in `modules/<name>/`, its web API in the server.** The module
   and its tests go in its own project and import the core and the models only;
   the app's `api.py` and its page stay under `app/`. A worker runs outside the
