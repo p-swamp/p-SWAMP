@@ -60,7 +60,13 @@ def identify(y: np.ndarray, sys_order: int, num_block_rows: int) -> tuple[np.nda
     ``covariance`` is that of (v, w), ``[[R, S^T], [S, Q]]``, as ``nfoursid`` returns it.
     """
     i, n = num_block_rows, sys_order
-    n_y = y.shape[1]
+    n_samples, n_y = y.shape
+    if n_samples - 2 * i + 1 < 2 * i * n_y:
+        # The QR's R would not be square, and R32 and R22 would silently be the wrong blocks.
+        raise ValueError(
+            f"{n_samples} samples are too few for {n_y} channels and {i} block rows: N4SID needs at least "
+            f"{2 * i * n_y + 2 * i - 1} (2 * block rows * (channels + 1) - 1). Use a longer window or fewer block rows."
+        )
     y_hankel = block_hankel(y, i)
     instrumental = np.concatenate([y_hankel[:, :-i], y_hankel[:, i:]])  # past, future
     r = np.linalg.qr(instrumental.T, mode="r").T

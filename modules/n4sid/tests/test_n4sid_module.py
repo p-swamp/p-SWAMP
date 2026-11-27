@@ -9,7 +9,6 @@ import pytest
 from pswamp_core.host import ModuleHost
 from pswamp_core.transport import InMemoryTransport
 from pswamp_core.util.tasks import cancel_and_wait
-from pswamp_models.common import AlarmEvent
 from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_modules.n4sid import N4SIDModule
@@ -117,16 +116,13 @@ def test_nothing_until_the_window_has_filled_then_once_a_second():
     assert len(first.result.modes[0].shape_magnitude) == 6
 
 
-def test_a_lightly_damped_mode_is_an_emergency_and_raises_an_alarm():
-    module = N4SIDModule(window_s=10, sys_order=4, alarm_hold_s=5)
-    stream = frames(ringdown([(0.7, 0.02)], seconds=12))
-    messages = [m for frame in stream for m in module.run(frame)]
-    published = [m for m in messages if isinstance(m, ModeEstimationResult)]
-    (freq, damping), *_ = em_modes(published[0])
+def test_a_lightly_damped_mode_is_an_emergency_but_raises_no_alarm():
+    module = N4SIDModule(window_s=10, sys_order=4)
+    messages = [m for frame in frames(ringdown([(0.7, 0.02)], seconds=12)) for m in module.run(frame)]
+    assert all(isinstance(m, ModeEstimationResult) for m in messages)  # the alarms are the mode bank's
+    (freq, damping), *_ = em_modes(messages[0])
     assert freq == pytest.approx(0.7, abs=0.01) and damping == pytest.approx(0.02, abs=0.005)
-    assert {r.result.status for r in published} == {"Emergency"}
-    alarms = [m for m in messages if isinstance(m, AlarmEvent)]
-    assert [a.type for a in alarms] == ["init"] and alarms[0].app.name == "n4sid"
+    assert {r.result.status for r in messages} == {"Emergency"}
 
 
 def test_a_well_damped_mode_is_ok_and_a_moderately_damped_one_an_alert():
@@ -159,14 +155,19 @@ def test_a_stream_with_no_frequency_columns_publishes_nothing():
     assert results(N4SIDModule(window_s=10), stream) == []
 
 
-def test_reset_starts_the_window_over_and_clears_the_alarm():
+def test_reset_starts_the_window_over():
     module = N4SIDModule(window_s=10, sys_order=4)
     y = ringdown([(0.7, 0.02)], seconds=10)
-    assert [m.type for frame in frames(y) for m in module.run(frame) if isinstance(m, AlarmEvent)] == ["init"]
+    assert len(results(module, frames(y))) == 1
     module.reset()
-    after = [m for frame in frames(y[:50], start=100) for m in module.run(frame)]
-    assert [m.type for m in after if isinstance(m, AlarmEvent)] == ["not_critical"]
-    assert not any(isinstance(m, ModeEstimationResult) for m in after)  # the window is filling again
+    assert results(module, frames(y[:-1], start=100)) == []  # one frame short of a full window again
+
+
+def test_a_window_too_short_for_its_channels_is_refused():
+    y = ringdown([(0.5, 0.05)], seconds=4, n_channels=6)  # 200 samples; 10 block rows need 2*10*7-1 = 139
+    n4sid(y, DT, sys_order=4, num_block_rows=10)
+    with pytest.raises(ValueError, match="too few"):
+        n4sid(y, DT, sys_order=4, num_block_rows=15)  # needs 2*15*7-1 = 209
 
 
 # --- the module, hosted ----------------------------------------------------------------------------

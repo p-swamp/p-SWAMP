@@ -11,7 +11,7 @@ architecture; `doc/module-cookbook.md` is the recipe for a new module.
 | [`islanding-detection/`](islanding-detection/) | `pswamp-islanding-detection` | module | `PmuFrame` | `IslandingDetectionResult`, `AlarmEvent` | — |
 | [`line-outage/`](line-outage/) | `pswamp-line-outage` | module | `PmuFrame` | `LineOutageResult` | — |
 | [`live-synthetic/`](live-synthetic/) | `pswamp-live-synthetic` | source (live, not playable) | — | `PmuFrame` | — |
-| [`n4sid/`](n4sid/) | `pswamp-n4sid` | module | `PmuFrame` | `ModeEstimationResult`, `AlarmEvent` | — |
+| [`n4sid/`](n4sid/) | `pswamp-n4sid` | module | `PmuFrame` | `ModeEstimationResult` | — |
 | [`range-summary/`](range-summary/) | `pswamp-range-summary` | module | — | `RangeSummaryResult` | `SummarizeRangeCommand` |
 | [`remote-history/`](remote-history/) | `pswamp-remote-history` | source (history, playable) | — | `PmuFrame` | `PlayCommand`, `PauseCommand`, `StepCommand`, `SeekCommand`, `SpeedCommand` |
 | [`rtsim-from-cim/`](rtsim-from-cim/) | `pswamp-rtsim-from-cim` | source (live, not playable) | the CIM graph (outside the transport, `cim = True`) | `PmuFrame`, a column group per PMU Analog of the graph | — |

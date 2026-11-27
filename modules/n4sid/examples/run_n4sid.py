@@ -29,7 +29,7 @@ header = PmuHeader(
     units=["Hz"] * STATIONS, data_rate=RATE,
 )  # fmt: skip
 t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
-module = N4SIDModule(window_s=20, eval_freq=0.2)
+module = N4SIDModule(eval_freq=0.2)
 
 print("True modes: " + ", ".join(f"{f:.2f} Hz {100 * d:.0f} %" for f, d in MODES))
 z = np.zeros(len(MODES), dtype=complex)
@@ -38,7 +38,7 @@ for k in range(int(SECONDS * RATE)):
     f = 50 + sum(np.real(z[m] * shapes[m]) for m in range(len(MODES))) + 1e-4 * rng.standard_normal(STATIONS)
     frame = PmuFrame(mRID="example", timestamp=t0 + timedelta(seconds=k * dt), header=header, values=f.tolist())
     for message in module.run(frame):
-        if isinstance(message, ModeEstimationResult):  # the other output is an AlarmEvent
+        if isinstance(message, ModeEstimationResult):
             modes = [m for m in message.result.modes if m.electromechanical and m.frequency_hz > 0]
             found = ", ".join(f"{m.frequency_hz:.2f} Hz {100 * m.damping:.1f} %" for m in modes)
             print(f"{k * dt:5.1f} s  {message.result.status:9}  {found}")

@@ -829,8 +829,8 @@ the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
 `islanding-detection`, `line-outage` and `n4sid`; see "The live grid simulation").
-`n4sid` has no panel of its own yet: the follower keeps its status, and its alarms
-join the alarm list.
+`n4sid` has no panel of its own yet: the follower keeps its status. It raises no
+alarm.
 
 - **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
   run. `server.py` enters its `lifespan` as a service, before the apps, so it hears
