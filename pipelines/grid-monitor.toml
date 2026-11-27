@@ -13,7 +13,7 @@
 # GRID_MONITOR_SOURCES, when set (name:entry-point,...), replaces the sources.
 
 app = "grid-monitor"
-modules = ["islanding-detection", "line-outage", "n4sid"]
+modules = ["islanding-detection", "line-outage", "n4sid", "mode-bank"]
 
 # The simulation, run in real time for every client. Its settings are
 # RTSIM_{SETTING} (RTSIM_RATE, RTSIM_DT, RTSIM_POLL).

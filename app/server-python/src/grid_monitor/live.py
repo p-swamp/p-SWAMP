@@ -33,6 +33,7 @@ from pswamp_models.common import AppStatus as ModuleStatus
 from pswamp_models.common import ResultEnvelope
 from pswamp_models.islanding_detection import IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageResult, MeasuredCurrent
+from pswamp_models.mode_bank import ModeBankResult
 from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.player import PlayerStatus
 from pswamp_models.pmu import PmuFrame
@@ -158,7 +159,7 @@ class LiveGrid:
                 logger.exception("could not handle %s", type(message).__name__)
 
     def handle(self, message) -> None:
-        if isinstance(message, (IslandingDetectionResult, AlarmMessage, LineOutageResult, ModeEstimationResult)):
+        if isinstance(message, (IslandingDetectionResult, AlarmMessage, LineOutageResult, ModeEstimationResult, ModeBankResult)):
             self._instance(message.app.name, message.app.uuid, message.timestamp.timestamp())
         if isinstance(message, PlayerStatus):
             self.feed = message

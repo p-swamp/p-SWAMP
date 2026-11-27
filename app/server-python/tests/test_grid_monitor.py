@@ -15,6 +15,7 @@ from pswamp_core.cim import SAMPLE_GRID, CimSettings, open_store, stage
 from pswamp_models.common import AlarmEvent, AppIdentity
 from pswamp_models.islanding_detection import IslandGroup, IslandingDetectionBody, IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageBody, LineOutageChange, LineOutageResult, MeasuredCurrent
+from pswamp_models.mode_bank import ModeBankBody, ModeBankResult
 from pswamp_models.n4sid import ModeEstimationBody, ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 
@@ -124,18 +125,27 @@ def test_the_main_system_is_every_station_in_no_island_that_the_module_assessed(
 def test_a_mode_estimate_is_the_n4sid_module_s_status():
     from grid_monitor.live import LiveGrid
 
-    def estimate(uuid: str, status: str) -> ModeEstimationResult:
-        body = ModeEstimationBody(header_id="h", channels=[], modes=[], status=status)
-        return ModeEstimationResult(timestamp=T0, app=AppIdentity(name="n4sid", uuid=uuid), parameters={}, result=body)
+    grid = LiveGrid()
+    body = ModeEstimationBody(header_id="h", channels=[], modes=[], status="Emergency")
+    grid.handle(ModeEstimationResult(timestamp=T0, app=AppIdentity(name="n4sid", uuid="n-1"), parameters={}, result=body))
+    assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "Emergency")]
+
+
+def test_the_mode_bank_s_result_is_its_status_and_a_new_instance_clears_its_alarms():
+    from grid_monitor.live import LiveGrid
+
+    def bank(uuid: str, status: str) -> ModeBankResult:
+        body = ModeBankBody(header_id="h", channels=[], modes=[], events=[], status=status)
+        return ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid=uuid), parameters={}, result=body)
 
     grid = LiveGrid()
-    grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="n4sid", uuid="n-1"),
-                           type="init", status="Emergency", message="Alarm issued."))  # fmt: skip
-    grid.handle(estimate("n-1", "Emergency"))
-    assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "Emergency")]
+    grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="mode-bank", uuid="b-1"),
+                           type="init", status="Alert", message="Mode 0 at 0.69 Hz: excited, Alert."))  # fmt: skip
+    grid.handle(bank("b-1", "Alert"))
+    assert [(s.app_name, s.status) for s in grid.statuses()] == [("mode-bank", "Alert")]
     # A new instance (its run started over) replaces the row, and clears the alarm the old one left open.
-    grid.handle(estimate("n-2", "OK"))
-    assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "OK")]
+    grid.handle(bank("b-2", "OK"))
+    assert [(s.app_name, s.status) for s in grid.statuses()] == [("mode-bank", "OK")]
     assert [a.status for a in grid.alarms.list()] == ["not_critical"]
 
 
@@ -316,9 +326,9 @@ def test_every_panel_shows_the_live_grid(server):
     assert main["index"] == 0 and set(main["stations"]) == STATIONS and 49.5 < main["mean_freq"] < 50.5
 
     with server.websocket_connect("/api/app-status/ws?client_id=5101") as ws:
-        # n4sid's 45 s window may not have filled yet, so it may not have a row.
+        # n4sid's 20 s window may not have filled yet, so neither it nor the mode bank may have a row.
         table = receive_until(ws, lambda m: len(m["apps"]) >= 2)
-    assert {"islanding-detection", "line-outage"} <= {a["app_name"] for a in table["apps"]} <= {"islanding-detection", "line-outage", "n4sid"}
+    assert {"islanding-detection", "line-outage"} <= {a["app_name"] for a in table["apps"]} <= {"islanding-detection", "line-outage", "n4sid", "mode-bank"}
     assert table["feed"]["source"] == "rtsim" and table["feed"]["streaming"] and table["feed"]["data_rate"] == 50
 
 
