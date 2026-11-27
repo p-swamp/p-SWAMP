@@ -17,7 +17,7 @@ and the package is the namespace to import it from.
 - ``scada``: ``ScadaScan``, the latest value of every SCADA measurement, at once
   (ADR-017).
 - ``frame_stats``, ``excursion``, ``range_summary``, ``islanding_detection``,
-  ``line_outage``, ``n4sid``: what each of those modules
+  ``line_outage``, ``n4sid``, ``mode_bank``: what each of those modules
   publishes, and the commands it takes. A module's code imports its messages
   from here, and so does everyone else: nobody imports a module for its data.
 
