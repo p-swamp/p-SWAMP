@@ -18,6 +18,7 @@ members = [
     "pswamp-islanding-detection",
     "pswamp-line-outage",
     "pswamp-live-synthetic",
+    "pswamp-mode-bank",
     "pswamp-models",
     "pswamp-n4sid",
     "pswamp-range-summary",
@@ -1578,6 +1579,30 @@ requires-dist = [
     { name = "pswamp-core", editable = "core" },
     { name = "pswamp-models", editable = "models" },
 ]
+
+[[package]]
+name = "pswamp-mode-bank"
+version = "0.1.0"
+source = { editable = "modules/mode-bank" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pswamp-core" },
+    { name = "pswamp-models" },
+]
+
+[package.optional-dependencies]
+examples = [
+    { name = "pswamp-n4sid" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.2.5" },
+    { name = "pswamp-core", editable = "core" },
+    { name = "pswamp-models", editable = "models" },
+    { name = "pswamp-n4sid", marker = "extra == 'examples'", editable = "modules/n4sid" },
+]
+provides-extras = ["examples"]
 
 [[package]]
 name = "pswamp-models"

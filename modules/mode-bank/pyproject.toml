@@ -1,0 +1,47 @@
+# pswamp-mode-bank: the mode bank module. One module, one project: its code
+# (src/), its tests (tests/), a README and runnable examples (examples/), and
+# nothing else. See modules/README.md.
+#
+# A member of the uv workspace rooted at the repo root (one uv.lock there). It
+# depends on pswamp-core and pswamp-models and nothing else in this repo. A
+# third-party library the module needs goes in `dependencies` below.
+#
+# The package is a portion of the pswamp_modules namespace (PEP 420): there is
+# no src/pswamp_modules/__init__.py.
+
+[project]
+name = "pswamp-mode-bank"
+version = "0.1.0"
+description = "The mode bank module (mode-bank)."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["pswamp-core", "pswamp-models", "numpy>=2.2.5"]
+
+# The example runs the bank over the n4sid module's estimates: it names n4sid
+# (pswamp_core.scripts) rather than importing it, and this installs it.
+[project.optional-dependencies]
+examples = ["pswamp-n4sid"]
+
+# How a pipeline finds the module by name: the entry point's name is the
+# module's `name`.
+[project.entry-points."pswamp.modules"]
+mode-bank = "pswamp_modules.mode_bank:ModeBankModule"
+
+[tool.uv.sources]
+pswamp-core = { workspace = true }
+pswamp-models = { workspace = true }
+pswamp-n4sid = { workspace = true }
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pswamp_modules.mode_bank"
+
+# Used by `uv run pswamp test module mode-bank`; `uv run pswamp test server`
+# runs these tests too, with the server's config.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
