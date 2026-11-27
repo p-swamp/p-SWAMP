@@ -19,6 +19,7 @@ members = [
     "pswamp-line-outage",
     "pswamp-live-synthetic",
     "pswamp-models",
+    "pswamp-n4sid",
     "pswamp-range-summary",
     "pswamp-remote-history",
     "pswamp-rtsim-from-cim",
@@ -1588,6 +1589,25 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2.12" }]
+
+[[package]]
+name = "pswamp-n4sid"
+version = "0.1.0"
+source = { editable = "modules/n4sid" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pswamp-core" },
+    { name = "pswamp-models" },
+    { name = "scipy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.2.5" },
+    { name = "pswamp-core", editable = "core" },
+    { name = "pswamp-models", editable = "models" },
+    { name = "scipy", specifier = ">=1.15" },
+]
 
 [[package]]
 name = "pswamp-range-summary"
