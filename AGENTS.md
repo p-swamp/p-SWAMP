@@ -40,9 +40,9 @@ driving goals and constraints behind it, and the root `README.md` is a short map
 of the repository.
 
 The web stack's **grid monitor** runs ports of the desktop package's monitoring
-algorithms (islanding, line outage) as modules (`modules/islanding-detection/`,
-`modules/line-outage/`) over a live simulation of the grid. "The grid monitor's
-backend" describes the code.
+algorithms (islanding, line outage, N4SID mode estimation) as modules
+(`modules/islanding-detection/`, `modules/line-outage/`, `modules/n4sid/`) over a
+live simulation of the grid. "The grid monitor's backend" describes the code.
 
 The web stack ships two things. The **grid monitor** at `/` is the real one: a
 main window laid out as the Qt one is — the grid view in the middle, docks for
@@ -120,7 +120,7 @@ under "The server data architecture"):
 
 - **`models/` holds every message, one package per producer**
   (`pswamp_models.common`, `.player`, `.pmu`, `.remote_data`, and one per module:
-  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`). A message's class lives with
+  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`, `.n4sid`). A message's class lives with
   whoever publishes it, and **never in a module**: the core, other modules, the
   web backend and the api contract all import it from here, so nobody imports a
   module to get at its data. `models/tests/test_models_layering.py` checks that
@@ -812,7 +812,7 @@ up the frames to the pages for ~2.5 s at each edit. So:
 
 **There is one simulation, and every client sees it.** It is the one source of
 `pipelines/grid-monitor.toml`, named `rtsim` (settings `RTSIM_RATE`, `RTSIM_DT`, `RTSIM_POLL`),
-beside every module that analyses the live grid (`islanding-detection` and `line-outage`), which the grid monitor's panels show. A live source gets
+beside every module that analyses the live grid (`islanding-detection`, `line-outage` and `n4sid`), which the grid monitor's panels show. A live source gets
 one shared run **per pipeline that lists it** (`start_live_runs`), and each is a TOPS engine
 process of its own, so **no other pipeline names `rtsim-from-cim`**, in its file or in an
 `<APP>_SOURCES` of compose or k8s: that would be a second simulation, unsynchronised with the
@@ -828,7 +828,9 @@ nothing else may `serve_pipeline` it.
 the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
-`islanding-detection` and `line-outage`; see "The live grid simulation").
+`islanding-detection`, `line-outage` and `n4sid`; see "The live grid simulation").
+`n4sid` has no panel of its own yet: the follower keeps its status, and its alarms
+join the alarm list.
 
 - **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
   run. `server.py` enters its `lifespan` as a service, before the apps, so it hears

@@ -54,7 +54,7 @@ def test_the_streamer_s_modules_and_sources():
 def test_the_grid_monitor_owns_the_one_simulation():
     pipeline = Pipeline.load(GRID_MONITOR)
     assert pipeline.app == "grid-monitor"
-    assert [m.name for m in pipeline.modules] == ["islanding-detection", "line-outage"]
+    assert [m.name for m in pipeline.modules] == ["islanding-detection", "line-outage", "n4sid"]
     assert pipeline.live_sources() == ["rtsim"]
     assert pipeline.sources().instances["rtsim"].name == SIMULATION
 

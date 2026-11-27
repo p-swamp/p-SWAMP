@@ -438,8 +438,8 @@ that fails mid-send, so one dead connection cannot break delivery to the rest.
 behind it. Every panel is a view of one thing: `LIVE` (`grid_monitor/live.py`), one
 `LiveGrid` for the whole process, which follows the **shared live run** of the
 `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the `rtsim-from-cim` source,
-a real-time simulation of the grid in the CIM graph, and the `islanding-detection`
-and `line-outage` modules) off the transport, as `cim_live` does. It is entered as a
+a real-time simulation of the grid in the CIM graph, and the `islanding-detection`,
+`line-outage` and `n4sid` modules) off the transport, as `cim_live` does. It is entered as a
 *service* (`SERVICES` in `server.py`), before any app, and keeps one measurement
 window (the last 30 s of every column), the latest islanding assessment, one alarm
 list, the line-outage log, the modules' statuses and the feed's. **Everything the

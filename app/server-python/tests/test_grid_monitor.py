@@ -15,6 +15,7 @@ from pswamp_core.cim import SAMPLE_GRID, CimSettings, open_store, stage
 from pswamp_models.common import AlarmEvent, AppIdentity
 from pswamp_models.islanding_detection import IslandGroup, IslandingDetectionBody, IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageBody, LineOutageChange, LineOutageResult, MeasuredCurrent
+from pswamp_models.n4sid import ModeEstimationBody, ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -118,6 +119,24 @@ def test_the_main_system_is_every_station_in_no_island_that_the_module_assessed(
     assert grid.island_of == {"s0": 0, "s1": 0, "s2": 1}
     assert grid.islanding.status == "Emergency" and grid.islanding.parameters.window_length == 10.0
     assert [(s.app_name, s.status) for s in grid.statuses()] == [("islanding-detection", "Emergency")]
+
+
+def test_a_mode_estimate_is_the_n4sid_module_s_status():
+    from grid_monitor.live import LiveGrid
+
+    def estimate(uuid: str, status: str) -> ModeEstimationResult:
+        body = ModeEstimationBody(header_id="h", channels=[], modes=[], status=status)
+        return ModeEstimationResult(timestamp=T0, app=AppIdentity(name="n4sid", uuid=uuid), parameters={}, result=body)
+
+    grid = LiveGrid()
+    grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="n4sid", uuid="n-1"),
+                           type="init", status="Emergency", message="Alarm issued."))  # fmt: skip
+    grid.handle(estimate("n-1", "Emergency"))
+    assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "Emergency")]
+    # A new instance (its run started over) replaces the row, and clears the alarm the old one left open.
+    grid.handle(estimate("n-2", "OK"))
+    assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "OK")]
+    assert [a.status for a in grid.alarms.list()] == ["not_critical"]
 
 
 def test_an_assessment_of_another_layout_keeps_the_last_one():
@@ -297,8 +316,9 @@ def test_every_panel_shows_the_live_grid(server):
     assert main["index"] == 0 and set(main["stations"]) == STATIONS and 49.5 < main["mean_freq"] < 50.5
 
     with server.websocket_connect("/api/app-status/ws?client_id=5101") as ws:
-        table = receive_until(ws, lambda m: len(m["apps"]) == 2)
-    assert {a["app_name"] for a in table["apps"]} == {"islanding-detection", "line-outage"}
+        # n4sid's 45 s window may not have filled yet, so it may not have a row.
+        table = receive_until(ws, lambda m: len(m["apps"]) >= 2)
+    assert {"islanding-detection", "line-outage"} <= {a["app_name"] for a in table["apps"]} <= {"islanding-detection", "line-outage", "n4sid"}
     assert table["feed"]["source"] == "rtsim" and table["feed"]["streaming"] and table["feed"]["data_rate"] == 50
 
 
