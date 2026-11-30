@@ -4,7 +4,7 @@
 """The RT sim (CIM) source: a live TOPS simulation of the grid in the CIM graph.
 
 It reads the graph (``pswamp_core.cim``) through a repository of its own, simulates it with
-LazyCIM's ``LiveTops`` (TOPS 0.6), and runs the simulation **in real time**: one frame period of
+LazyCIM's ``LiveTops`` (TOPS 0.10), and runs the simulation **in real time**: one frame period of
 simulated time per frame period of the clock. It publishes ``PmuFrame``: one column per PMU
 measurement of the graph, each column carrying its own Analog (``pmu``), ``RATE`` frames per second;
 and, every ``SCADA_PERIOD`` seconds of the simulation's clock, a ``ScadaScan``: the value of every SCADA

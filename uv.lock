@@ -1629,7 +1629,7 @@ requires-dist = [
     { name = "pswamp-core", extras = ["cim"], editable = "core" },
     { name = "pswamp-models", editable = "models" },
     { name = "scipy", specifier = ">=1.11" },
-    { name = "tops", specifier = ">=0.6" },
+    { name = "tops", specifier = ">=0.10" },
 ]
 provides-extras = ["examples"]
 
@@ -2256,7 +2256,7 @@ wheels = [
 
 [[package]]
 name = "tops"
-version = "0.6.1"
+version = "0.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
@@ -2265,9 +2265,9 @@ dependencies = [
     { name = "progressbar2" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/33/f4/6fab5e1b743b7c7f602b97f657c291a8716f8514b2d7ed3f5ca3e1115f8d/tops-0.6.1.tar.gz", hash = "sha256:da1d3a02dcab62ec177500af68529a25ec513555c5b4897b808e28ecd4675a8d", size = 55207, upload-time = "2026-11-05T13:33:05.846Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/88/d5/f80d3cd6764083b3556e2e2600f589943f7f0f54b2394af0e6c2d0f1cffe/tops-0.10.0.tar.gz", hash = "sha256:e3dae89631d6e985067adafa29b7e96e65f1f9399cb5fbab438e0df047c0372d", size = 62420, upload-time = "2026-11-24T10:02:29.081Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/de/dd/34632610ae717041d64fd0ef7d944e87badb13b32ad0f182169463c6d69e/tops-0.6.1-py3-none-any.whl", hash = "sha256:bd0f73f9a1bad90b085fb04f1c6866abb2764823e1464a618b16d32de4106605", size = 69725, upload-time = "2026-11-05T13:33:04.425Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/5a/7cad5eedf4e82867b042f01a25298231ae818bcbd4b0e7fb2c1f26612ba4/tops-0.10.0-py3-none-any.whl", hash = "sha256:3ad24df3cdc97a981007becd82d3cc500c3418d5ca069abb09924249d474c9e3", size = 77595, upload-time = "2026-11-24T10:02:27.913Z" },
 ]
 
 [[package]]

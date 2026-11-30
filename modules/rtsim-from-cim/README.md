@@ -87,7 +87,7 @@ latest, in a graph of their own that does not move the version stamp (ADR-017).
 
 ## How it follows the graph
 
-The simulation is LazyCIM's **`LiveTops`** (TOPS 0.6), in a **controller** (`follow.py`), which steers
+The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10), in a **controller** (`follow.py`), which steers
 the TOPS system the **engine** steps in a process of its own (`process.py`, `engine.py`).
 
 - `LiveTops` exports the graph as a TOPS model once (`engine.EXPORT`), and builds a shadow of the
@@ -242,5 +242,5 @@ the CGMES vocabularies.
 
 ## Dependency
 
-`pswamp-core[cim]` and LazyCIM (`LiveTops`, `0.3.0`), TOPS 0.6
+`pswamp-core[cim]` and LazyCIM (`LiveTops`, `0.3.0`), TOPS 0.10
 for the simulation, numpy and scipy.

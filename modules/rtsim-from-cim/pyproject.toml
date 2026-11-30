@@ -22,7 +22,7 @@ dependencies = [
     "pswamp-core[cim]",
     "pswamp-models",
     "lazycim[graphdb]==0.3.1",
-    "tops>=0.6",
+    "tops>=0.10",
     "numpy>=2.0",
     "scipy>=1.11",
 ]

@@ -805,7 +805,7 @@ permanent limit trips on an IEC standard inverse curve (`RTSIM_PROTECTION`, `_OV
 `_OVERLOAD_TMS`); each operation is a `SimEvent`, and its breakers `CimEdits`. The sample grid's
 machines have no governors, so after a disturbance its frequency is not brought back (ADR-014);
 a reset is.
-The simulation is LazyCIM's **`LiveTops`** (TOPS 0.6, LazyCIM 0.3.1) over the export `engine.EXPORT`:
+The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running
 simulation: a switch opened or closed, a line or transformer disconnected or connected (TOPS
