@@ -35,7 +35,7 @@ In this repo:
   `modules/remote-history/src/pswamp_modules/remote_history/source.py`;
 - the request and line models: `models/src/pswamp_models/remote_data/`;
 - a stub service: `modules/remote-history/examples/remote_data_stub/`, generating
-  two synthetic stations at 50 Hz over a history source's coverage (selected by
+  two synthetic stations at a history source's timestamps, preserving its outages (selected by
   `REMOTE_DATA_STUB_SOURCE=name:entry-point`, `sample:sample-replay` by default).
   Run it with `modules/remote-history/examples` on the `PYTHONPATH`:
   `python -m remote_data_stub` (compose and k8s start it as `remote-data-stub`).

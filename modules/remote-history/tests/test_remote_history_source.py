@@ -49,6 +49,42 @@ class Served(SourceModule):
                 yield record
 
 
+@pytest.mark.parametrize("start_index", [0, 5])
+async def test_the_stub_preserves_outages_when_seeking_and_paging(start_index):
+    class WithOutage(Served):
+        def read(self, start=None, end=None):
+            for record in super().read(start, end):
+                if not FRAMES[3].timestamp <= record.timestamp < FRAMES[15].timestamp:
+                    yield record
+
+    remote = over(create_app(WithOutage("served")), page=4)
+    got = [frame async for frame in remote.aread(FRAMES[start_index].timestamp)]
+    expected = FRAMES[:3] + FRAMES[15:] if start_index == 0 else FRAMES[15:]
+    assert [frame.timestamp for frame in got] == [frame.timestamp for frame in expected]
+
+
+async def test_a_remote_seek_into_the_default_three_day_outage_reports_the_gap():
+    from pswamp_models.common import ErrorEvent
+    from pswamp_models.player import SeekCommand
+
+    synthetic = pytest.importorskip("pswamp_modules.synthetic_history").SyntheticHistory()
+    published = []
+
+    class Sink:
+        def publish(self, message):
+            published.append(message)
+
+    remote = over(create_app(synthetic), page=4)
+    try:
+        await remote.start(Sink())
+        await remote.ahandle(SeekCommand(at=datetime(2026, 1, 11, tzinfo=timezone.utc)))
+        assert remote.last_frame.timestamp == datetime(2026, 1, 13, tzinfo=timezone.utc)
+        assert [event.message for event in published if isinstance(event, ErrorEvent)] == ["no data from remote for 2 d"]
+    finally:
+        await remote.stop()
+        await remote._http_client.aclose()
+
+
 def over(app_or_handler, queries: list | None = None, **settings) -> RemoteHistory:
     """A source whose connection is ``app_or_handler``: the stub app, or a mock
     handler. ``queries`` collects the body of every query it sends."""
@@ -100,11 +136,8 @@ class TestTheSampleRecordingFromTheStub(SourceConformance):
 
     @pytest.fixture
     def conformance_records(self):
-        coverage = pytest.importorskip("pswamp_modules.sample_replay").SampleReplay().coverage()
-        return [
-            FRAMES[0].model_copy(update={"timestamp": coverage.start + timedelta(milliseconds=20 * i)})
-            for i in range((coverage.end - coverage.start) // timedelta(milliseconds=20))
-        ]
+        sample = pytest.importorskip("pswamp_modules.sample_replay").SampleReplay()
+        return [FRAMES[0].model_copy(update={"timestamp": frame.timestamp}) for frame in sample.read()]
 
 
 def test_a_result_line_has_the_shape_of_its_kind():

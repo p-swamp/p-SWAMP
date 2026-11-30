@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import type { Wire } from '../app/client-web/src/api/wire'
 
 // The grid monitor shows the live grid: one simulation of the grid in the CIM
 // graph, and one alarm list, for every client. Some tests split the grid on the
@@ -137,22 +138,30 @@ test.describe('Grid monitor', () => {
         await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
     })
 
-    test('a layer can be switched off and on', async ({ page }) => {
-        await page.goto('/')
-        const view = page.getByRole('region', { name: 'Grid view' })
-        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
-        const everything = await litPixels(page)
+    for (const layer of ['Lines', 'Countries']) {
+        test(`${layer} can be switched off and on`, async ({ page }) => {
+            await page.goto('/')
+            const view = page.getByRole('region', { name: 'Grid view' })
+            await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+            if (layer === 'Countries') {
+                const response = await page.request.get('/api/grid/model')
+                expect(response.ok(), `Grid model returned ${response.status()}`).toBeTruthy()
+                const model: Wire['GridModel'] = await response.json()
+                test.skip(!model.diagram?.outlines.length, 'the grid has no country outlines')
+            }
+            await view.getByRole('button', { name: 'Layers' }).click()
+            await view.getByRole('checkbox', { name: 'Buses', exact: true }).uncheck()
+            const otherLayer = layer === 'Lines' ? 'Countries' : 'Lines'
+            await view.getByRole('checkbox', { name: otherLayer, exact: true }).uncheck()
+            await expect.poll(() => litPixels(page)).toBeGreaterThan(0)
 
-        // The country outlines: the layer with the most pixels on any grid they are
-        // drawn for. The sample grid's four short branches are a few percent of
-        // the picture, too little to tell from the rest.
-        await view.getByRole('button', { name: 'Layers' }).click()
-        await view.getByRole('checkbox', { name: 'Countries', exact: true }).uncheck()
-        await expect.poll(() => litPixels(page)).toBeLessThan(everything * 0.6)
+            await view.getByRole('checkbox', { name: layer, exact: true }).uncheck()
+            await expect.poll(() => litPixels(page)).toBe(0)
 
-        await view.getByRole('checkbox', { name: 'Countries', exact: true }).check()
-        await expect.poll(() => litPixels(page)).toBeGreaterThan(everything * 0.8)
-    })
+            await view.getByRole('checkbox', { name: layer, exact: true }).check()
+            await expect.poll(() => litPixels(page)).toBeGreaterThan(0)
+        })
+    }
 
     test('the voltage heat map can be spread over the grid, flat and as a surface', async ({ page }) => {
         // A healthy grid sits within a few percent of nominal, the middle of the

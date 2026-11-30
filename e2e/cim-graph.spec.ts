@@ -1,4 +1,6 @@
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect as baseExpect, type Locator, type Page } from '@playwright/test'
+
+const expect = baseExpect.configure({ timeout: 15_000 })
 
 /**
  * The grid page: the grid of the CIM graph on its geographic layout (Leaflet), with a breaker and a
@@ -34,27 +36,30 @@ async function rightClick(target: Locator) {
 }
 
 async function open(page: Page) {
+  test.info().setTimeout(test.info().timeout + 60_000)
   await page.goto('/cim-graph')
   // the first visit loads the graph, which can take a while (a store to fill, profiles to fetch)
   await expect(page.getByText('Online', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(lines(page).first()).toBeVisible({ timeout: 30_000 })
   test.skip(await page.getByText('The graph is read-only').isVisible(), 'the graph has no CGMES profiles')
+  // The graph loads before the simulation can accept commands. Its first live data creates the chart.
+  await expect(page.getByTestId('chart-f').locator('canvas')).toBeVisible({ timeout: 60_000 })
   // the graph is shared and outlives a test: start from the grid as it was loaded
   await reset(page)
 }
 
 /** Reset the grid, and wait until the server has done it (its state reaches the page before the reply does). */
 async function reset(page: Page) {
-  const done = page.waitForResponse((r) => r.url().includes('/api/cim-graph/reset') && r.ok())
+  const done = page.waitForResponse((r) => r.url().includes('/api/cim-graph/reset') && r.request().method() === 'POST')
   await page.getByRole('button', { name: 'Reset grid' }).click()
-  await done
+  const response = await done
+  expect(response.ok(), `Reset grid returned ${response.status()}: ${await response.text()}`).toBeTruthy()
 }
 
 // One graph for everyone: these tests change it, so they run one after the other.
 test.describe.configure({ mode: 'serial' })
 // An edit goes to the store and back (the first one also opens the schema), then down the socket.
 test.use({ actionTimeout: 15_000 })
-expect.configure({ timeout: 15_000 })
 
 test.describe('CIM graph', () => {
   test('draws the grid on its layout, with its state', async ({ page }) => {

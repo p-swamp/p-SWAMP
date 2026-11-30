@@ -100,6 +100,15 @@ def playwright(
         envvar="E2E_BASE_URL",
         help="Run against a server already up at this URL and start nothing (sets E2E_BASE_URL).",
     ),
+    chromium_path: Optional[Path] = typer.Option(
+        None,
+        "--chromium-path",
+        envvar="E2E_CHROMIUM_EXECUTABLE_PATH",
+        exists=True,
+        dir_okay=False,
+        resolve_path=True,
+        help="Use an installed Chromium executable and skip browser/system dependency installation on non-apt systems.",
+    ),
 ) -> None:
     """The Playwright browser tests (e2e/*.spec.ts) against the real container.
 
@@ -107,7 +116,8 @@ def playwright(
     --build` (e2e/playwright.config.ts) and takes it down afterwards, so a
     `docker` CLI with compose is required; with only podman, start the server
     yourself and pass --url. Installs e2e/ dependencies on a fresh checkout and
-    the chromium browser (idempotent) before running.
+    the chromium browser (idempotent) before running, unless --chromium-path
+    or E2E_CHROMIUM_EXECUTABLE_PATH selects an existing browser.
     """
     require_tools("npm", "npx", purpose="for the Playwright tests")
     env: dict[str, str] = {}
@@ -130,10 +140,13 @@ def playwright(
         _ui.info("Installing Playwright dependencies (first run)…")
         if run(["npm", "ci"], cwd=cwd) != 0:
             raise typer.Exit(1)
-    # Browsers are cached outside node_modules, so a fresh machine needs this
-    # even with node_modules present. Idempotent.
-    if run(["npx", "playwright", "install", "--with-deps", "chromium"], cwd=cwd) != 0:
-        raise typer.Exit(1)
+    if chromium_path is not None:
+        env["E2E_CHROMIUM_EXECUTABLE_PATH"] = str(chromium_path)
+    else:
+        # Browsers are cached outside node_modules, so a fresh machine needs this
+        # even with node_modules present. Idempotent.
+        if run(["npx", "playwright", "install", "--with-deps", "chromium"], cwd=cwd) != 0:
+            raise typer.Exit(1)
     raise typer.Exit(run(["npx", "playwright", "test"], cwd=cwd, env=env))
 
 

@@ -1454,6 +1454,18 @@ things worth knowing before extending it:
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
 
+The browser suite uses one worker locally as well as in CI: the grid-monitor
+and CIM graph specs operate and reset the same shared simulation, so running
+those files concurrently makes their results depend on each other's commands.
+
+On systems without apt, where Playwright cannot install its browser dependencies,
+pass `--chromium-path /absolute/path/to/chromium` to `pswamp test playwright` (or set
+`E2E_CHROMIUM_EXECUTABLE_PATH`). It uses that executable and skips browser and system
+dependency installation; npm dependencies are still installed when missing. Combine
+it with `--url` for a stack started separately with Podman. The default remains
+Playwright's bundled Chromium; an externally supplied version may not be compatible
+with the installed Playwright.
+
 **`uv run pswamp test load`** puts the PMU test streamer under load: levels of N
 concurrent clients, each with its own client id and so its own run, on the remote
 history, each checked against thresholds (every frame, no stalls, commands within

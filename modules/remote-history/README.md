@@ -83,10 +83,11 @@ its end, so the source holds no connection between reads.
 
 The remote data stub (`examples/remote_data_stub/`, `python -m remote_data_stub` with
 `examples/` on the `PYTHONPATH`) is a service to try it against: it generates two
-synthetic stations at 50 Hz over the coverage of a history source,
+synthetic stations at each timestamp held by a history source,
 `sample-replay` by default (`REMOTE_DATA_STUB_SOURCE=name:entry-point`).
 Compose and k8s run it with `history:synthetic-history`: a year with outages, as
-a long-term store would hold. It yields the NDJSON lines for all stations at a
+a long-term store would hold. The source's cadence and outages are preserved;
+the stub never generates records inside a gap. It yields the NDJSON lines for all stations at a
 timestamp together, without changing the one-record-per-line format.
 
 ## Tests

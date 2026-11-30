@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -123,30 +123,21 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
 
         stations = sorted(query.stations if query.stations is not None else all_stations)
 
-        step = timedelta(milliseconds=20)
         seq = 1
 
         try:
-            held = await sources.coverage()
-            if held is None:
-                ts = end = None
-            else:
-                if held.start is None or held.end is None:
-                    raise ValueError("the stub requires finite source coverage")
-                start = max(query.start or held.start, held.start)
-                end = min(query.end or held.end, held.end)
-                steps, remainder = divmod(start - held.start, step)
-                ts = held.start + (steps + bool(remainder)) * step
-            while ts is not None and end is not None and ts < end and stations:
-                # every station at a timestamp is sent, even past the limit
-                yield b"".join(
-                    _record(request_id, ts, seq + index, station, index).to_line()
-                    for index, station in enumerate(stations)
-                )
-                seq += len(stations)
-                if query.limit is not None and seq > query.limit:
-                    break
-                ts += step
+            if stations:
+                stream = await sources.consume(query.start, query.end)
+                async with contextlib.aclosing(stream):
+                    async for frame in stream:
+                        # Every station at a timestamp is sent, even past the limit.
+                        yield b"".join(
+                            _record(request_id, frame.timestamp, seq + index, station, index).to_line()
+                            for index, station in enumerate(stations)
+                        )
+                        seq += len(stations)
+                        if query.limit is not None and seq > query.limit:
+                            break
         except Exception as error:  # past the first byte a failure is a line
             yield ErrorResponse(
                 mrid = request_id,
