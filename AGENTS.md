@@ -6,21 +6,22 @@ are thin pointers to this file; put new guidance **here**, never in those.
 
 ## What this is
 
-The p-SWAMP repository. It holds **two implementations side by side**:
+The p-SWAMP repository: a **client-server stack** — a FastAPI server plus a
+React web client under `app/`, the server data architecture behind it
+(`models/`, `core/`, `modules/`, `pipelines/`), and its tooling and deploy path
+(`tools/` — the `pswamp` CLI —, `Dockerfile`, `docker-compose.yml`, `k8s/`,
+`.github/`, `doc/`).
 
-- the original **Python + Qt single-process application** — the research/desktop
-  code in `desktop/` (`desktop/src/pswamp/`, `desktop/examples/`,
-  `desktop/tests/`, and `desktop/pyproject.toml` + `desktop/uv.lock`), and
-- the **client-server stack** — a FastAPI server plus a React web client under
-  `app/`, the server data architecture behind it (`models/`, `core/`,
-  `modules/`, `pipelines/`), and its tooling and deploy path (`tools/` — the
-  `pswamp` CLI —, `Dockerfile`, `docker-compose.yml`, `k8s/`, `.github/`, `doc/`).
+The original **Python + Qt single-process desktop application** (the `p-swamp`
+package, imported as `pswamp`) used to live beside it in `desktop/`. It has been
+removed; it is in the git history, last at commit `7fde789`. Mentions of "the
+desktop package" or "the Qt view" below, and in the docstrings, name where code
+was ported from. Don't bring it back as a dependency.
 
 Where things are:
 
 | Path | What it is |
 |---|---|
-| `desktop/` | The desktop `p-swamp` package (PySide6, pyqtgraph, Kafka). Own manifest and lock, outside the uv workspace. |
 | `app/server-python/` | The web backend, `pswamp-server`. `src/server.py` is the one entrypoint; `src/grid_monitor/` is the grid monitor's backend, over the live grid. |
 | `app/client-web/` | The React/TS/Vite web client. |
 | `models/` | `pswamp-models`: every message of the server data architecture, one package per producer. |
@@ -31,26 +32,17 @@ Where things are:
 | `e2e/` | The Playwright browser specs. |
 | `doc/` | The documentation, and the source of the documentation site (`mkdocs.yml`, `tools/docs_site/`); `doc/adr/` holds the decision records. |
 
-The second started life as a separate proof-of-concept repo for working out the
+The stack started life as a separate proof-of-concept repo for working out the
 client-server shape of P-SWAMP — tech stack, repo structure, local dev
-experience, deploy path — and has since been **merged back into this repo**. It is
-no longer a PoC of its own: it is the web half of this project, living *alongside*
-the Qt implementation rather than replacing it. `doc/client-server-rig.md` holds
-the driving goals and constraints behind it; `desktop/README.md` is the desktop
-package's, and the root `README.md` is a short map of the repository.
+experience, deploy path — and was then **merged into this repo**, beside the Qt
+implementation it has since replaced. `doc/client-server-rig.md` holds the
+driving goals and constraints behind it, and the root `README.md` is a short map
+of the repository.
 
-The two are related by their analysis: the web stack's **grid monitor** runs
-ports of the desktop package's monitoring algorithms (islanding, line outage) as
-modules (`modules/islanding-detection/`, `modules/line-outage/`) over a live
-simulation of the grid, rather than the desktop applications themselves. The web
-backend still declares the desktop package as an editable path dependency, but
-since the grid monitor moved onto the live grid nothing in the server imports
-`pswamp.*`; see "The Python projects in one repo". "The grid monitor's backend"
-describes the code.
-
-**Everything below is about the client-server stack**, except where it says
-otherwise. The desktop package in `desktop/` has its own manifest and is
-covered by neither these conventions nor `pswamp check` — see the next section.
+The web stack's **grid monitor** runs ports of the desktop package's monitoring
+algorithms (islanding, line outage) as modules (`modules/islanding-detection/`,
+`modules/line-outage/`) over a live simulation of the grid. "The grid monitor's
+backend" describes the code.
 
 The web stack ships two things. The **grid monitor** at `/` is the real one: a
 main window laid out as the Qt one is — the grid view in the middle, docks for
@@ -108,18 +100,11 @@ store of its own (`LocalStore`), which is what tests and scripts use.
 The root `pyproject.toml` is a **virtual uv workspace root** (no package of its
 own); its members are `models/`, `core/`, `modules/*`, `tools/` and
 `app/server-python/`, and they share **one lockfile, the root `uv.lock`**, and
-one `.venv` at the root (`uv sync` there installs all of them). The **desktop
-`p-swamp` package** lives in `desktop/` (`desktop/src/pswamp/`, imported as
-`pswamp`; PySide6, pyqtgraph, Kafka) with its own `desktop/pyproject.toml` +
-`desktop/uv.lock`, and is deliberately **not** a member: the two resolve
-**separately** — which is the point, since Qt + Kafka and FastAPI + uvicorn have
-no business being solved as one dependency problem. Don't make the desktop
-package a member.
+one `.venv` at the root (`uv sync` there installs all of them).
 
 ```
 models/ ← core/ ← modules/<name>/ ← app/server-python/    (each depends only on those to its left)
 tools/                                                     (imports none of them; runs them as subprocesses)
-desktop/ ← app/server-python/                              (declared, not imported: see below; outside the workspace)
 ```
 
 | Member | Distribution | Holds | Depends on |
@@ -128,28 +113,7 @@ desktop/ ← app/server-python/                              (declared, not impo
 | `core/` | `pswamp-core` | transport, `Module`, `SourceModule`, `ActiveSource`, pipelines, the CIM graph (`[cim]`) | pydantic, `pswamp-models`; LazyCIM with `[cim]` |
 | `modules/<name>/` | `pswamp-<name>` | one analysis module, or one source | `pswamp-core`, `pswamp-models`, and what it declares |
 | `tools/` | `pswamp-tools` | the `pswamp` CLI | Typer, rich |
-| `app/server-python/` | `pswamp-server` | the web backend (non-packaged) | everything above, and `p-swamp` |
-
-**The web → desktop seam is one stanza, and nothing uses it now.** The grid
-monitor used to run the desktop package's applications in the server
-(`pswamp_web/` imported `pswamp.*`); it now runs their ports as modules over the
-live grid, and nothing in `app/` imports `pswamp.*`. The dependency, the image's
-install of `desktop/src/` and its compose watch are kept until it is decided
-whether to drop them. Nothing under `desktop/src/pswamp/` imports anything from
-`app/`, and nothing may start:
-
-```toml
-# app/server-python/pyproject.toml
-dependencies = ["fastapi…", "uvicorn…", "p-swamp", "pswamp-core[kafka]", "pswamp-frame-stats", …]
-
-[tool.uv.sources]
-p-swamp = { path = "../../desktop", editable = true }   # outside the workspace
-pswamp-core = { workspace = true }
-```
-
-Editable, so an edit to `desktop/src/pswamp/` is live in the server with no
-reinstall — locally through the venv, and in the container through the compose
-watch that syncs `desktop/src/` into it.
+| `app/server-python/` | `pswamp-server` | the web backend (non-packaged) | everything above |
 
 **Models, modules, sources, pipelines — the rules** (the architecture itself is
 under "The server data architecture"):
@@ -175,8 +139,7 @@ under "The server data architecture"):
   `module-name = "pswamp_modules.<pkg>"`. A library only an example needs
   (matplotlib) is an `examples` extra, never a dependency.
 - **A module depends on `pswamp-core` and `pswamp-models`** (plus any third-party
-  library it declares) **and imports nothing from `app/`, the desktop package
-  or another module**; `core/` imports no module. Why: a worker hosting modules
+  library it declares) **and imports nothing from `app/` or another module**; `core/` imports no module. Why: a worker hosting modules
   then loads core and modules alone, no FastAPI and no `pswamp_web`.
   `tools/tests/test_tools_layering.py` checks every `modules/*/pyproject.toml`
   for that, for the folder's contents and for the entry point.
@@ -199,53 +162,34 @@ under "The server data architecture"):
   `test_<pkg>_source.py`. Run one module's alone with
   `uv run pswamp test module <name>`; `pswamp test server` runs them all.
 
-**Locking.** After editing any member's manifest, `uv lock` at the repo root.
-After editing `desktop/pyproject.toml`, **both**: `(cd desktop && uv lock)` for
-its own lock, then `uv lock --upgrade-package p-swamp` at the repo root, which
-refreshes the workspace's view of it (a plain `uv lock` reports "Resolved N
-packages" without re-reading that path dependency). A dependency for the web
-backend goes in `app/server-python/pyproject.toml`, never the desktop one — and
-vice versa. The dev tooling (ruff, pytest, pytest-asyncio) is the dev group of
+**Locking.** After editing any member's manifest, `uv lock` at the repo root. A
+dependency for the web backend goes in `app/server-python/pyproject.toml`. The dev tooling (ruff, pytest, pytest-asyncio) is the dev group of
 `app/server-python/pyproject.toml`, not of the root: the root is virtual, so
 `uv sync`/`uv run` there install every member with its dev group, and from
 `app/server-python` they install that member with its own; a group on the
 virtual root would be dropped by the latter.
 
-**The image.** The Dockerfile mirrors the *repo root* at `/workspace/p-SWAMP` —
-the depth is what makes `../../desktop` mean the same thing on a laptop and in
-the image (uv refuses to normalise a relative path above its base directory). It
-exports the server's locked third-party dependencies (`uv export --locked
---package pswamp-server --no-emit-workspace --no-dev --no-emit-package p-swamp
---no-emit-package synchrophasor`) into one cached layer, then installs
+**The image.** The Dockerfile mirrors the *repo root* at `/workspace/p-SWAMP`,
+so each workspace member sits at its own path below the root manifest and lock,
+and the server finds `pipelines/` as it does in a checkout. It exports the
+server's locked third-party dependencies (`uv export --locked --package
+pswamp-server --no-emit-workspace --no-dev`) into one cached layer, then installs
 `models/`, `core/`, every `modules/*/` (one loop over their manifests, so a new
-module needs no Dockerfile edit), `desktop/src/` (editable, no extras) and
-`pipelines/` from their own layers. A `module-manifests` stage copies each
-module's `pyproject.toml` and README alone, because `uv export --locked` needs
-every member's manifest to validate the lock. Two consequences:
-
-- **`.dockerignore` has to earn its keep**: the build context is the repo root,
-  so `desktop/build/` (~1.6 GB), `desktop/examples/`, `desktop/tests/` and every
-  `tests/` and `examples/` folder are kept out by hand.
-- **The web backend takes p-swamp with no extras.** `[full]` is what carries
-  PySide6, pyqtgraph, kafka-python, nqkafka and tops-rt; none of that belongs in
-  a headless server image. `synchrophasor` is a *base* desktop dependency but is
-  excluded from the image too: only the live-PMU and playback paths import it,
-  and it is the one dependency fetched from git rather than an index. The
-  Dockerfile's `import server` smoke test makes both exclusions checked
-  decisions rather than hopeful ones.
+module needs no Dockerfile edit) and `pipelines/` from their own layers. A
+`module-manifests` stage copies each module's `pyproject.toml` and README alone,
+because `uv export --locked` needs every member's manifest to validate the lock.
+The Dockerfile's `import server` step proves the dependency set is sufficient.
+**`.dockerignore` has to earn its keep**: the build context is the repo root, so
+every `tests/` and `examples/` folder, and any leftover `desktop/` in an old
+checkout, are kept out by hand.
 
 **What `pswamp check` gates.** `app/`, `models/`, `core/`, `modules/` and
-`tools/` fully (ruff `--select F`, `tsc`, the lockfile check, the pipeline files,
-the api contract); `desktop/src/` only for syntax. `desktop/src/` gets a
-**syntax-only** `py_compile` gate (it ships in the image, so it must at least
-parse) but is *not* lint-gated: `ruff check` deliberately leaves it out, with a
-`TODO` beside the step in `tools/src/pswamp_tools/commands/check.py`. Widening
-ruff to it means first dealing with the desktop code's lint state (~334 pyflakes
-findings), a real piece of work and not a one-line scope change.
+`tools/` (ruff `--select F`, `tsc`, the lockfile check, the pipeline files, the
+api contract).
 
-**`src/` is ambiguous — always qualify it.** `desktop/src/` is the desktop
-package; `app/server-python/src/` is the server. This file means the latter
-unless it says otherwise.
+**`src/` is ambiguous — always qualify it.** Each project has one;
+`app/server-python/src/` is the server's. This file means the latter unless it
+says otherwise.
 
 ## Architecture
 
@@ -1070,8 +1014,8 @@ no grid never fetches it. Without WebGL the view says so instead of drawing.
   subscribe/read store, not props. `VoltageFeed` is mounted only while the
   voltage field shows, so the panel is not subscribed to the phasor socket
   otherwise.
-- `../palette.ts` — Qt's plot background and island colours
-  (`desktop/src/pswamp/styles/colors.py`). Every plot keeps that background in light and
+- `../palette.ts` — Qt's plot background and island colours (the desktop
+  package's `pswamp/styles/colors.py`). Every plot keeps that background in light and
   dark mode, since the palette is chosen against it.
 
 Server side, the backend package under `src/grid_monitor/<app>/` exporting
@@ -1306,7 +1250,6 @@ underlying tech). Start the server first, then the client:
 
 ```
 uv run pswamp dev server      # state server on 127.0.0.1:8000 (docker compose up --watch --build; streams logs, Ctrl-C stops it)
-                                                     # also live-syncs desktop/src/, so desktop-package edits hot-reload too
 uv run pswamp dev client  # Vite/React web client w/ HMR on http://localhost:5173
 ```
 
@@ -1396,15 +1339,7 @@ manifest:
 
 ```
 uv lock                              # at the repo root: re-resolve the workspace after editing any member's pyproject.toml
-uv lock --upgrade-package p-swamp    # at the repo root: ALSO needed after editing desktop/pyproject.toml
-(cd desktop && uv lock)              # the desktop package's own lock, outside the workspace
 ```
-
-The second form is not optional and not interchangeable with the first. A plain
-`uv lock` treats the already-locked path dependency as settled and reports
-"Resolved N packages" without re-reading the desktop manifest — so a desktop
-dependency change, or a change to where the path points, is silently ignored
-until `--upgrade-package p-swamp` forces it.
 
 Modules and sources run from a plain script, with no server (see the data
 architecture rules above); the canonical example replays the sample recording
@@ -1416,13 +1351,12 @@ uv run --package pswamp-sample-replay --extra examples python modules/sample-rep
 uv run python modules/excursion/examples/count_excursions.py     # an example that needs nothing extra
 ```
 
-Quality checks (cover both halves of the codebase):
+Quality checks:
 
 ```
 uv run pswamp check             # READ-ONLY static gate, NO test suites: uv lock --check + py_compile + ruff check F (python), tsc -b + eslint (web), pipeline files (pipelines validate), api contract vs code. Runs all checks even if one fails, exits non-zero on any failure.
 uv run pswamp test server # the server, models, core, modules and tools unit tests (app/server-python/tests/, models/tests/, core/tests/, tools/tests/, each modules/<name>/tests/), fast + hermetic; args pass through to pytest (-k, -v, a node id).
 uv run pswamp test module frame-stats # one module project's tests (modules/<name>/tests/)
-uv run pswamp test desktop   # the desktop package's tests (desktop/tests/) in its `full` env; needs Kafka/NQKafka/MQTT/Qt infra — run deliberately, not in CI.
 uv run pswamp test smoke | playwright   # the real container: wire-level smoke test, browser specs (need docker or podman)
 uv run pswamp check-generators        # both generators, in a throwaway worktree: their output passes pswamp check, its tests and the docs build
 uv run pswamp docs serve|build        # the documentation site: live preview on :8001; strict build into site/, as CI does
@@ -1432,14 +1366,12 @@ uv run pswamp modules list            # every installed module (pswamp.modules e
 KAFKA_TEST_BOOTSTRAP_SERVERS=127.0.0.1:19092 uv run pswamp test server -k kafka   # the transport suite against the compose broker (docker compose up -d kafka)
 ```
 
-Note the naming: `pswamp test desktop` runs the *desktop* package's tests. The
-server data architecture's `models/tests/`, `core/tests/`, `tools/tests/` and the
-modules' own `tests/` folders all run with the server's, in `pswamp test server`.
+The server data architecture's `models/tests/`, `core/tests/`, `tools/tests/`
+and the modules' own `tests/` folders all run with the server's, in `pswamp test
+server`.
 
 Test suites are their own step, **not** part of `pswamp check` — that gate is
-strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing. Two
-commands run the two Python projects' tests, kept separate because they live in
-separate envs and are hermetic to very different degrees:
+strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing.
 
 - **`uv run pswamp test server`** — the server tests under
   `app/server-python/tests/` (and every other Python test folder of the
@@ -1454,14 +1386,6 @@ separate envs and are hermetic to very different degrees:
   also excluded from the build context by `.dockerignore` and never copied — only
   `src/` is). Add a suite here for any new backend api with non-trivial lifecycle
   logic.
-- **`uv run pswamp test desktop`** — the desktop package's tests
-  (`desktop/tests/`), in the desktop project's own `[full]` env. A **starting point,
-  not a gate**: most need external infrastructure (Kafka / NQKafka / MQTT brokers,
-  a Qt display) with no skip guards, so a bare run fails without it — which is why
-  they are a separate, deliberately-run command and why neither `pswamp check`
-  nor CI touches them (CI only syntax-checks `desktop/src/`). The natural next
-  step is to mark the infra-bound tests so a bare run executes the hermetic
-  subset.
 
 The **runtime** counterpart to those static checks — the manual click-through,
 automated:
@@ -1532,7 +1456,7 @@ per clone with `git config core.hooksPath .githooks`. Bypass with
 runs the same command (see "CI" below), so skipping it locally just moves the
 failure to a slower place.
 
-Dependency upgrades (every manifest and all three lockfiles — the web client's, the workspace's and the desktop's — in one pass):
+Dependency upgrades (every manifest and both lockfiles — the web client's and the workspace's — in one pass):
 
 ```
 uv run pswamp deps update          # --target minor for no major jumps; --no-check skips the pswamp check run; --verbose lists transitive moves
@@ -1541,15 +1465,13 @@ uv run pswamp deps update          # --target minor for no major jumps; --no-che
 It produces a *candidate diff*, never a decision: `npm-check-updates -u --peer`
 plus `npm install` on the web client (falling back to a from-scratch resolve
 when an existing lock anchors npm to a tree it cannot reconcile — seen for
-real), then `uv lock --upgrade` on the desktop package and then on the workspace.
-That order matters: the second re-reads the first through the path dependency,
-which is only true because `--upgrade` implies `--refresh`.
+real), then `uv lock --upgrade` on the workspace.
 
-It reports twice. First "What actually moved" — every version change in all
-three lockfiles, direct dependencies listed and transitive ones counted
+It reports twice. First "What actually moved" — every version change in both
+lockfiles, direct dependencies listed and transitive ones counted
 (`--verbose` lists them). Read that instead of the lockfile diff, which is ~95%
 per-wheel sha256 hashes and a poor summary of an upgrade. Then `uv tree
---outdated --depth 1` for both Python projects, which is the one gap the command
+--outdated --depth 1` for the workspace, which is the one gap the command
 cannot close on its own: uv has no npm-check-updates, so `uv lock --upgrade`
 never widens a range, and a capped dependency (`fastapi>=0.115.6,<0.116`) needs
 a hand edit to `pyproject.toml` before it can move.
@@ -1638,9 +1560,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
 ## Conventions
 
 - **Central Python manifest.** `app/server-python/pyproject.toml` declares the
-  web backend's direct dependencies (its single source of truth — the desktop
-  package's `desktop/pyproject.toml` reaches this one only as the `p-swamp` path
-  dependency declared here) and the workspace's root
+  web backend's direct dependencies (its single source of truth) and the workspace's root
   `uv.lock` pins the whole resolved transitive closure with
   hashes — the Python mirror of `app/client-web/package.json` +
   `package-lock.json`. Both are committed; `.venv/` is derived and is not.
@@ -1676,15 +1596,12 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   rules since gitignore is last-match-wins. When adding a folder under `app/`, run
   `git check-ignore -v <path>` before assuming it is tracked, and `git status`
   is not enough — an ignored file simply never shows up.
-- **`.dockerignore` has to earn its keep.** The build context is the repo root
-  and the image installs `desktop/src/` (see "The Python projects in one repo"), so
-  everything else in `desktop/` would otherwise be uploaded to the daemon on every
-  build — `desktop/build/` alone is ~1.6 GB. It is excluded there, along with
-  `desktop/examples/`, `desktop/tests/`, the `tests/` and `examples/` of the
-  other projects and the cache dirs. Entries are deliberately *not* excluded and
-  will break the build if added: `desktop/pyproject.toml` and `desktop/README.md`
-  (uv reads them to generate the desktop package's metadata while resolving) and
-  the root `pyproject.toml` + `uv.lock`; the Dockerfile's `module-manifests`
+- **`.dockerignore` has to earn its keep.** The build context is the repo root,
+  so every `tests/` and `examples/` folder and the cache dirs are excluded, and
+  so is `desktop/`, where an old checkout can still hold untracked leftovers of
+  the removed desktop package (its `build/` was ~1.6 GB). Entries are
+  deliberately *not* excluded and will break the build if added: the root
+  `pyproject.toml` + `uv.lock`; the Dockerfile's `module-manifests`
   stage needs every module's `pyproject.toml` and `README.md`.
 - **Dockerfile base images are digest-pinned**, with the readable tag kept as a
   comment and refresh instructions inline. Those digests are multi-arch indexes,
@@ -1702,7 +1619,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   are internal to the image and collide with nothing.)
 - **Automation is the `pswamp` CLI, not shell scripts.** All of it is a subcommand
   of `uv run pswamp` (`tools/`): `check`, `api generate`, `test
-  server|module|desktop|smoke|playwright`, `new subapp|module`, `modules list`,
+  server|module|smoke|playwright`, `new subapp|module`, `modules list`,
   `pipelines validate`, `check-generators`, `dev server|client`, `deploy
   minikube|logs`, `deps update`, `docs serve|build`. **`uv run pswamp --help` and each group's
   `--help` are the reference** — the help text is the documentation, so change it
@@ -1766,15 +1683,12 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   Manual dispatch can compare a selected branch with a configurable base ref
   after the workflow exists on the default branch. It requires **Dependency
   Graph** to be enabled in repository settings: GitHub parses the npm locks and
-  runs its uv graph job for the two `uv.lock` files (the root workspace lock and
-  `desktop/uv.lock`); the action consumes those
+  runs its uv graph job for the root workspace's `uv.lock`; the action consumes those
   snapshots rather than building a graph itself. The documented license inventory
   is in `doc/dependency-license-inventory.md`. `static-errorcheck` also runs
   `pswamp check-generators`. `unit-tests` runs the Python suites through the
   CLI (`pswamp test server`, with a one-node Kafka service
-  container for the transport suite's Kafka half; the desktop
-  `pswamp test desktop` step is commented out with a TODO until its
-  missing-module failure is resolved), so `pswamp check` stays strictly static.
+  container for the transport suite's Kafka half), so `pswamp check` stays strictly static.
 - **`build-container.yml`** builds the image, starts it, checks `/healthz`
   answers, and pushes it to a **private** GHCR package, `ghcr.io/<owner>/p-swamp`.
   It runs on every push to `main`, and on any other branch only when started by
@@ -1888,7 +1802,7 @@ What has to hold in the `static-errorcheck` job:
   The `main` push trigger in `build-container.yml` has none either: every
   change to `main` builds. If one is ever added there, use directory globs (a
   per-file list once silently missed `pyproject.toml`/`uv.lock`), cover
-  `desktop/src/**`, `desktop/pyproject.toml` and the root `pyproject.toml` +
+  `models/**`, `core/**`, `modules/**`, `pipelines/**` and the root `pyproject.toml` +
   `uv.lock` (all are in the image), and list the
   workflow's own path — a filter naming a file that no longer exists fails
   silently, by never re-running the pipeline for a change to the pipeline.
@@ -1911,7 +1825,7 @@ What has to hold in the `static-errorcheck` job:
   cross-arch failure.
 - **Build context is the repo root**, as in compose and the minikube path — the
   `web-build` stage needs `app/client-web/` and the runtime stage needs
-  `models/`, `core/`, `modules/`, `pipelines/` and `desktop/src/` — so it can't be
+  `models/`, `core/`, `modules/` and `pipelines/` — so it can't be
   narrowed to `app/server-python/`.
 - **`build-container.yml` builds with `load: true`, starts the image, then
   `docker push`es it** — one build, and the image pushed is the one whose

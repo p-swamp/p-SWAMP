@@ -957,7 +957,7 @@ sources.
   `core/tests/transport_suite.py`.
 - **A worker image of its own.** A worker imports only `pswamp-core`,
   `pswamp-models` and the module projects, but runs the server's image, which also carries the web
-  backend, the web client and the desktop package's dependencies. A deployment
+  backend and the web client. A deployment
   may build a slimmer image from `models/`, `core/` and `modules/` alone.
 - **A live source over a real feed**, such as a broker's topic read as a
   live `SourceModule`.
