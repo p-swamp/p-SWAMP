@@ -16,7 +16,6 @@ HELP_PAGES = [
     ["test"],
     ["test", "server"],
     ["test", "module"],
-    ["test", "desktop"],
     ["test", "playwright"],
     ["test", "smoke"],
     ["test", "load"],

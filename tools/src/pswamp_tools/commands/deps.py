@@ -42,8 +42,6 @@ def manifests(root: Path) -> list[str]:
     return [
         "app/client-web/package.json",
         "app/client-web/package-lock.json",
-        "desktop/pyproject.toml",
-        "desktop/uv.lock",
         "uv.lock",
         *workspace_manifests(root),
     ]
@@ -52,7 +50,6 @@ def manifests(root: Path) -> list[str]:
 def locks(root: Path) -> list[tuple[str, str, list[str]]]:
     """(label, lockfile, manifests whose names count as direct dependencies)."""
     return [
-        ("Desktop package", "desktop/uv.lock", ["desktop/pyproject.toml"]),
         ("Workspace", "uv.lock", workspace_manifests(root)),
         ("Web client", "app/client-web/package-lock.json", ["app/client-web/package.json"]),
     ]
@@ -73,7 +70,7 @@ Pull every dependency forward to the newest version its range allows, then repor
 It DECIDES nothing; it produces a candidate diff. Run it on a branch, read the
 "What actually moved" report (a lockfile diff is ~95% sha256 hashes) and the
 manifests, hard on any major jump, run the app, then open a PR. It edits the
-manifests and the three lockfiles in place and nothing else. Needs the network.
+manifests and the two lockfiles in place and nothing else. Needs the network.
 
 [bold]Web client[/bold] (app/client-web)
   - npm-check-updates -u --peer ... rewrite package.json ranges to --target
@@ -82,9 +79,7 @@ manifests and the three lockfiles in place and nothing else. Needs the network.
     scratch (the existing lock can anchor npm to a tree it cannot reconcile)
 
 [bold]Python[/bold]
-  - uv lock --upgrade --project desktop ... desktop/uv.lock, FIRST
-  - uv lock --upgrade ... the workspace's uv.lock; --upgrade implies --refresh,
-    which is what makes uv re-read the p-swamp path dependency just upgraded
+  - uv lock --upgrade ... the workspace's uv.lock
 
 It does NOT widen a Python range (uv has no npm-check-updates): a cap like
 `fastapi<0.116` needs a hand edit. The "Held back" section lists those, from
@@ -179,18 +174,10 @@ def update(
     )
     _npm_install(web, report)
 
-    _ui.section("Desktop package (desktop/)")
-    # Locked FIRST, so the workspace below resolves against the result.
-    report.step(
-        "uv lock --upgrade (desktop: re-resolve desktop/uv.lock)",
-        lambda: run(["uv", "lock", "--upgrade", "--project", "desktop"], cwd=root),
-    )
-
     _ui.section("Workspace (root uv.lock: models, core, modules/*, tools, app/server-python)")
     report.step("uv lock --upgrade (workspace: re-resolve uv.lock)", lambda: run(["uv", "lock", "--upgrade"], cwd=root))
 
     _ui.section("Held back by a version range (needs a hand edit)")
-    _held_back("Desktop (desktop/pyproject.toml)", "--project", "desktop")
     _held_back("Workspace (models, core, modules/*, tools, app/server-python)")
     # npm has no such gap (ncu rewrote the ranges), but a peer conflict can
     # still pin something below latest. `npm outdated` exits 1 for having output.
