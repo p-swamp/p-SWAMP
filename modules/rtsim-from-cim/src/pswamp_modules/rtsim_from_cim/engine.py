@@ -13,7 +13,7 @@ Pure and synchronous: no clock, no thread, no event loop::
 It knows nothing of the CIM graph. ``LiveTops`` (LazyCIM), in the controller (``follow``), decides
 what the graph's changes and the commands mean for TOPS, and sends each as a message (``runner``):
 an event of a model (a switch opened, a line disconnected, a load's power set), or an input set on
-a model (a controller's bias). This applies it, as TOPS 0.6 does, keeping the transient. A model
+a model (a controller's bias). This applies it, as TOPS does, keeping the transient. A model
 that changed more than a running simulation can absorb is sent whole, and the engine starts over
 from it at steady state, the clock running on (``rebuild``).
 
