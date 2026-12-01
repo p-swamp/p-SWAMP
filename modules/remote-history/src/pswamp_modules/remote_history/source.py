@@ -53,46 +53,26 @@ from pswamp_core.time_range import TimeRange
 from pswamp_core.playable import Playable
 from pswamp_core.settings import EnvSetting
 from pswamp_core.sources import SourceModule
+from pswamp_core.util.msgspec_models import struct_type
 from pswamp_core.util.time import ensure_utc
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_models.remote_data import Phasor, RecordMessage, RemoteDataQuery
+from pswamp_models.remote_data.messages import EndResponse, ErrorResponse, RecordResponse
 
 __all__ = ["RemoteHistory"]
 
 _MICROSECOND = timedelta(microseconds=1)
 
 
-# Use msgspec as c json parser instead of pydantic for performance
-class _Phasor(msgspec.Struct):
-    name: str
-    station: str
-    kv: int
-    phase: str
-    kind: str
-    magnitude: float
-    angle: float
-    bank: str | None = None
-class _Record(msgspec.Struct):
-    ts: datetime
-    id: str
-    frequency: float
-    rocof: float
-    phasors: list[_Phasor]
-class _RecordLine(msgspec.Struct, tag_field="kind", tag="record"):
-    msg: _Record
-
-
-class _EndBody(msgspec.Struct):
-    count: int
-class _EndLine(msgspec.Struct, tag_field="kind", tag="end"):
-    msg: _EndBody
-
-
-class _ErrorBody(msgspec.Struct):
-    message: str
-class _ErrorLine(msgspec.Struct, tag_field="kind", tag="error"):
-    msg: _ErrorBody
-
+# msgspec parses the lines instead of pydantic for more performance.
+# Its structs are derived from the contract's models, so they cannot drift from them.
+# The lines' envelope (mRID, v, ts, seq) is not used, so msgspec skips it.
+_ENVELOPE = ("mrid", "v", "ts", "seq")
+_Phasor     = struct_type(Phasor)
+_Record     = struct_type(RecordMessage)
+_RecordLine = struct_type(RecordResponse, exclude=_ENVELOPE, tag_field="kind")
+_EndLine    = struct_type(EndResponse   , exclude=_ENVELOPE, tag_field="kind")
+_ErrorLine  = struct_type(ErrorResponse , exclude=_ENVELOPE, tag_field="kind")
 
 _LINE = msgspec.json.Decoder(_RecordLine | _EndLine | _ErrorLine)
 

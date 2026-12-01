@@ -19,7 +19,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
-    "pswamp-core",
+    "pswamp-core[msgspec]",
     "pswamp-models",
     "httpx>=0.28,<1",
     "msgspec>=0.19,<1",

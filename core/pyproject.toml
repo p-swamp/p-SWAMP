@@ -12,6 +12,7 @@
 # are the only required dependencies, so a module or source written outside
 # this repo can depend on the core alone. The extra is imported lazily:
 #   [kafka]        aiokafka, for pswamp_core.transport.kafka
+#   [msgspec]      msgspec, for pswamp_core.util.msgspec_models (fast decoders derived from messages)
 #   [cim]          lazycim, for pswamp_core.cim (the CIM graph a module reads)
 #   [oxigraph]     lazycim with pyoxigraph: an embedded Oxigraph store, for a script that
 #                  holds a grid of its own (never the image: a deployment uses the server)
@@ -27,6 +28,7 @@ dependencies = ["pydantic>=2.12", "pswamp-models"]
 
 [project.optional-dependencies]
 kafka = ["aiokafka>=0.14,<1"]
+msgspec = ["msgspec>=0.19,<1"]
 cim = ["lazycim[graphdb]==0.3.1"]
 oxigraph = ["lazycim[graphdb,oxigraph]==0.3.1"]
 

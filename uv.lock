@@ -1539,6 +1539,9 @@ cim = [
 kafka = [
     { name = "aiokafka" },
 ]
+msgspec = [
+    { name = "msgspec" },
+]
 oxigraph = [
     { name = "lazycim", extra = ["graphdb", "oxigraph"] },
 ]
@@ -1548,10 +1551,11 @@ requires-dist = [
     { name = "aiokafka", marker = "extra == 'kafka'", specifier = ">=0.14,<1" },
     { name = "lazycim", extras = ["graphdb"], marker = "extra == 'cim'", specifier = "==0.3.1" },
     { name = "lazycim", extras = ["graphdb", "oxigraph"], marker = "extra == 'oxigraph'", specifier = "==0.3.1" },
+    { name = "msgspec", marker = "extra == 'msgspec'", specifier = ">=0.19,<1" },
     { name = "pswamp-models", editable = "models" },
     { name = "pydantic", specifier = ">=2.12" },
 ]
-provides-extras = ["kafka", "cim", "oxigraph"]
+provides-extras = ["kafka", "msgspec", "cim", "oxigraph"]
 
 [[package]]
 name = "pswamp-excursion"
@@ -1680,7 +1684,7 @@ source = { editable = "modules/remote-history" }
 dependencies = [
     { name = "httpx" },
     { name = "msgspec" },
-    { name = "pswamp-core" },
+    { name = "pswamp-core", extra = ["msgspec"] },
     { name = "pswamp-models" },
 ]
 
@@ -1688,7 +1692,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "msgspec", specifier = ">=0.19,<1" },
-    { name = "pswamp-core", editable = "core" },
+    { name = "pswamp-core", extras = ["msgspec"], editable = "core" },
     { name = "pswamp-models", editable = "models" },
 ]
 
