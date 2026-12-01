@@ -11,13 +11,13 @@ import typer
 
 from .. import _ui, load as load_test, smoke as smoke_test
 from .._docker import find_engine
-from .._paths import desktop_dir, e2e_dir, repo_root, server_dir
+from .._paths import e2e_dir, repo_root, server_dir
 from .._proc import require_tools, run
 
 app = typer.Typer(
     help=(
         "Run a test suite. `server` is the fast hermetic one (and what CI gates on); "
-        "`smoke`, `playwright` and `load` start the real container; `desktop` needs external infrastructure."
+        "`smoke`, `playwright` and `load` start the real container."
     ),
     no_args_is_help=True,
 )
@@ -90,29 +90,6 @@ def module(
         raise typer.Exit(2)
     tests = os.path.relpath(project / "tests", server_dir())
     raise typer.Exit(run(["uv", "run", "pytest", "-c", "pyproject.toml", tests, *ctx.args], cwd=server_dir()))
-
-
-@app.command(context_settings=PASS_THROUGH)
-def desktop(ctx: typer.Context) -> None:
-    """The desktop p-swamp package's tests (desktop/tests/), with its `full` extra.
-
-    NOT hermetic: most of them need the `full` extra (PySide6, kafka-python,
-    nqkafka, tops-rt, …) and external infrastructure — a Kafka broker, an
-    NQKafka/MQTT broker, a Qt display — and have no skip guards, so on a bare
-    machine expect errors. A cold run builds that env first (git
-    dependencies). Runs from desktop/ against desktop/uv.lock, not the
-    workspace's. Extra arguments go to pytest (paths relative to desktop/):
-
-      pswamp test desktop -k geo
-
-      pswamp test desktop -- tests/monitoring -v
-    """
-    require_tools("uv", purpose="for the desktop test environment")
-    _ui.section("Desktop core tests (desktop/tests/)")
-    _ui.info("Needs the [full] extra + external infra (Kafka/NQKafka/MQTT brokers, a Qt display).")
-    _ui.info("A cold run builds the [full] env first (git deps: synchrophasor, nqkafka, tops-rt).")
-    # tests/ explicitly: the desktop project sets no testpaths, so pytest would collect examples/ too.
-    raise typer.Exit(run(["uv", "run", "--extra", "full", "pytest", "tests/", *ctx.args], cwd=desktop_dir()))
 
 
 @app.command()

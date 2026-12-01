@@ -20,18 +20,14 @@ The NEWEPS project also produced
 [demonstration videos](https://www.youtube.com/playlist?list=PLE8zTKw5VFOGFu1mKQllDV4mm9gt1W3zd);
 not everything they show is available here.
 
-## Two applications in one repository
+## From a desktop program to a web application
 
-The repository holds two implementations side by side:
-
-- the original **desktop application**, a single Python and Qt program, in
-  `desktop/`; and
-- the **web application** these pages describe: a server and a browser client,
-  with the analyses as independent modules.
-
-The web application's monitor runs the desktop application's monitoring
-algorithms (islanding and line outage detection), ported to modules, over a live
-simulation of the grid.
+p-SWAMP began as a **desktop application**, a single Python and Qt program. The
+**web application** these pages describe replaced it: a server and a browser
+client, with the analyses as independent modules. Its monitor runs the desktop
+application's monitoring algorithms (islanding and line outage detection),
+ported to modules, over a live simulation of the grid. The desktop application
+has been removed from the repository; it remains in its history.
 
 ## Licence
 

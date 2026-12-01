@@ -39,8 +39,8 @@ The monitor draws the grid where the grid model places it (its geographical
 profile), so it shows whatever grid p-SWAMP was started on. Under it, when the
 grid lies inside them, it draws the Nordic coastlines and borders from
 `app/server-python/src/grid_monitor/data/nordic_outlines.json`: the outlines the
-desktop application's grid view draws, from the shapefile in
-`desktop/src/pswamp/visualization/countries_geo_data/`.
+former desktop application's grid view drew, taken from the country shapefile it
+shipped with.
 
 ## Map tiles
 

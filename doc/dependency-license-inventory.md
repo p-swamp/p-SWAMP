@@ -2,6 +2,15 @@
 
 Inventory date: 2026-09-25.
 
+**Update, 2026-12-01: the desktop package and its `desktop/uv.lock` have been
+removed.** The inventory below has not been redone; read the findings that came
+from that lock as history. They are no longer in any lock of this repository:
+the Qt stack (`pyside6`, `pyside6-addons`, `pyside6-essentials`, `shiboken6`,
+`pyopengl`), `paho-mqtt`, `tqdm`, and the Git dependencies `synchrophasor`,
+`nqkafka` and `tops-rt`. `tops` is now taken from PyPI (0.6.1, MIT) through
+LazyCIM. The Qt license exception in `.github/dependency-review-config.yml` has
+been dropped with them.
+
 This is engineering input to the dependency policy, not legal advice. License
 metadata can be incomplete or wrong; reciprocal and commercial alternatives
 need qualified review before the project relies on them.
@@ -175,15 +184,14 @@ involving one of the latter licenses will stop for explicit review. Allowlisting
 a license is a dependency-admission policy, not evidence that redistribution
 obligations have been satisfied.
 
-The qt desktop package is going away soon. Until then the Qt stack of its
-`[full]` extra is a package-level exception (`allow-dependencies-licenses`):
+Until the desktop package was removed (see the update at the top), the Qt
+stack of its `[full]` extra was a package-level exception (`allow-dependencies-licenses`):
 `pyside6`, `pyside6-addons`, `pyside6-essentials` and `shiboken6` (the LGPL
 and GPL alternatives above), and `pyopengl`, whose BSD classifier GitHub reads
 as a compound expression with identifiers the allowlist does not hold. None of
-them is in the server image. They are part of the baseline, but moving the
+them was in the server image. They were part of the baseline, but moving the
 desktop lock to `desktop/uv.lock` made the review count them as additions, and
-the action cannot leave out a path. The exception covers the license check
-only; their vulnerabilities are still checked. Remove it with the desktop
+the action cannot leave out a path. The exception was removed with the desktop
 package.
 
 Unknown licenses are reported by GitHub but do not fail Dependency Review. The

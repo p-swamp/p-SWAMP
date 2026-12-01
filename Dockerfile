@@ -71,21 +71,15 @@ FROM scratch AS extra-modules
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58
 
 # The image mirrors the *whole repo* at its real depth, not just the server dir
-# flattened to /app. The depth is required for the build to work at all, not a
-# matter of taste.
+# flattened to /app.
 #
 # The repo root is a uv workspace (root pyproject.toml + the one uv.lock), with
 # models/, core/, every modules/<name>/, tools/ and
 # app/server-python/ as members, so the root manifest and
-# lock land at ${REPO_DIR} and each member at its own path below it.
-# app/server-python/pyproject.toml also declares p-swamp -- the desktop package
-# in desktop/, outside the workspace -- as an editable path dependency,
-# "../../desktop", resolved relative to the manifest's own directory. uv refuses
-# to normalise a relative path above its base directory: it does not clamp at
-# the filesystem root the way a shell does. So with the server at /app,
-# "../../desktop" would be unresolvable and the manifest would need a second,
-# image-only variant. Keeping the repo's own depth means one literal path string
-# is correct both on a development machine and here.
+# lock land at ${REPO_DIR} and each member at its own path below it -- where
+# `uv export --locked` expects to find them. The server also finds pipelines/
+# relative to its own source (shared.py), so one layout serves a development
+# machine and the image alike.
 ARG REPO_DIR=/workspace/p-SWAMP
 ARG SERVER_DIR=${REPO_DIR}/app/server-python
 
@@ -103,17 +97,6 @@ RUN apt-get update \
 # manifest.
 COPY pyproject.toml uv.lock ./
 COPY app/server-python/pyproject.toml ${SERVER_DIR}/
-
-# The desktop package's manifest, and only the manifest, before the dependency
-# install. p-swamp is an editable path dependency, and uv insists on generating
-# its package metadata while resolving -- even with --no-emit-package below,
-# which only suppresses it from the *output*. So the desktop project has to
-# exist here, but nothing of it is needed yet except what declares its metadata
-# (README.md comes along because its manifest's `readme =` points at it, and uv
-# reads it to build the metadata). Copying those two files rather than the
-# whole tree is what keeps the expensive wheel install below on a layer that a
-# change to desktop/src/pswamp/ does not invalidate.
-COPY desktop/pyproject.toml desktop/README.md ${REPO_DIR}/desktop/
 
 # The message models (models/), a workspace member: its manifest now, for
 # resolving; its source further down.
@@ -144,53 +127,12 @@ COPY tools/pyproject.toml tools/README.md ${REPO_DIR}/tools/
 # below), and --no-dev keeps the linter out of the image. Hashes are kept (no --no-hashes),
 # so uv verifies every artifact it installs; the lock carries wheel hashes for
 # both amd64 and arm64, so this stays multi-arch.
-#
-# --no-emit-package p-swamp excludes the desktop project itself, which is a path
-# dependency rather than something to fetch from an index; it is installed from
-# its own layer below. Its third-party requirements (numpy, scipy, pandas) are
-# still emitted here, so they stay in this cached, hash-verified layer.
-#
-# synchrophasor is excluded deliberately. It is p-SWAMP's C37.118 implementation,
-# declared as one of its dependencies but imported only by the live-PMU and
-# playback paths -- neither of which this server uses, since it replays an
-# already-decoded recording. It is also the one dependency fetched from git
-# rather than an index, so keeping it out means this image needs no git, no
-# network access to GitHub, and no hashless VCS pin sitting among otherwise
-# fully hash-verified packages. The import check after the source copy below is
-# what keeps that a checked decision rather than a hopeful one.
 RUN uv export --locked --package pswamp-server --no-emit-workspace --no-dev \
-      --no-emit-package p-swamp \
-      --no-emit-package synchrophasor \
       -o /tmp/requirements.txt \
     && uv pip install --system -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
-# The desktop package's source: desktop/src/pswamp/, which supplies the PMU
-# decoding, time-window storage and monitoring applications this server is a
-# front end for. It lands at ${REPO_DIR}/desktop/src, under exactly where the
-# manifest's "../../desktop" resolves to from the server directory -- see the
-# workspace note at the top of this stage.
-#
-# Only desktop/src/ is copied, not the whole desktop tree: desktop/examples/,
-# desktop/tests/ and desktop/build/ are excluded in .dockerignore, so they never
-# reach the daemon in the first place.
-#
-# Copied after the dependency install so editing desktop/src/pswamp/ does not invalidate
-# the layer holding every third-party wheel; only the few seconds of --no-deps
-# below re-run. --no-deps is safe precisely because those dependencies were
-# installed above, and asserts it: were desktop/pyproject.toml to gain a
-# dependency without the workspace uv.lock being refreshed, this would fail at
-# import rather than silently resolving.
-#
-# Editable, so the copied source is the live import path and `docker compose
-# watch` can sync edits to desktop/src/pswamp/ into a running container for uvicorn
-# --reload to pick up — the same loop the server's own src/ already has. Nothing
-# is published from here, so an editable install in the image costs nothing.
-COPY desktop/src/ ${REPO_DIR}/desktop/src/
-RUN uv pip install --system --no-deps -e ${REPO_DIR}/desktop
-
-# The message models, installed editable like the desktop package so compose
-# watch can sync edits in. models/tests/ is kept out by .dockerignore.
+# The message models, installed editable so compose watch can sync edits in. models/tests/ is kept out by .dockerignore.
 COPY models/ ${REPO_DIR}/models/
 RUN uv pip install --system --no-deps -e ${REPO_DIR}/models
 
@@ -247,8 +189,7 @@ COPY app/server-python/src/ ${SERVER_DIR}/src/
 # Prove the dependency set is actually sufficient. Importing server.py pulls in
 # every app package, and through them the whole p-SWAMP import graph this server
 # touches -- so a missing dependency fails the build here rather than at runtime,
-# in a container someone has already deployed. In particular it is what makes
-# excluding synchrophasor above a checked decision. Importing is side-effect
+# in a container someone has already deployed. Importing is side-effect
 # free: the server only binds a port under __main__.
 RUN cd ${SERVER_DIR}/src && python -c "import server" && echo "import graph OK"
 

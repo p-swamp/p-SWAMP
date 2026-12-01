@@ -5,7 +5,7 @@ edit here. For each one:
 
 * importing its package (every submodule of it) in a fresh interpreter, started
   from a neutral directory with no ``PYTHONPATH`` as a worker is, loads nothing
-  from the web backend or the desktop package, and nothing outside the stdlib,
+  from the web backend, and nothing outside the stdlib,
   the core, the models, its own package and its declared dependencies;
 * its folder holds only module code and its documentation: ``src/``,
   ``tests/``, ``examples/``, ``README.md``, ``pyproject.toml``, and optionally

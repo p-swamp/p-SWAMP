@@ -13,12 +13,8 @@ from .._paths import client_dir, repo_root
 from .._proc import require_tools, run, uv_server
 from .pipelines import pipeline_files, validate_files
 
-# Fully gated: syntax and ruff. `tools` is new with the CLI and starts lint-clean.
+# Fully gated: syntax and ruff.
 LINTED = ("app", "models", "core", "modules", "tools")
-# Syntax only: the older desktop package ships in the image so it must parse, but
-# it has ~334 pyflakes findings to triage before it can join LINTED.
-# TODO Add the desktop package (desktop/src) to the ruff check once it is lint-clean.
-SYNTAX_ONLY = ("desktop/src",)
 SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".git"}
 
 HELP = """\
@@ -33,7 +29,7 @@ one fails; the command exits non-zero if any did.
 
 [bold]Python[/bold] (the uv workspace)
   - uv lock --check --offline ... manifests vs the root uv.lock (fix: `uv lock`)
-  - syntax ...... every .py under app/, models/, core/, modules/, tools/, + desktop/src/ (syntax only)
+  - syntax ...... every .py under app/, models/, core/, modules/, tools/
   - ruff check --select F ... pyflakes (real bugs, not style) over app/, models/, core/, modules/, tools/,
     with the ruff pinned in app/server-python's dev group
 
@@ -103,7 +99,6 @@ def check(
 
     _ui.section("Python (the uv workspace)")
     # `--check` never writes; `--offline` keeps the pre-push hook off the network.
-    # The desktop package's own desktop/uv.lock is outside the workspace and not checked.
     if (root / "uv.lock").is_file():
         report.step("uv lock --check (deps vs lockfile)", lambda: run(["uv", "lock", "--check", "--offline"], cwd=root))
 
@@ -112,9 +107,6 @@ def check(
         _ui.info("(no Python files found)")
     else:
         report.record("syntax (Python, " + " ".join(f"{d}/" for d in LINTED) + ")", _syntax_step(linted, root))
-        desktop = list(python_files(root, SYNTAX_ONLY))
-        if desktop:
-            report.record("syntax (older pswamp desktop/src/, syntax only)", _syntax_step(desktop, root))
         # ruff is pinned in the server's dev group and locked, so everyone runs the
         # identical linter. --select F is explicit and deliberately narrow.
         ruff = uv_server("--only-group", "dev", "ruff", "check", "--select", "F", *LINTED)

@@ -2,8 +2,6 @@
 # modules, sources, pipelines), over the messages in models/. See
 # doc/server-data-architecture.md.
 #
-# The third Python project in the repo, beside the desktop package
-# (desktop/pyproject.toml) and the web backend (app/server-python/pyproject.toml).
 # It is a member of the uv workspace rooted at the repo root, locked in the one
 # uv.lock there, and its tests run with the web backend's, so there is no
 # lockfile here. The module projects,

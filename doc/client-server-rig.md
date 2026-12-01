@@ -42,8 +42,8 @@ at least for a "reference app" to ensure the basic structure of the repo/project
 Folder structure for client-server specific bits
 ==
 
-This project started as a single local python project. The desktop code now lives
-in `desktop/`, and these folders are what was *added* alongside it:
+This project started as a single local Python + Qt desktop application, since
+removed (it is in the git history). These folders are what was *added* to it:
 
 ```text
 app/          the two deployables — everything that ends up in the container
@@ -59,7 +59,6 @@ core/         pswamp-core: transport, the Module and SourceModule contracts, the
 modules/      one Python project per analysis module or data source
               (modules/<name>/: code, tests, README, examples).
 pipelines/    one pipeline file per app (<app>.toml): its modules and sources.
-desktop/      the original Python + Qt application, with its own lock.
 doc/          markdown notes on how the rig works, plus things to follow up later;
               doc/adr/ holds the architecture decision records.
 k8s/          Kubernetes manifests
@@ -81,9 +80,7 @@ Loose root files that go with the above: `Dockerfile` and `docker-compose.yml`
 workspace that ties `models/`, `core/`, `modules/*`, `tools/` and
 `app/server-python/` under one lockfile), and `AGENTS.md` / `CLAUDE.md` /
 `.github/copilot-instructions.md` (agent guidance — `AGENTS.md` is the real one, the
-other two point to it). The desktop package keeps its own `pyproject.toml` and lock in
-`desktop/` rather than joining the workspace, which is what stops Qt and the web
-backend colliding in one dependency resolution.
+other two point to it).
 
 
 How to run this locally
@@ -198,8 +195,8 @@ echo $TOKEN | docker login ghcr.io -u <github user> --password-stdin
 docker pull ghcr.io/<owner>/p-swamp:<branch>-<full commit sha>
 ```
 
-The build context is the repo root (the image holds both the web client and the
-desktop package's `src/`), and `GIT_SHA` is what the client footer shows on a
+The build context is the repo root (the image holds the web client, the server
+and the workspace's `models/`, `core/`, `modules/` and `pipelines/`), and `GIT_SHA` is what the client footer shows on a
 deployed origin. Tag the image with the commit it was built from rather than a
 moving tag, so a deployment can be pinned and a rollout is triggered by a change
 of image. `uv run pswamp deploy minikube` is the local
@@ -472,7 +469,7 @@ Updating dependencies
 --
 
 Good hygiene to update often, to stay ahead of supply-chain attacks. One command does
-the whole repo — both Python projects and the web client, manifests and lockfiles:
+the whole repo — the Python workspace and the web client, manifests and lockfiles:
 
 ```
 uv run pswamp deps update          # TARGET=minor to skip major-version jumps

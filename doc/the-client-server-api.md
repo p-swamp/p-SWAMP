@@ -488,7 +488,7 @@ object the application thread writes into.
 There are no threads in the web layer. `LIVE` is filled and read on the one event
 loop, so nothing it holds needs a lock; a blocking CIM read runs in an executor
 thread (the topology is read once, on a thread of its own). An earlier version ran
-the desktop package's monitoring applications in daemon threads, one set per client,
+the (since removed) desktop package's monitoring applications in daemon threads, one set per client,
 and crossed into the loop at two named seams; that is gone with them.
 
 The delta protocol

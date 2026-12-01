@@ -57,7 +57,7 @@ docstrings.
 
 - **A module depends on `pswamp-core` and `pswamp-models`** (plus any
   third-party library it declares) **and nothing else in this repo.** It never
-  imports the web backend or the desktop package. Its messages live in
+  imports the web backend. Its messages live in
   `pswamp_models.<pkg>`, never in the module.
 - **`pswamp-core` imports nothing from here.**
 - **A module folder holds only module code.** The pipelines are files in

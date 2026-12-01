@@ -140,14 +140,6 @@ jobs:
           KAFKA_TEST_BOOTSTRAP_SERVERS: localhost:9092
         run: uv run pswamp test server
 
-      # TODO Re-enable once the desktop suite (desktop/tests/) collects again:
-      # tests/test_run_simple_case_{kafka,nqkafka}.py import
-      # pswamp.monitoring.utils.TimeWindowRTApp, removed in 15a3f7a. It also needs
-      # Kafka/NQKafka/MQTT brokers and a Qt display, so the infra-bound tests
-      # must be skip-guarded first.
-      # - name: Core (desktop) unit tests
-      #   run: uv run pswamp test desktop
-
   # `pswamp check` never starts the app; this job only starts it. It runs the
   # image as a cluster would (the Dockerfile's own CMD, no compose dev overrides,
   # no broker: the in-memory transport) and drives the Reference example and the
