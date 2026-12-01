@@ -4,8 +4,8 @@
 #
 # A member of the uv workspace rooted at the repo root (one uv.lock there). It
 # depends on pswamp-core and pswamp-models and nothing else in this repo, plus
-# httpx for the service's REST contract; it never imports the web backend or the
-# desktop package (tools/tests/test_tools_layering.py checks both).
+# httpx for the service's REST contract; it never imports the web backend
+# (tools/tests/test_tools_layering.py checks both).
 #
 # The package is a portion of the pswamp_modules namespace (PEP 420): there is
 # deliberately no src/pswamp_modules/__init__.py, so every module project adds

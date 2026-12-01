@@ -57,7 +57,7 @@
 # Dependency manifests and lockfiles, both halves of the repo. These patterns
 # are unanchored, so they match at every depth: the web client's package.json /
 # package-lock.json, and every Python pyproject.toml / uv.lock (the workspace
-# root and its members, and the desktop package under desktop/).
+# root and its members).
 # A dependency bump is the change most worth a second pair of eyes — it is
 # usually produced wholesale by uv run pswamp deps update, so the diff is
 # large, machine-written, and the only place a supply-chain surprise can enter.
