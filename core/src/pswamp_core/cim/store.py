@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from pathlib import Path
 
 import requests
 
@@ -45,7 +46,7 @@ from lazycim.demo import CIM100
 from rdflib import Dataset, Graph, URIRef
 
 from ..log import get_logger
-from .grid import _FULL_MODEL, NAMESPACE_ALIASES, Grid, model_graph, stage
+from .grid import _FULL_MODEL, NAMESPACE_ALIASES, SAMPLE_GRID, Grid, model_graph, stage
 from .settings import CimSettings
 
 __all__ = [
@@ -54,6 +55,7 @@ __all__ = [
     "ReadOnlyRepository",
     "Store",
     "connect_reader",
+    "open_grid",
     "GraphVersion",
     "model_id",
     "refresh_expired",
@@ -343,6 +345,33 @@ def connect_reader(
         namespace_aliases=NAMESPACE_ALIASES,
         cache_policy=policy,
     )
+
+
+def open_grid(grid: str | Path = "sample", *, timeout: float = 120.0) -> ReadOnlyRepository:
+    """A repository that reads ``grid``, for a script or a notebook (``connect_reader`` with the
+    settings spelled as one word):
+
+    - ``"sample"``: the small grid p-SWAMP ships (``SAMPLE_GRID``), what the tests use;
+    - ``"nordic44"``: Statnett's Nordic44, which LazyCIM downloads on first use (CC BY-NC-SA 4.0);
+    - a folder of CGMES ``*_<PROFILE>.xml`` files;
+    - ``"http://host:7878"``: a running stack's Oxigraph, so the script reads the grid the server
+      loaded, edits included.
+
+    The first three are loaded into this process's own in-process store, with their PMU and SCADA
+    measurements added when the grid has none (``Grid.stage``). The repository refuses to commit and
+    is for one thread: open one per reader."""
+    if isinstance(grid, str) and grid.startswith(("http://", "https://")):
+        settings = CimSettings(url=grid.rstrip("/"))
+    elif grid == "sample":
+        settings = CimSettings(cim_path=SAMPLE_GRID)
+    elif grid == "nordic44":
+        settings = CimSettings()  # no folder: Nordic44
+    else:
+        path = Path(grid).expanduser()
+        if not path.is_dir():
+            raise FileNotFoundError(f"{str(grid)!r} is not 'sample', 'nordic44', an Oxigraph url or a folder of CGMES files")
+        settings = CimSettings(cim_path=path.resolve())
+    return connect_reader(settings, timeout=timeout)
 
 
 def model_id(store: Store) -> str | None:
