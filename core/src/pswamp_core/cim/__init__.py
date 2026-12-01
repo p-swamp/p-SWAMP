@@ -5,7 +5,8 @@
 
 Needs the ``[cim]`` extra (LazyCIM). The store and how to read it is ``store``;
 what is loaded into it, ``grid``; its PMU and SCADA measurements, ``measurements``;
-where it all is, ``settings``; readying a script's own repository, ``prepare``;
+where it all is, ``settings``; a script's reader of a grid named in a word, ``open_grid``;
+readying a script's own repository, ``prepare``;
 keeping every reader's repository up to date, ``watch``.
 A module reads the graph through the repository its host gives it (``Module.cim``),
 never through a store of its own, or through one a script hands it, and the core keeps
@@ -24,6 +25,7 @@ from .store import (
     Store,
     connect_reader,
     model_id,
+    open_grid,
     open_store,
     refresh_expired,
 )
@@ -47,6 +49,7 @@ __all__ = [
     "station_name",
     "connect_reader",
     "model_id",
+    "open_grid",
     "open_store",
     "prepare",
     "refresh_expired",
