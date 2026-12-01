@@ -273,6 +273,69 @@ def test_a_folder_with_no_grid_is_refused(tmp_path):
         stage(CimSettings(cim_path=tmp_path))
 
 
+# A case: the grid as loaded, edited by a script before any store sees it.
+
+CASE = """
+from lazycim import L
+
+
+def apply(repo):
+    for load in repo.query(L.EnergyConsumers).all():
+        load.p = 123.0  # SSH
+    for dynamics in repo.query(L.SynchronousMachineTimeConstantReactances).all():
+        dynamics.inertia = 9.0  # DY, which the completion added
+"""
+
+
+def _case(tmp_path, text: str) -> Path:
+    path = tmp_path / "case.py"
+    path.write_text(text)
+    return path
+
+
+def _numbers(graph, attribute: str) -> set[float]:
+    from lazycim.demo import CIM100
+
+    return {float(value) for value in graph.objects(None, _iri(CIM100 + attribute))}
+
+
+def test_a_case_edits_each_value_in_the_profile_that_held_it(grid, tmp_path):
+    from pswamp_core.cim.grid import model_graph
+
+    staged = stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)))
+    for profile, attribute, value in (("SSH", "EnergyConsumer.p", 123.0), ("DY", "RotatingMachineDynamics.inertia", 9.0)):
+        assert _numbers(staged.graphs[model_graph(profile)], attribute) == {value}
+        others = [name for name, graph in staged.graphs.items() if name != model_graph(profile) and _numbers(graph, attribute)]
+        assert others == []
+        assert value not in _numbers(grid.graphs[model_graph(profile)], attribute)  # the grid as it is, untouched
+    assert staged.triples() == grid.triples()
+
+
+def test_a_store_filled_with_a_case_is_read_as_edited(grid, tmp_path):
+    store = Store(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
+    store.fill()
+    loads = connect_reader(store=store).query(L.EnergyConsumers).to_dataframe(p=F.p)
+    assert len(loads) > 0 and set(loads.p) == {123.0}
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("def apply(repo):\n    pass\n", "changed nothing"),
+        ("from lazycim import L\n\ndef apply(repo):\n    for x in repo.query(L.ExcSEXSes).all():\n        x.k = 1.0\n", "changed nothing"),
+        ("x = 1\n", "has no apply"),
+    ],
+)
+def test_a_case_that_cannot_be_applied_is_refused(grid, tmp_path, text, error):
+    with pytest.raises(RuntimeError, match=error):
+        stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, text)))
+
+
+def test_a_case_that_is_no_file_is_refused(grid, tmp_path):
+    with pytest.raises(RuntimeError, match="is not a file"):
+        stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=tmp_path / "missing.py"))
+
+
 def _iri(name):
     from rdflib import URIRef
 
