@@ -58,7 +58,7 @@ STREAM_ID = "synthetic-history"
 
 #: A 2.5 s dropout ten seconds in, a 15 min outage, and a 3-day outage.
 DEFAULT_OUTAGES = (
-    "2025-10-01T00:00:10.025Z/2025-10-01T00:00:12.5Z,"
+    "2025-10-01T00:00:10.01Z/2025-10-01T00:00:12.5Z,"
     "2025-11-03T12:00:00Z/2025-11-03T12:15:00Z,"
     "2026-01-10T00:00:00Z/2026-01-13T00:00:00Z"
 )
@@ -75,7 +75,7 @@ class SyntheticHistory(Playable, SourceModule):
     env_settings = (
         EnvSetting("START", "The first instant, ISO 8601", default="2025-10-01T00:00:00Z"),
         EnvSetting("SPAN", "Seconds of data from START", default=str(365 * 86400), kind="seconds"),
-        EnvSetting("RATE", "Frames per second; must divide 1000000", default="20", kind="int"),
+        EnvSetting("RATE", "Frames per second; must divide 1000000", default="50", kind="int"),
         EnvSetting("OUTAGES", "Comma-separated <iso start>/<iso end> ranges with no frames", default=DEFAULT_OUTAGES, kind="list"),
     )
 

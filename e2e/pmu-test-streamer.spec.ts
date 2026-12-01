@@ -146,7 +146,7 @@ test.describe('PMU test streamer', () => {
 
     test('a year of history, moved around on the timeline', async ({ page }) => {
       // The remote data stub serves synthetic-history: a year from 2025-10-01 at
-      // 20 Hz, with a 2.5 s dropout ten seconds in and three days missing from
+      // 50 Hz, with a 2.5 s dropout ten seconds in and three days missing from
       // 2026-01-10 (modules/synthetic-history/).
       await open(page)
       test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')

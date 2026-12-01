@@ -63,6 +63,11 @@ __all__ = ["RemoteHistory"]
 
 _MICROSECOND = timedelta(microseconds=1)
 
+#: How many timestamps from the start of the history are read to find its data rate.
+_RATE_PROBE = 5
+#: The rate of a history with fewer than two timestamps, which has none: the contract's 20 ms interval.
+_CONTRACT_RATE = 50.0
+
 
 # msgspec parses the lines instead of pydantic for more performance.
 # Its structs are derived from the contract's models, so they cannot drift from them.
@@ -198,7 +203,6 @@ class RemoteHistory(Playable, SourceModule):
         EnvSetting("TIMEOUT", "Seconds to wait for an answer to start, and for the lines of each timestamp", default="30", kind="seconds"),
         EnvSetting("COVERAGE_TIMEOUT", "Seconds to wait for the coverage, which a seek waits on", default="10", kind="seconds"),
         EnvSetting("PAGE", "Records per query; a full page is followed by the next", default="30000", kind="int"),
-        EnvSetting("RATE", "Frames per second the service's data is sampled at, written in each frame's header", default="50.0", kind="float"),
     )
 
     def __init__(
@@ -215,9 +219,7 @@ class RemoteHistory(Playable, SourceModule):
         self.page: int = self.settings.page
         if not isinstance(self.page, int) or self.page < 1:
             raise ValueError(f"{type(self).__name__}: PAGE must be a positive number of records, not {self.page!r}")
-        self.rate: float = self.settings.rate
-        if not isinstance(self.rate, float) or not self.rate > 0:
-            raise ValueError(f"{type(self).__name__}: RATE must be a positive number of Hz, not {self.rate!r}")
+        self.rate: float | None = None  # frames/s: measured once, by the first read, then kept
         self._http_client = http_client
 
 
@@ -255,6 +257,7 @@ class RemoteHistory(Playable, SourceModule):
         end: datetime | None = None,
         stations: list[str] | None = None,
     ) -> AsyncIterator[PmuFrame]:
+        rate = await self._measure_rate()
         window = TimeRange(start, end)
         request_id = uuid4().hex
         page_start = window.start
@@ -279,7 +282,7 @@ class RemoteHistory(Playable, SourceModule):
                             raise RuntimeError(f"{self.source}: records are not in timestamp order")
                         last = timestamp
                         if wanted.contains(timestamp):
-                            yield self._frame(records)
+                            yield self._frame(records, rate)
                 if received < self.page or last is None:
                     return  # the service has no more
                 following = last + _MICROSECOND
@@ -288,6 +291,25 @@ class RemoteHistory(Playable, SourceModule):
                 if window.end is not None and following >= window.end:
                     return
                 page_start = following
+
+
+    async def _measure_rate(self) -> float:
+        """The history's data rate, read once off its first timestamps and kept: every frame of
+        every read carries it, so it cannot change under a seek. One small query from the start
+        of the history, closed after ``_RATE_PROBE`` timestamps; the rate is the closest spacing
+        of them, so an outage among them does not slow it. A history with fewer than two
+        timestamps has no spacing: the contract's rate, and the next read tries again."""
+        if self.rate is None:
+            groups: list[list[_Record]] = []
+            async with self._http() as http:
+                query = RemoteDataQuery(limit=self.page)
+                async with contextlib.aclosing(self._groups(http, f"{uuid4().hex}.rate", query)) as stream:
+                    async for records in stream:
+                        groups.append(records)
+                        if len(groups) >= _RATE_PROBE:
+                            break
+            self.rate = _data_rate(groups)
+        return self.rate or _CONTRACT_RATE
 
 
     async def _groups(
@@ -387,7 +409,7 @@ class RemoteHistory(Playable, SourceModule):
         return None
 
 
-    def _frame(self, records: list[RecordLike]) -> PmuFrame:
+    def _frame(self, records: list[RecordLike], rate: float) -> PmuFrame:
         measurements = [m for m, _ in _STATION_COLUMNS]
         units = [u for _, u in _STATION_COLUMNS]
         station: list[str] = []
@@ -415,10 +437,22 @@ class RemoteHistory(Playable, SourceModule):
                 channel=measurements * len(records),
                 measurement=measurements * len(records),
                 units=units * len(records),
-                data_rate=self.rate,
+                data_rate=rate,
             ),
             values=values,
         )
+
+
+def _data_rate(groups: list[list[_Record]]) -> float | None:
+    """Frames per second, from the closest pair of consecutive timestamps; ``None`` with fewer
+    than two. Three significant figures, so a little jitter in the service's clock still reads
+    as 50 Hz."""
+    spacings = [
+        (later[0].ts - earlier[0].ts).total_seconds()
+        for earlier, later in itertools.pairwise(groups)
+        if later[0].ts > earlier[0].ts
+    ]
+    return float(f"{1 / min(spacings):.3g}") if spacings else None
 
 
 def _instant(value: str) -> datetime:

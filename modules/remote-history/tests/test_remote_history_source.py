@@ -94,8 +94,8 @@ def over(app_or_handler, queries: list | None = None, **settings) -> RemoteHisto
         transport = httpx.ASGITransport(app=app_or_handler)
 
     async def record(request: httpx.Request) -> None:
-        if queries is not None and request.url.path == "/v1/queries":
-            queries.append(json.loads(request.content))
+        if queries is not None and request.url.path == "/v1/queries" and not request.headers["x-request-id"].endswith(".rate"):
+            queries.append(json.loads(request.content))  # the data rate's probe is not a page
 
     http = httpx.AsyncClient(transport=transport, base_url="http://stub", event_hooks={"request": [record]})
     return RemoteHistory("remote", url="http://stub", http_client=http, **settings)
@@ -295,14 +295,49 @@ def test_the_page_size_comes_from_the_environment(monkeypatch):
     assert RemoteHistory.from_env("remote").page == 500
 
 
-async def test_the_data_rate_defaults_to_50_and_comes_from_the_environment(monkeypatch):
-    frames = [f async for f in over(create_app(Served("served"))).aread()]
-    assert RemoteHistory(url="u").rate == 50.0 and {f.header.data_rate for f in frames} == {50.0}
-    monkeypatch.setenv("REMOTE_URL", "http://remote-data:8100")
-    monkeypatch.setenv("REMOTE_RATE", "20")
-    assert RemoteHistory.from_env("remote").rate == 20.0
-    with pytest.raises(ValueError, match="RATE"):
-        RemoteHistory(url="u", rate=0)
+def _frames_at(*offsets_ms: int) -> list[PmuFrame]:
+    return [PmuFrame(timestamp=T0 + timedelta(milliseconds=ms), mRID="remote", header=HEADER, values=[0.0] * 4) for ms in offsets_ms]
+
+
+async def test_the_data_rate_is_measured_once_at_the_start_and_every_frame_has_it():
+    probes: list = []
+
+    def counting(handler):
+        def wrapped(request: httpx.Request) -> httpx.Response:
+            if request.headers["x-request-id"].endswith(".rate"):
+                probes.append(json.loads(request.content))
+            return handler(request)
+        return wrapped
+
+    remote = over(counting(serving(_frames_at(*range(0, 2000, 100)))))
+    first = [f async for f in remote.aread()]
+    seek = [f async for f in remote.aread(T0 + timedelta(milliseconds=1500))]
+    assert remote.rate == 10.0 and {f.header.data_rate for f in first + seek} == {10.0}
+    assert len(first) == 20 and len(seek) == 5
+    assert len(probes) == 1 and probes[0]["start"] is None  # from the start of the history, once
+
+
+async def test_the_data_rate_does_not_depend_on_where_the_first_read_starts():
+    remote = over(serving(_frames_at(*range(0, 2000, 100))))
+    got = [f async for f in remote.aread(T0 + timedelta(milliseconds=1500))]
+    assert len(got) == 5 and {f.header.data_rate for f in got} == {10.0}
+
+
+async def test_the_data_rate_of_the_stub_is_50():
+    got = [f async for f in over(create_app(Served("served"))).aread()]
+    assert [f.timestamp for f in got] == [f.timestamp for f in FRAMES]
+    assert {f.header.data_rate for f in got} == {50.0}  # 20 ms apart
+
+
+async def test_an_outage_among_the_first_timestamps_does_not_slow_the_data_rate():
+    remote = over(serving(_frames_at(0, 20, 40, 5000, 5020, 5040)))
+    assert {f.header.data_rate for f in [f async for f in remote.aread()]} == {50.0}
+
+
+async def test_a_history_with_one_timestamp_has_the_contracts_rate_and_is_measured_again():
+    remote = over(serving(_frames_at(0)))
+    got = [f async for f in remote.aread()]
+    assert [f.header.data_rate for f in got] == [50.0] and remote.rate is None
 
 
 async def test_a_range_is_read_in_pages_each_from_after_the_last_record():
@@ -404,7 +439,7 @@ async def test_the_source_sends_a_distinct_request_id_for_each_page():
     request_ids: list[str] = []
 
     async def record(request: httpx.Request) -> None:
-        if request.url.path == "/v1/queries":
+        if request.url.path == "/v1/queries" and not request.headers["x-request-id"].endswith(".rate"):
             request_ids.append(request.headers["x-request-id"])
 
     async with httpx.AsyncClient(
@@ -460,7 +495,7 @@ def test_a_station_is_summarised_by_power_voltage_deviation_and_unbalance():
     )
     record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.01, phasors=phasors)
 
-    frame = RemoteHistory(url="u")._frame([record])
+    frame = RemoteHistory(url="u")._frame([record], 50.0)
 
     apparent = 100 * sum(magnitudes.values()) / 1e6
     positive = 1 + 0.05 / 3  # a 5 % error on one phase is a third of it in each sequence
@@ -490,7 +525,7 @@ def test_power_is_what_passes_the_station_whichever_way_the_current_is_counted()
 
     def power(phasors):
         record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=phasors)
-        return RemoteHistory(url="u")._frame([record]).values[2:4]
+        return RemoteHistory(url="u")._frame([record], 50.0).values[2:4]
 
     assert power(voltages + flowing_in + flowing_out) == pytest.approx([through, 0.0], abs=1e-9)
     assert power(voltages + flowing_out + flowing_in) == pytest.approx([through, 0.0], abs=1e-9)
@@ -506,7 +541,7 @@ def test_a_phasor_with_magnitude_zero_is_treated_as_missing():
     magnitudes = {"L1": 0.0, "L2": nominal, "L3": nominal}
     record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=voltage_set(420, magnitudes, angles))
 
-    v_dev, vuf = RemoteHistory(url="u")._frame([record]).values[4:6]
+    v_dev, vuf = RemoteHistory(url="u")._frame([record], 50.0).values[4:6]
 
     assert v_dev == pytest.approx(0.0, abs=1e-9) and vuf is None  # not -100 %, not a ratio of nothing
 
@@ -518,14 +553,14 @@ def test_a_level_missing_a_phase_has_no_unbalance():
     incomplete = voltage_set(420, dict.fromkeys(angles, 242_487.0), angles, phases=("L1", "L2"))
     record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=incomplete)
 
-    assert RemoteHistory(url="u")._frame([record]).values[5] is None
+    assert RemoteHistory(url="u")._frame([record], 50.0).values[5] is None
 
 
 def test_a_station_without_phasors_has_only_its_frequency():
     from pswamp_models.remote_data import RecordMessage
 
     record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=[])
-    assert RemoteHistory(url="u")._frame([record]).values == [50.0, 0.0, None, None, None, None]
+    assert RemoteHistory(url="u")._frame([record], 50.0).values == [50.0, 0.0, None, None, None, None]
 
 
 async def test_station_filter_is_applied_before_grouping():
