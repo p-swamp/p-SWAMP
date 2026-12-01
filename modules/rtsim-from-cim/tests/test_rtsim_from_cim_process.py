@@ -113,7 +113,7 @@ def test_an_event_down_the_link_shows_in_the_next_frames(engine):
 
 def test_what_the_engine_cannot_apply_comes_back_rejected(engine):
     engine, link, _ = engine
-    states(link)
+    states(link, 60)
     unknown = ("switches", "Switch", "unknown", "open", {})
     link.send(("event", unknown))
     rejected, deadline = [], time.monotonic() + 10
