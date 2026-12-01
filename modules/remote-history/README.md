@@ -24,6 +24,7 @@ named `remote`; a script passes keywords):
 | `timeout` | `30` | Seconds to wait for an answer to start, and for the lines of each timestamp |
 | `coverage_timeout` | `10` | Seconds to wait for the coverage, which a seek and a switch to this source wait on |
 | `page` | `30000` | Records per query; a full page is followed by the next |
+| `rate` | `50` | Frames per second the data is sampled at, written as `data_rate` in each frame's header (it does not pace the replay) |
 | `gap` | `1` | Seconds without frames that the player crosses at once and reports (every playable source has it) |
 
 `coverage` is `GET /v1/coverage` and returns a `TimeRange` (or `None`);
@@ -32,7 +33,7 @@ at a time, so closing the stream early (a seek) closes the connection, which is
 the service's cue to stop. Each record describes one station at one timestamp,
 ordered by timestamp then station. Consecutive records with equal `msg.ts` are
 combined into one `PmuFrame`; the last group is emitted on the terminal `end`
-line. Frames use a 20 ms interval (50 Hz) and station IDs as labels. Each station
+line. Frames carry `rate` (50 Hz by default) as their data rate and station IDs as labels. Each station
 contributes six columns, computed here from its record; the individual phasors
 are not passed on:
 

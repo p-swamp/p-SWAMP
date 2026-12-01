@@ -295,6 +295,16 @@ def test_the_page_size_comes_from_the_environment(monkeypatch):
     assert RemoteHistory.from_env("remote").page == 500
 
 
+async def test_the_data_rate_defaults_to_50_and_comes_from_the_environment(monkeypatch):
+    frames = [f async for f in over(create_app(Served("served"))).aread()]
+    assert RemoteHistory(url="u").rate == 50.0 and {f.header.data_rate for f in frames} == {50.0}
+    monkeypatch.setenv("REMOTE_URL", "http://remote-data:8100")
+    monkeypatch.setenv("REMOTE_RATE", "20")
+    assert RemoteHistory.from_env("remote").rate == 20.0
+    with pytest.raises(ValueError, match="RATE"):
+        RemoteHistory(url="u", rate=0)
+
+
 async def test_a_range_is_read_in_pages_each_from_after_the_last_record():
     queries: list = []
     got = [f async for f in over(create_app(Served("served")), queries, page=10).aread()]

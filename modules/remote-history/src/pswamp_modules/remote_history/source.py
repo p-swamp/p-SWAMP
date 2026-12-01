@@ -198,6 +198,7 @@ class RemoteHistory(Playable, SourceModule):
         EnvSetting("TIMEOUT", "Seconds to wait for an answer to start, and for the lines of each timestamp", default="30", kind="seconds"),
         EnvSetting("COVERAGE_TIMEOUT", "Seconds to wait for the coverage, which a seek waits on", default="10", kind="seconds"),
         EnvSetting("PAGE", "Records per query; a full page is followed by the next", default="30000", kind="int"),
+        EnvSetting("RATE", "Frames per second the service's data is sampled at, written in each frame's header", default="50.0", kind="float"),
     )
 
     def __init__(
@@ -214,6 +215,9 @@ class RemoteHistory(Playable, SourceModule):
         self.page: int = self.settings.page
         if not isinstance(self.page, int) or self.page < 1:
             raise ValueError(f"{type(self).__name__}: PAGE must be a positive number of records, not {self.page!r}")
+        self.rate: float = self.settings.rate
+        if not isinstance(self.rate, float) or not self.rate > 0:
+            raise ValueError(f"{type(self).__name__}: RATE must be a positive number of Hz, not {self.rate!r}")
         self._http_client = http_client
 
 
@@ -411,7 +415,7 @@ class RemoteHistory(Playable, SourceModule):
                 channel=measurements * len(records),
                 measurement=measurements * len(records),
                 units=units * len(records),
-                data_rate=50.0,
+                data_rate=self.rate,
             ),
             values=values,
         )
