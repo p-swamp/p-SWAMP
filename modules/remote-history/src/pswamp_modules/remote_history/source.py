@@ -84,12 +84,12 @@ RecordLike = RecordMessage | _Record
 
 #: What each station contributes to a frame: (measurement, unit).
 _STATION_COLUMNS = (
-    ("f", "Hz"),
-    ("df", "Hz/s"),
-    ("P", "MW"),
-    ("Q", "Mvar"),
-    ("v_dev", "%"),
-    ("VUF", "%"),
+    ("f"    , "Hz"  ),
+    ("df"   , "Hz/s"),
+    ("P"    , "MW"  ),
+    ("Q"    , "Mvar"),
+    ("v_dev", "%"   ),
+    ("VUF"  , "%"   ),
 )
 
 #: Where each phase's angle sits relative to L1 in the service's data: L2 lags L1 by 120
@@ -142,27 +142,34 @@ def _voltage_deviation(phasors: list[PhasorLike]) -> float | None:
 
 
 def _feeder_flows(phasors: list[PhasorLike]) -> list[tuple[float, float]]:
-    """Three-phase active (MW) and reactive (Mvar) power of each feeder: each of its current
-    phasors with the voltage phasor of the same station, level and phase (the first, if
-    several), ``P = V I cos(a)`` and ``Q = V I sin(a)`` with ``a`` the voltage angle minus
-    the current angle, summed over the phases. A feeder is the current phasors of one station,
-    level and bank whose names differ only by phase."""
-    voltages: dict[tuple, PhasorLike] = {}
+    """Three-phase active (W) and reactive (var) power of each feeder, as ``(P, Q)``.
+
+    A feeder is the current phasors of one station, level and bank whose names differ only
+    by phase. Each current is paired with the voltage phasor of the same station, level and
+    phase (the first, if several) to give that phase's complex power ``S = V * conj(I)``, so
+    ``P = V I cos(a)`` and ``Q = V I sin(a)`` with ``a`` the voltage angle minus the current
+    angle. A feeder's power is the sum over its phases; a current with no voltage is skipped.
+    """
+    voltage_of: dict[tuple[str, int, str], PhasorLike] = {}
     for phasor in phasors:
         if phasor.kind == "U":
-            voltages.setdefault((phasor.station, phasor.kv, phasor.phase), phasor)
-    feeders: dict[tuple, list[float]] = {}
+            voltage_of.setdefault((phasor.station, phasor.kv, phasor.phase), phasor)
+
+    power_of: dict[tuple, complex] = {}  # feeder -> complex power in VA
     for current in phasors:
-        voltage = voltages.get((current.station, current.kv, current.phase)) if current.kind == "I" else None
+        if current.kind != "I":
+            continue
+        voltage = voltage_of.get((current.station, current.kv, current.phase))
         if voltage is None:
             continue
         feeder = (current.station, current.kv, current.bank, current.name.removesuffix(f"_{current.phase}"))
-        flow = feeders.setdefault(feeder, [0.0, 0.0])
-        apparent = voltage.magnitude * current.magnitude
-        phi = math.radians(voltage.angle - current.angle)
-        flow[0] += apparent * math.cos(phi)
-        flow[1] += apparent * math.sin(phi)
-    return [(active / 1e6, reactive / 1e6) for active, reactive in feeders.values()]
+        phase_power = cmath.rect(
+            voltage.magnitude * current.magnitude,
+            math.radians(voltage.angle - current.angle),
+        )
+        power_of[feeder] = power_of.get(feeder, 0j) + phase_power
+
+    return [(power.real, power.imag) for power in power_of.values()]
 
 
 def _through(flows: list[float]) -> float:
@@ -390,12 +397,12 @@ class RemoteHistory(Playable, SourceModule):
             active, reactive = _power(phasors)
             station.extend([record.id] * len(_STATION_COLUMNS))
             values.extend([
-                record.frequency,
-                record.rocof,
-                active,
-                reactive,
-                _voltage_deviation(phasors),
-                _voltage_unbalance(phasors),
+                record.frequency,  # Hz
+                record.rocof,      # Hz/s
+                None if active   is None else active   / 1e6,  # MW
+                None if reactive is None else reactive / 1e6,  # Mvar
+                _voltage_deviation(phasors),  # %
+                _voltage_unbalance(phasors),  # %
             ])
         return PmuFrame(
             timestamp=ensure_utc(records[0].ts), mRID=self.source,
