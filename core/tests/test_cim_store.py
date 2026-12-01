@@ -64,8 +64,11 @@ def writer(store: Store) -> CIMRepository:
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("PSWAMP_CIM_URL", "http://oxigraph:7878/")
     monkeypatch.setenv("PSWAMP_CIM_PATH", "/grid")
+    monkeypatch.setenv("PSWAMP_CIM_CASE", "/cases/tuned.py")
     settings = CimSettings.from_env()
-    assert (settings.url, settings.cim_path) == ("http://oxigraph:7878", Path("/grid"))
+    assert (settings.url, settings.cim_path, settings.cim_case) == ("http://oxigraph:7878", Path("/grid"), Path("/cases/tuned.py"))
+    monkeypatch.setenv("PSWAMP_CIM_CASE", "")
+    assert CimSettings.from_env().cim_case is None
 
 
 def test_the_naming_rules():
