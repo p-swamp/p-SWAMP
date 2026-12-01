@@ -25,9 +25,13 @@ x-streamer-sources: &streamer-sources
 # network access) into LAZYCIM_DATA_DIR, derived data under /tmp, so the stack stays
 # stateless. A host with no network (CI) sets it to the small grid the image carries:
 #   PSWAMP_CIM_PATH=/workspace/p-SWAMP/core/src/pswamp_core/cim/sample_grid
+# PSWAMP_CIM_CASE names a case: a Python file whose apply(repo) edits the grid as it is
+# loaded (controllers tuned, a PSS off), so one grid folder serves many variants. Mount
+# it, as the grid folder; switching cases needs an empty store, as switching grids does.
 x-cim: &cim
   PSWAMP_CIM_URL: "http://oxigraph:7878"
   PSWAMP_CIM_PATH: "${PSWAMP_CIM_PATH:-}"
+  PSWAMP_CIM_CASE: "${PSWAMP_CIM_CASE:-}"
   LAZYCIM_DATA_DIR: "/tmp/lazycim"
 
 services:

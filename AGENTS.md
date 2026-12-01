@@ -683,6 +683,14 @@ The rules to keep:
   `PSWAMP_CIM_PATH` (a folder of `*_<PROFILE>.xml` files; the core ships
   `cim/sample_grid/`), or Nordic44, which LazyCIM downloads on first use (CC BY-NC-SA,
   never committed or shipped). A reset puts the SSH profile back, in one update.
+- **A case is a variant of the grid, applied as it loads.** `PSWAMP_CIM_CASE` (`CimSettings.cim_case`)
+  names a Python file whose `apply(repo)` edits the completed copy with LazyCIM (a PSS's gain, an
+  exciter's time constant, a load), before any store sees it; `grid._apply_case` commits it and files
+  each changed value in the profile that held it. The store, a reset and every reader then see the
+  variant: the simulation runs it from the start. A case that changes nothing, has no `apply` or is
+  missing is an error, not a warning (a query of a misspelt class matches nothing). It is code the
+  server runs: the operator's, as the grid folder is. Switching cases needs an empty store, as
+  switching grids does.
 - **Measurements come from the grid's Operation profile.** An `Analog` or a `Discrete` is
   p-SWAMP's when a value of it comes from the `MeasurementValueSource` `PMU` or `SCADA`; a grid
   that has any gets nothing added, and its mRIDs are what frames and scans point at. A grid with

@@ -40,10 +40,15 @@ class CimSettings:
     #: Whether another process reaches the same data through ``backend`` (a server, a file on
     #: disk), so a reader may follow it from a process of its own. An in-memory store is not.
     shared: bool = False
+    #: A case: a Python file whose ``apply(repo)`` edits the grid once it is loaded and completed,
+    #: before any store sees it (``grid.stage``). The same folder can then hold many variants of a
+    #: grid: its controllers tuned, a machine's inertia changed. ``None``: the grid as it is.
+    cim_case: Path | None = None
 
     @classmethod
     def from_env(cls) -> CimSettings:
-        """``PSWAMP_CIM_URL``, ``PSWAMP_CIM_PATH``."""
+        """``PSWAMP_CIM_URL``, ``PSWAMP_CIM_PATH``, ``PSWAMP_CIM_CASE``."""
         path = os.environ.get("PSWAMP_CIM_PATH", "").strip()
         url = os.environ.get("PSWAMP_CIM_URL", "").strip().rstrip("/") or None
-        return cls(url, Path(path) if path else None)
+        case = os.environ.get("PSWAMP_CIM_CASE", "").strip()
+        return cls(url, Path(path) if path else None, cim_case=Path(case) if case else None)
