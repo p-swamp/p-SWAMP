@@ -55,6 +55,7 @@ from pswamp_models.rtsim import (
 )
 
 from .engine import EXPORT
+from .loads import load_zones
 from .pmu import read_measurements
 from .protection import Overload, ProtectionSettings
 from .runner import RemoteRunner, follow, restart
@@ -92,6 +93,8 @@ class Controller:
         self._overload = Overload(self.protection)
         #: Each protected line end's permanent current limit, A: ``{(line mRID, end): amperes}``.
         self.limits = self._limits()
+        #: Each load's zone, for its random variations: ``{EnergyConsumer mRID: SubLoadArea name}``.
+        self.zones = load_zones(repo)
         self._built = 0
         #: What is to be done at a time on ``LiveTops``'s clock: a fault's clearing, in this process.
         self._timers: list[tuple[float, Callable[[], list[DataModel]]]] = []
@@ -358,7 +361,7 @@ def _watch(control, link, up, settings: CimSettings, poll: float, dt: float, pro
         controller = Controller(repo, version, dt=dt, protection=protection)
         controller.attach(link.send)
         built = controller.live.built
-        up.send(("ready", built.model, controller.sim.ids, read_measurements(repo), built.events))
+        up.send(("ready", built.model, controller.sim.ids, read_measurements(repo), built.events, controller.zones))
     except Exception as error:  # noqa: BLE001 -- the caller raises it
         up.send(("error", error))
         return
@@ -428,8 +431,8 @@ class ControllerProcess:
             end.close()
 
     def ready(self) -> tuple:
-        """Wait for the export (blocking: from a thread): the model to build, the ids, the measurements
-        and the events to apply right after the build (``LiveTops.built``). Raises what
+        """Wait for the export (blocking: from a thread): the model to build, the ids, the measurements,
+        the events to apply right after the build (``LiveTops.built``) and the loads' zones. Raises what
         the controller could not get past."""
         message = self._receive()
         if message[0] != "ready":
