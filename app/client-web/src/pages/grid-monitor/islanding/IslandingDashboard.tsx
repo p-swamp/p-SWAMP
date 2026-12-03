@@ -1,3 +1,4 @@
+import { DashboardGrid } from '../DashboardGrid'
 import { usePublishMapOverlay } from '../grid-view/mapOverlay'
 import { PhasorsPanel } from '../phasors/PhasorsPanel'
 import { AlarmDetailsDock } from './AlarmDetailsDock'
@@ -22,12 +23,12 @@ import { useOpenAlarm } from './useOpenAlarm'
  */
 export function IslandingDashboard() {
   return (
-    <div className="grid min-w-0 gap-1.5 lg:grid-cols-2">
+    <DashboardGrid>
       <IslandsOverlay />
       <AlarmDetailsDock className="col-span-full" />
       <IslandsPanel />
       <PhasorsByIsland />
-    </div>
+    </DashboardGrid>
   )
 }
 

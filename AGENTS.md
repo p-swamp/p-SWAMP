@@ -277,11 +277,14 @@ Two deployables, one wire protocol:
   **`src/pages/grid-monitor/` is the p-SWAMP application**. Its main window is
   `MonitorShell`, a pathless layout route that owns the grid view (the central
   widget) and a column of docks on its right — frequency, status, alarms — over
-  five p-SWAMP sockets. Under the map is an `<Outlet/>`: `/` renders `Overview`
-  there (the phasor, line-outage and oscillations docks, the last opening a sixth
-  socket), and each module's **dashboard** renders there at `/<slug>`
-  (`/islanding`), so moving between them never remounts the map (see "Dashboards"
-  under "Adding a p-SWAMP view"). `/time-window`, `/phasors`, `/line-outage`,
+  five p-SWAMP sockets. Under the map, or in a column beside it (a toggle in the
+  grid view's title bar, kept per browser), is the shell's outlet: each module's
+  **dashboard** renders there at `/<slug>` (`/islanding`), so moving between them
+  never remounts the map (see "Dashboards" under "Adding a p-SWAMP view"). On `/`
+  with nothing open the map has the window; with an alarm open there
+  (`/?alarm=`, one whose module has no dashboard yet) `Overview` shows its
+  details above the phasor, line-outage and oscillations docks, the last opening
+  a sixth socket. `/time-window`, `/phasors`, `/line-outage`,
   `/oscillations` and `/app-status` render the *same* panel components
   full-size (`variant="focused"`) rather than copies of them. Its
   subfolders are named after those routes, so the client↔server mirror holds one
@@ -936,7 +939,7 @@ Sanity values, over the sample grid (`PSWAMP_CIM_PATH` = `core/src/pswamp_core/c
 what CI and the tests use): the grid view draws **4** buses (`Alpha_400`,
 `Beta_400`, `Gamma_400`, `Gamma_132`) and **4** branches (three lines and the Gamma
 transformer); the time window lists **28** channels; the main window opens exactly
-**6** WebSockets of its own — however many views read them — plus the error
+**5** WebSockets of its own on `/` — however many views read them — plus the error
 tray's, which every page holds. Healthy, the islanding assessment is one group of
 all four stations at about **50 Hz**. Taking `Alpha-Gamma 400 kV line` and
 `Beta-Gamma 400 kV line` out on the CIM graph page splits Gamma (which has its own
@@ -1017,6 +1020,9 @@ of the module's results), so:
   while one is open: the alarm view is a dashboard plus an alarm. A slug the
   client has no dashboard for yet (`line-outage`, `oscillations`) opens on
   Overview instead, with the frequencies alone.
+- **Lay out its docks with `DashboardGrid`**, which puts them side by side under
+  the map or one above the other beside it, as the viewer chose
+  (`dashboardPlacement.ts`).
 - **A dashboard opens no socket.** It reads the shell's providers through their
   hooks, and mounts a provider of its own for anything else.
 - **Links keep the time.** The shell reads the time it shows from the URL
@@ -1235,8 +1241,8 @@ Notes that matter when touching routing:
   client id. The pipeline survives for its idle grace period, but connection-local
   view state such as the monitor's channel selection starts fresh. The grid
   monitor's shell holds **five** sockets across its docks, each at its own rate
-  so a slow one degrades alone, and Overview adds the oscillations socket: six
-  on `/`. Four of the shell's feed more than one view, so they are opened by
+  so a slow one degrades alone; a dashboard can add its own (Overview's
+  oscillations dock, shown with an alarm open on `/`, is a sixth). Four of the shell's feed more than one view, so they are opened by
   providers in `MonitorShell` rather than once per view; see "Adding a p-SWAMP
   view". Moving between the shell's dashboards keeps the shell, and so its
   sockets, open.
@@ -1502,12 +1508,13 @@ things worth knowing before extending it:
   as the fast, dependency-free one.
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
-  `grid-monitor.spec.ts` for the main window — its docks, the six sockets, the
+  `grid-monitor.spec.ts` for the main window — its docks, the five sockets, the
   grid drawn in 3D and 2D, the camera kept across a reload, a layer toggled, an
   island made on the sample grid (its two lines into Gamma out, through the CIM
   graph app, and put back after), its alarm opened on the islanding dashboard,
   acknowledged and annotated, a status row opening a dashboard without
-  remounting the map, and each focused route. Run them with `uv run pswamp test
+  remounting the map, the dashboard under or beside the map, and each focused
+  route. Run them with `uv run pswamp test
   playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
