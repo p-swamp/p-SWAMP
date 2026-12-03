@@ -1041,9 +1041,22 @@ a focused route; between dashboards the map simply stays mounted.
 
 **What.** `grid-monitor/grid-view/` draws the grid in the CIM graph the way the Qt grid
 view does: country outlines on the map plane, the network above it on bus stems,
-branches coloured by island, each island raised by
-`(mean frequency − 50) × 5`, a branch carrying no current in red. 3D with an
-orbit camera, or 2D top-down.
+each island raised by `(mean frequency − 50) × 5`, a branch carrying no current
+in red. 3D with an orbit camera, or 2D top-down.
+
+**The overlay.** Anything else on the map is the active dashboard's: it
+publishes one `MapOverlay` (`mapOverlay.ts`; `usePublishMapOverlay`, held by
+`MapOverlayData` in the shell) with per-bus colours, emphasis, hover labels
+and arrows, per-branch colours, a legend and an optional focus. The map draws
+the base grid plus that overlay, and with none, as on Overview, it is neutral.
+The islanding dashboard's overlay (`islanding/useIslandsOverlay.ts`) is what
+colours the islands, lists them in the legend, and, opened from an alarm,
+flies the camera to the island (`focus`, once per key, with a Back button to
+undo it). Arrows lie flat on the map, drawn on the 2D canvas over the GL
+picture; nothing publishes them until the oscillation dashboard. Build an
+overlay from what it shows, not from the message it came in (the islanding
+socket also carries the alarm list), so the map is not handed a new one on
+every tick.
 
 Optionally one **field** is spread over the grid — frequency (deviation from
 the grid mean, ±35 mHz) or voltage (per unit, 0.9–1.1): the Qt heat map. In 2D
@@ -1070,7 +1083,8 @@ minified), so `GridViewPanel` loads `GridView` with `lazy()`: a page that shows
 no grid never fetches it. Without WebGL the view says so instead of drawing.
 
 **Where.**
-- `renderer.ts` — state, cameras, pointer, the height animation, the overlay.
+- `renderer.ts` — state, cameras, pointer, the height animation, the overlay
+  (colours, arrows) and the focus flight.
   Not React: it owns its canvases and redraws only when something changed. It
   decides what each frame *is*; it does not draw it.
 - `glPainter.ts` — the three.js scene. Given a frame, puts it on screen. All
@@ -1080,9 +1094,10 @@ no grid never fetches it. Without WebGL the view says so instead of drawing.
   mesh over the buses. Qt's `scipy.griddata(method='linear')` interpolates on
   the same triangles into an image; here the GPU interpolates per pixel.
 - `GridView.tsx` — the React edge: creates the renderer, forwards props.
-- `GridViewPanel.tsx` — reads three contexts (islanding for colours, line
-  outage for red branches, time window for the lift and the frequency field)
-  and owns the toolbar.
+- `GridViewPanel.tsx` — reads the overlay and three contexts (islanding for
+  the lift and the badge, line outage for red branches, time window for the
+  frequencies the islands ride at and the frequency field) and owns the
+  toolbar.
 - `liveValues.ts`, `VoltageFeed.tsx` — samples reach the canvas through a
   subscribe/read store, not props. `VoltageFeed` is mounted only while the
   voltage field shows, so the panel is not subscribed to the phasor socket
