@@ -33,7 +33,8 @@ once |z| has been above `excitation_on` for `min_duration` seconds, until it fal
 `damping_alert` an Alert; a tentative mode gives at most an Alert, since the first estimates of an
 oscillation give too low a damping. A result is also published when a mode's level changes; its
 `status` is the highest level. Each mode raises its own alarm: `AlarmEvent` `init` on Alert or
-Emergency, `not_critical` once it has been OK for `alarm_hold_s`. A removed mode, a `reset` and a new
+Emergency, `not_critical` once it has been OK for `alarm_hold_s`. An alarm names its mode in its
+`subject`, `{"mode_id": <id>}` (ADR-020), as well as in its message. A removed mode, a `reset` and a new
 layout clear the alarms left open.
 
 **Parameters**, all constructor arguments. The defaults are those tuned in the experiments, for
