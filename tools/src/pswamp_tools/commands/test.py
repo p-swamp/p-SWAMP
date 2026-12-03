@@ -11,13 +11,13 @@ import typer
 
 from .. import _ui, load as load_test, smoke as smoke_test
 from .._docker import find_engine
-from .._paths import e2e_dir, repo_root, server_dir
+from .._paths import client_dir, e2e_dir, repo_root, server_dir
 from .._proc import require_tools, run
 
 app = typer.Typer(
     help=(
-        "Run a test suite. `server` is the fast hermetic one (and what CI gates on); "
-        "`smoke`, `playwright` and `load` start the real container."
+        "Run a test suite. `server` is the fast hermetic one (and what CI gates on), "
+        "`web` the web client's unit tests; `smoke`, `playwright` and `load` start the real container."
     ),
     no_args_is_help=True,
 )
@@ -51,6 +51,23 @@ def server(ctx: typer.Context) -> None:
     # `-c pyproject.toml` pins the config: otherwise pytest picks it from the
     # common ancestor of the paths it is given and loses pythonpath/asyncio_mode.
     raise typer.Exit(run(["uv", "run", "pytest", "-c", "pyproject.toml", *ctx.args], cwd=server_dir()))
+
+
+@app.command(context_settings=PASS_THROUGH)
+def web(ctx: typer.Context) -> None:
+    """The web client's unit tests: every src/**/*.test.ts under app/client-web.
+
+    Pure functions, tested with Node's own test runner (`node:test`), which runs
+    the TypeScript directly by stripping its types: nothing to install and no
+    browser. `tsc -b` (in `pswamp check`) type-checks the tests, through
+    app/client-web/tsconfig.test.json. Needs Node 22.18 or later.
+
+    Extra arguments go to `node --test` before the files:
+
+      pswamp test web --test-name-pattern groups
+    """
+    require_tools("node", purpose="for the web unit tests")
+    raise typer.Exit(run(["node", "--test", *ctx.args, "src/**/*.test.ts"], cwd=client_dir()))
 
 
 def find_module_project(name: str, root: Path) -> Path | None:
