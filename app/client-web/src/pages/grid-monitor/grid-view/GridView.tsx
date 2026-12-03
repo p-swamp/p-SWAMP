@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { islandName } from '../palette'
 import type { FieldKind } from './field'
 import type { LiveValues } from './liveValues'
+import type { MapOverlay } from './mapOverlay'
 import {
   createGridRenderer,
   type GridLayers,
@@ -28,6 +28,7 @@ import type { Scene } from './scene'
 export function GridView({
   scene,
   data,
+  overlay,
   layers,
   mode,
   resetSignal,
@@ -38,6 +39,8 @@ export function GridView({
 }: {
   scene: Scene
   data: GridViewData
+  /** What the active dashboard draws over the base grid, if anything. */
+  overlay: MapOverlay | null
   layers: GridLayers
   mode: GridViewMode
   /** Change this to send the camera back to its opening view. */
@@ -86,6 +89,7 @@ export function GridView({
   // Declared after the effect above, so on a new scene these run against the
   // renderer it has just created. `scene` is a dependency for that reason only.
   useEffect(() => renderer.current?.setData(data), [scene, data])
+  useEffect(() => renderer.current?.setOverlay(overlay), [scene, overlay])
   useEffect(() => renderer.current?.setLayers(layers), [scene, layers])
   useEffect(() => renderer.current?.setMode(mode), [scene, mode])
   // Only when the signal changes, not when a renderer starts: a new renderer
@@ -119,8 +123,8 @@ export function GridView({
     return voltages.subscribe(push)
   }, [scene, voltages])
 
-  const island = hover ? (data.islandOf.get(hover.station) ?? 0) : 0
-  const frequency = data.islandFreq.get(island)
+  const label =
+    hover && layers.overlay ? overlay?.buses?.[hover.station.trim()]?.label : undefined
 
   return (
     <div className="relative size-full overflow-hidden">
@@ -138,12 +142,7 @@ export function GridView({
           style={{ left: hover.x + 10, top: hover.y - 8 }}
         >
           <span className="font-mono font-medium">{hover.station}</span>
-          {data.assessed && (
-            <span className="ml-2 text-white/70">
-              {islandName(island)}
-              {frequency !== undefined && ` · ${frequency.toFixed(3)} Hz`}
-            </span>
-          )}
+          {label && <span className="ml-2 text-white/70">{label}</span>}
         </div>
       )}
     </div>

@@ -1,0 +1,80 @@
+import { createContext, use, useEffect } from 'react'
+
+/** What the overlay says about one bus, by station name. */
+export type OverlayBus = {
+  /** Colour of the bus's branches. A branch between two coloured buses takes
+   *  the colour of the one with the higher `emphasis`. */
+  color?: string
+  /** Which of two coloured ends wins a branch between them; 0 if left out. */
+  emphasis?: number
+  /** Shown beside the station's name when the pointer is over it. */
+  label?: string
+}
+
+/** What the overlay says about one branch, by name. Wins over its buses. */
+export type OverlayBranch = {
+  color?: string
+}
+
+/** One line of the legend laid over the map's bottom-left corner. */
+export type OverlayLegendItem = {
+  color: string
+  label: string
+  /** Muted text after the label: counts, a value. */
+  detail?: string
+  /** Monospace text after that: names of stations, say. */
+  names?: string
+}
+
+/**
+ * What the active dashboard asks the shared map to draw over the base grid.
+ *
+ * The map draws the grid in the CIM graph, plus at most one overlay: the one
+ * the dashboard on screen publishes (`usePublishMapOverlay`). With none, as on
+ * Overview, the map is neutral. The map never reads a module's data itself, so
+ * a new dashboard marks what matters to it here rather than in the renderer.
+ *
+ * Stations are matched by name, trimmed, as everywhere else on the map.
+ */
+export type MapOverlay = {
+  /** What the overlay shows, as the Layers list names it: "Islands". */
+  name: string
+  buses?: Record<string, OverlayBus>
+  branches?: Record<string, OverlayBranch>
+  legend?: OverlayLegendItem[]
+}
+
+/**
+ * The overlay the map draws, and the setter a dashboard publishes through.
+ * Two contexts, so that publishing re-renders the map and not the publisher.
+ *
+ * Split from the provider component so this module exports no component:
+ * `react-refresh/only-export-components` is an error in this repo.
+ */
+export const MapOverlayContext = createContext<MapOverlay | null>(null)
+export const SetMapOverlayContext = createContext<
+  ((overlay: MapOverlay | null) => void) | null
+>(null)
+
+/** The active dashboard's overlay, or null for a neutral map. */
+export function useMapOverlay(): MapOverlay | null {
+  return use(MapOverlayContext)
+}
+
+/**
+ * Publish `overlay` to the shared map for as long as the calling component is
+ * mounted, and take it down after. One publisher at a time: a dashboard.
+ *
+ * Memoize the overlay on what it is made of. A new object is a new overlay,
+ * and the map redraws its styles for it.
+ */
+export function usePublishMapOverlay(overlay: MapOverlay | null): void {
+  const set = use(SetMapOverlayContext)
+  if (set === null) {
+    throw new Error('usePublishMapOverlay must be used inside <MapOverlayData>')
+  }
+  useEffect(() => {
+    set(overlay)
+    return () => set(null)
+  }, [set, overlay])
+}

@@ -4,6 +4,7 @@ import { MonitorTimeData } from './MonitorTimeData'
 import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
 import { GridViewPanel } from './grid-view/GridViewPanel'
+import { MapOverlayData } from './grid-view/MapOverlayData'
 import { AlarmsPanel } from './islanding/AlarmsPanel'
 import { IslandingData } from './islanding/IslandingData'
 import { LineOutageData } from './line-outage/LineOutageData'
@@ -45,48 +46,54 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * Above them all is the time the monitor shows (`MonitorTimeData`), read from
  * the URL so that it survives a move between dashboards. Only live exists so
  * far; the providers are where another time would pick another source.
+ *
+ * The map draws the base grid plus the overlay the active dashboard publishes
+ * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,
+ * nothing on Overview.
  */
 export function MonitorShell() {
   return (
     <MonitorTimeData>
-      <IslandingData>
-        <LineOutageData>
-          <PhasorsData>
-            <TimeWindowData measurement="f">
-              {/* From `lg` up this is a window: it has the viewport's height and
-                  everything scrolls inside its own dock. Below that there is no
-                  room for a window, so the docks stack and the page scrolls. */}
-              <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
-                <PortCaveat />
+      <MapOverlayData>
+        <IslandingData>
+          <LineOutageData>
+            <PhasorsData>
+              <TimeWindowData measurement="f">
+                {/* From `lg` up this is a window: it has the viewport's height and
+                    everything scrolls inside its own dock. Below that there is no
+                    room for a window, so the docks stack and the page scrolls. */}
+                <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
+                  <PortCaveat />
 
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
-                  {/* The map, and the dashboard under it. The alarm list that
-                      opens an alarm stays where it was, in view, with its
-                      selection showing. */}
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
-                    <GridViewPanel variant="dashboard" />
-                    {/* A share of the window's height, scrolling inside: the
-                        map keeps the rest. */}
-                    <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
-                      <Outlet />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
+                    {/* The map, and the dashboard under it. The alarm list that
+                        opens an alarm stays where it was, in view, with its
+                        selection showing. */}
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
+                      <GridViewPanel variant="dashboard" />
+                      {/* A share of the window's height, scrolling inside: the
+                          map keeps the rest. */}
+                      <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
+                        <Outlet />
+                      </div>
                     </div>
-                  </div>
 
-                  <aside className="flex shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
-                    <FrequencyPanel variant="dashboard" />
-                    <AppStatusPanel variant="dashboard" />
-                    <AlarmsPanel
-                      variant="dashboard"
-                      fill
-                      className="min-h-[124px]"
-                    />
-                  </aside>
+                    <aside className="flex shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
+                      <FrequencyPanel variant="dashboard" />
+                      <AppStatusPanel variant="dashboard" />
+                      <AlarmsPanel
+                        variant="dashboard"
+                        fill
+                        className="min-h-[124px]"
+                      />
+                    </aside>
+                  </div>
                 </div>
-              </div>
-            </TimeWindowData>
-          </PhasorsData>
-        </LineOutageData>
-      </IslandingData>
+              </TimeWindowData>
+            </PhasorsData>
+          </LineOutageData>
+        </IslandingData>
+      </MapOverlayData>
     </MonitorTimeData>
   )
 }
