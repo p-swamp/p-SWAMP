@@ -15,8 +15,8 @@ from pswamp_core.cim import SAMPLE_GRID, CimSettings, open_store, stage
 from pswamp_models.common import AlarmEvent, AppIdentity
 from pswamp_models.islanding_detection import IslandGroup, IslandingDetectionBody, IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageBody, LineOutageChange, LineOutageResult, MeasuredCurrent
-from pswamp_models.mode_bank import ModeBankBody, ModeBankResult
-from pswamp_models.n4sid import ModeEstimationBody, ModeEstimationResult
+from pswamp_models.mode_bank import BankMode, ModeBankBody, ModeBankResult
+from pswamp_models.n4sid import ModeChannel, ModeEstimate, ModeEstimationBody, ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -147,6 +147,53 @@ def test_the_mode_bank_s_result_is_its_status_and_a_new_instance_clears_its_alar
     grid.handle(bank("b-2", "OK"))
     assert [(s.app_name, s.status) for s in grid.statuses()] == [("mode-bank", "OK")]
     assert [a.status for a in grid.alarms.list()] == ["not_critical"]
+
+
+def estimate(t: float, modes: list[tuple[float | None, float | None, bool]], header_id: str = "h") -> ModeEstimationResult:
+    """One N4SID window ending ``t`` s after T0, each mode (frequency, damping, electromechanical)."""
+    rows = [
+        ModeEstimate(frequency_hz=f, damping=d, eigenvalue_real=None, eigenvalue_imag=None, electromechanical=em,
+                     amplitude=0.01, forcing=None, shape_magnitude=[], shape_angle_deg=[])
+        for f, d, em in modes
+    ]  # fmt: skip
+    body = ModeEstimationBody(header_id=header_id, channels=[], modes=rows, status="OK")
+    app = AppIdentity(name="n4sid", uuid="n-1")
+    return ModeEstimationResult(timestamp=T0 + timedelta(seconds=t), app=app, parameters={"window_s": 20.0}, result=body)
+
+
+def test_the_oscillations_panel_keeps_the_electromechanical_estimates_of_the_bank_s_horizon():
+    from grid_monitor.live import LiveGrid
+
+    grid = LiveGrid()
+    assert grid.oscillations.modes == [] and grid.oscillations.estimates.t == []  # a state before anything is heard
+    grid.handle(estimate(0.0, [(0.5, 0.04, True), (-0.5, 0.04, True), (5.0, 0.2, False), (0.8, None, True)]))
+    assert grid.oscillations.estimates.frequency_hz == [0.5]  # not its conjugate, nor out of band, nor unknown damping
+    assert grid.oscillations.window_length == 20.0
+    grid.handle(estimate(100.0, [(0.6, 0.02, True)]))
+    grid.handle(estimate(121.0, [(0.7, 0.03, True)]))
+    assert grid.oscillations.estimates.frequency_hz == [0.6, 0.7]  # the first is older than the 120 s horizon
+    grid.handle(estimate(122.0, [(0.9, 0.05, True)], header_id="other"))
+    assert grid.oscillations.estimates.frequency_hz == [0.9]  # a new layout starts over
+
+
+def test_the_oscillations_panel_draws_the_bank_s_modes_over_its_stations():
+    from grid_monitor.live import LiveGrid
+
+    grid = LiveGrid()
+    mode = BankMode(
+        id=3, frequency_hz=0.61234567, damping=0.021, shape_magnitude=[1.0, None], shape_angle_deg=[0.0, None],
+        active=True, tentative=False, first_seen=T0, last_seen=T0 + timedelta(seconds=5), excitation=0.04, level="Emergency",
+    )  # fmt: skip
+    channels = [ModeChannel(station="Alpha_400", channel="f", used=True), ModeChannel(station="Beta_400", channel="f", used=False)]
+    body = ModeBankBody(header_id="h", channels=channels, modes=[mode], events=[], status="Emergency")
+    parameters = {"horizon": 60.0, "damping_alert": 0.06, "damping_emergency": 0.02}
+    grid.handle(ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid="b-1"), parameters=parameters, result=body))
+    state = grid.oscillations
+    assert state.status == "Emergency" and state.stations == ["Alpha_400", "Beta_400"]
+    assert (state.horizon, state.damping_alert, state.damping_emergency) == (60.0, 0.06, 0.02)
+    [drawn] = state.modes
+    assert drawn.id == 3 and drawn.frequency_hz == 0.6123 and drawn.level == "Emergency"
+    assert drawn.shape_magnitude == [1.0, None] and drawn.last_seen - drawn.first_seen == 5.0
 
 
 def test_an_assessment_of_another_layout_keeps_the_last_one():
@@ -324,6 +371,11 @@ def test_every_panel_shows_the_live_grid(server):
         state = receive_until(ws, lambda m: m["islanding"] is not None)
     main = state["islanding"]["islands"][0]
     assert main["index"] == 0 and set(main["stations"]) == STATIONS and 49.5 < main["mean_freq"] < 50.5
+
+    # The bank needs a disturbance to find a mode, but the panel has a state from the start.
+    with server.websocket_connect("/api/oscillations/ws?client_id=5101") as ws:
+        state = ws.receive_json()
+    assert state["type"] == "state" and isinstance(state["modes"], list) and state["damping_emergency"] == 0.03
 
     with server.websocket_connect("/api/app-status/ws?client_id=5101") as ws:
         # n4sid's 20 s window may not have filled yet, so neither it nor the mode bank may have a row.

@@ -830,8 +830,9 @@ the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
 `islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation").
-`n4sid` and `mode-bank` have no panel of their own yet: the follower keeps their statuses,
-and the mode bank's alarms join the alarm list.
+`n4sid` and `mode-bank` share one panel, oscillations: the follower folds the bank's modes and
+the N4SID estimates of its horizon (electromechanical, positive frequency) into one
+`OscillationState`, sent whole about once a second, and the mode bank's alarms join the alarm list.
 
 - **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
   run. `server.py` enters its `lifespan` as a service, before the apps, so it hears
@@ -871,7 +872,7 @@ and the mode bank's alarms join the alarm list.
   them (Nordic44, and the sample grid, which is in southern Norway).
 - Page packages, at the slugs the web client has always used: **`app_status/`**,
   **`grid/`** (HTTP only), **`time_window/`**, **`phasors/`**, **`islanding/`**,
-  **`line_outage/`**.
+  **`line_outage/`**, **`oscillations/`**.
 
 `app/server-python/src/pswamp_web/` is what is left of the layer the grid monitor
 used to run on (the desktop package's applications in threads, over a recording):

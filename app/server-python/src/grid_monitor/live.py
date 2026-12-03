@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+from collections import deque
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -47,6 +48,9 @@ from pswamp_web.wire import (
     IslandingResult,
     LineOutageEvent,
     LineOutageLog,
+    OscillationEstimates,
+    OscillationMode,
+    OscillationState,
     sample,
 )
 
@@ -73,7 +77,7 @@ STREAMING_WITHIN = 2.0
 OUTAGE_LOG = 100
 
 # What wakes a view.
-ISLANDING, ALARMS, LINE_OUTAGE = "islanding", "alarms", "line_outage"
+ISLANDING, ALARMS, LINE_OUTAGE, OSCILLATIONS = "islanding", "alarms", "line_outage", "oscillations"
 
 #: What a module's result body may say in its ``status`` for the Status panel to show it.
 MODULE_STATUSES = frozenset(get_args(ModuleStatus))
@@ -105,6 +109,11 @@ class LiveGrid:
         #: Each station's island (0 is the main system), from that assessment.
         self.island_of: dict[str, int] = {}
         self.outages = LineOutageLog(events=[])
+        #: The mode bank and the N4SID estimates of its horizon, as the oscillations panel draws them.
+        self.oscillations = OscillationState()
+        #: Those estimates, (t, frequency, damping, amplitude), oldest first, of the layout ``_estimates_of``.
+        self._estimates: deque[tuple[float, float, float, float | None]] = deque()
+        self._estimates_of: str | None = None
         self.topology: Topology | None = None
         self.feed: PlayerStatus | None = None
         self.frames = 0
@@ -185,6 +194,14 @@ class LiveGrid:
             self._status(message, message.result.status)
             if self._outages(message):
                 self._wake(LINE_OUTAGE)
+        elif isinstance(message, ModeEstimationResult):
+            self._status(message, message.result.status)
+            self._estimate(message)
+            self._wake(OSCILLATIONS)
+        elif isinstance(message, ModeBankResult):
+            self._status(message, message.result.status)  # its alarms reach ALARMS as AlarmEvents
+            self._bank(message)
+            self._wake(OSCILLATIONS)
         elif isinstance(message, ResultEnvelope) and getattr(message.result, "status", None) in MODULE_STATUSES:
             # Any other module of the pipeline: one whose result says its status (pswamp_models.common's
             # AppStatus) shows in the Status panel, with no edit here. One that says none stays off it,
@@ -254,6 +271,55 @@ class LiveGrid:
             disconnected=disconnected,
         )
         return changed
+
+    def _estimate(self, result: ModeEstimationResult) -> None:
+        """Keep one window's electromechanical modes (the positive frequency of each pair) for the
+        horizon. A new layout starts over: its windows are of other columns."""
+        body, t = result.result, result.timestamp.timestamp()
+        if body.header_id != self._estimates_of:
+            self._estimates.clear()
+            self._estimates_of = body.header_id
+        for mode in body.modes:
+            if mode.electromechanical and mode.frequency_hz is not None and mode.frequency_hz > 0 and mode.damping is not None:
+                self._estimates.append((t, mode.frequency_hz, mode.damping, mode.amplitude))
+        while self._estimates and self._estimates[0][0] < t - self.oscillations.horizon:
+            self._estimates.popleft()
+        state = self.oscillations
+        if "window_s" in result.parameters:
+            state.window_length = float(result.parameters["window_s"])
+        state.estimates = OscillationEstimates(
+            t=[round(e[0], 3) for e in self._estimates],
+            frequency_hz=[round(e[1], 4) for e in self._estimates],
+            damping=[round(e[2], 4) for e in self._estimates],
+            amplitude=[sample(e[3], 5) for e in self._estimates],
+        )
+
+    def _bank(self, result: ModeBankResult) -> None:
+        """The bank as the panel draws it: every mode, its shape over the stations of its layout."""
+        body, parameters, state = result.result, result.parameters, self.oscillations
+        state.app_uuid, state.app_name = result.app.uuid, result.app.name
+        state.t = result.timestamp.timestamp()
+        state.status = body.status
+        state.horizon = float(parameters.get("horizon", state.horizon))
+        state.damping_alert = float(parameters.get("damping_alert", state.damping_alert))
+        state.damping_emergency = float(parameters.get("damping_emergency", state.damping_emergency))
+        state.stations = [channel.station for channel in body.channels]
+        state.modes = [
+            OscillationMode(
+                id=mode.id,
+                frequency_hz=round(mode.frequency_hz, 4),
+                damping=sample(mode.damping, 4),
+                excitation=sample(mode.excitation, 5),
+                level=mode.level,
+                active=mode.active,
+                tentative=mode.tentative,
+                first_seen=mode.first_seen.timestamp(),
+                last_seen=mode.last_seen.timestamp(),
+                shape_magnitude=[sample(m, 3) for m in mode.shape_magnitude],
+                shape_angle_deg=[sample(a, 1) for a in mode.shape_angle_deg],
+            )
+            for mode in body.modes
+        ]
 
     def branch_of(self, current: MeasuredCurrent) -> str:
         """The branch a current measures, by its ``GridBranch.name``: through its CIM Analog, or, before
