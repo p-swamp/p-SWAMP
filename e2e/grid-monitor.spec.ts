@@ -201,6 +201,10 @@ test.describe('Grid monitor', () => {
     test('the frequency heat map colours an island as it splits off', async ({ page }) => {
         // The detector needs its 10 s window after the split, so this waits for real time to pass.
         test.setTimeout(120_000)
+        // The tinted area is the sample grid's four buses, a small patch of the
+        // fitted map, and the map shares the window's height with the
+        // dashboard under it: a taller window gives the count room.
+        await page.setViewportSize({ width: 1280, height: 1100 })
         await page.goto('/')
         const view = page.getByRole('region', { name: 'Grid view' })
 
