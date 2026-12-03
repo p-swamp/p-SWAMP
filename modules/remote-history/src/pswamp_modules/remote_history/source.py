@@ -118,6 +118,8 @@ def _sequences(group: dict[str, PhasorLike]) -> tuple[complex, complex] | None:
         return None
     positive = negative = 0j
     for phase, phasor in group.items():
+        if phasor.magnitude is None or phasor.angle is None:
+            return None
         voltage = cmath.rect(phasor.magnitude, math.radians(phasor.angle))
         shift = cmath.rect(1.0, math.radians(_PHASE_OFFSET_DEG[phase]))
         positive += voltage / shift
@@ -140,7 +142,7 @@ def _voltage_deviation(phasors: list[PhasorLike]) -> float | None:
     ``kv / sqrt(3)`` of its level; the one furthest off, with its sign."""
     return max(
         ((phasor.magnitude / (phasor.kv * 1000 / math.sqrt(3)) - 1) * 100
-         for phasor in phasors if phasor.kind == "U" and phasor.kv > 0),
+         for phasor in phasors if phasor.kind == "U" and phasor.kv > 0 and phasor.magnitude is not None),
         key=abs,
         default=None,
     )
@@ -157,15 +159,15 @@ def _feeder_flows(phasors: list[PhasorLike]) -> list[tuple[float, float]]:
     """
     voltage_of: dict[tuple[str, int, str], PhasorLike] = {}
     for phasor in phasors:
-        if phasor.kind == "U":
+        if phasor.kind == "U" and phasor.magnitude is not None and phasor.angle is not None:
             voltage_of.setdefault((phasor.station, phasor.kv, phasor.phase), phasor)
 
     power_of: dict[tuple, complex] = {}  # feeder -> complex power in VA
     for current in phasors:
-        if current.kind != "I":
+        if current.kind != "I" or current.magnitude is None or current.angle is None:
             continue
         voltage = voltage_of.get((current.station, current.kv, current.phase))
-        if voltage is None:
+        if voltage is None or voltage.magnitude is None or voltage.angle is None:
             continue
         feeder = (current.station, current.kv, current.bank, current.name.removesuffix(f"_{current.phase}"))
         phase_power = cmath.rect(
@@ -419,7 +421,7 @@ class RemoteHistory(Playable, SourceModule):
             if record.id in seen:
                 raise RuntimeError(f"{self.source}: duplicate station {record.id!r} at {record.ts}")
             seen.add(record.id)
-            phasors = [phasor for phasor in record.phasors if phasor.magnitude > 0]  # zero is a missing value
+            phasors = [phasor for phasor in record.phasors if phasor.magnitude is not None and phasor.magnitude > 0]
             active, reactive = _power(phasors)
             station.extend([record.id] * len(_STATION_COLUMNS))
             values.extend([

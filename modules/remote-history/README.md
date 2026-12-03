@@ -49,7 +49,11 @@ are not passed on:
 | `VUF` | % | voltage unbalance factor: negative-sequence over positive-sequence voltage; the worst of the levels with all three phases |
 
 The sequences assume the usual rotation: L2 lags L1 by 120°, L3 leads it by 120°.
-A phasor with magnitude 0 is taken as missing and left out of every column.
+The service filters out `Pos` phasors. A `null` frequency or ROCOF is passed on
+as a missing value.
+A phasor with magnitude 0 or `null` is taken as missing and left out of every column.
+A `null` angle excludes the phase from power and unbalance, but its magnitude still
+contributes to voltage deviation.
 
 The service is trusted: a line is decoded by `msgspec` straight into the fields the source
 uses, with no pydantic model per record (the largest cost of reading). `msgspec` checks the

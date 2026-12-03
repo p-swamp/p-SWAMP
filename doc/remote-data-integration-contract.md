@@ -174,19 +174,23 @@ between does not buffer the stream into one blob.
 - `msg.ts` timestamp of the record.
 - `msg.id` station ID, matching the IDs in coverage and the `stations` query filter.
 - `msg.name` station name.
-- `msg.frequency` station frequency.
-- `msg.rocof` station rate of change of frequency.
+- `msg.frequency` station frequency; `null` means the value is missing.
+- `msg.rocof` station rate of change of frequency; `null` means the value is missing.
 - `msg.phasors.x.name` name of phasor, specifies expected voltage, other station, voltage or ampere, and phase.
-- `msg.phasors.x.magnitude` voltage or amps
-- `msg.phasors.x.angle` voltage or amp phase angle
+- `msg.phasors.x.phase` is `L1`, `L2`, or `L3`; the service filters out `Pos`.
+- `msg.phasors.x.bank` is a single character, sometimes `A` or `B` but typically `null` when there is only one.
+- `msg.phasors.x.magnitude` voltage or amps; `null` means the measurement is missing
+- `msg.phasors.x.angle` voltage or amp phase angle; `null` means the angle is missing
 - The remote schema is `RecordResponse` in `pswamp_models.remote_data`;
   it is not the downstream `PmuFrame` schema. The backend builds one frame per
   timestamp and labels columns by station ID. Each station contributes `f` and
   `df` (from `frequency` and `rocof`), `P`, `Q` (MW, Mvar, what passes the
   station: the larger of its feeders' positive and negative sums), `v_dev`
   (%, against `kv/√3`) and `VUF` (%, negative over positive sequence, with L2
-  lagging L1 by 120°); phasors with magnitude 0 count as missing, and the
-  phasors themselves are not passed on. Its stable stream ID is the configured
+  lagging L1 by 120°); phasors with magnitude 0 or `null` count as missing.
+  A `null` angle excludes that phase from power and unbalance, but its magnitude
+  still contributes to voltage deviation. The phasors themselves are not passed on.
+  Its stable stream ID is the configured
   source instance name.
 
 ## The client

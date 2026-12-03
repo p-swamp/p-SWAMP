@@ -74,7 +74,7 @@ class RemoteDataResult(ApiModel):
 
     def to_line(self) -> bytes:
         """One NDJSON line, newline included."""
-        return self.model_dump_json(by_alias=True, exclude_none=True).encode() + b"\n"
+        return self.model_dump_json(by_alias=True).encode() + b"\n"
 
 
 class Phasor(ApiModel):
@@ -83,15 +83,15 @@ class Phasor(ApiModel):
     kv: int
     phase: Literal["L1"] | Literal["L2"] | Literal["L3"]
     kind : Literal["I"]  | Literal["U"]
-    bank : Literal["A"]  | Literal["B"]  | Literal["C"] | None = None
-    magnitude: float
-    angle: float
+    bank : Annotated[str, Field(min_length=1, max_length=1)] | None = None
+    magnitude: float | None
+    angle: float | None
 class RecordMessage(ApiModel):
     ts: datetime
     id: str
     name: str
-    frequency: float
-    rocof: float
+    frequency: float | None
+    rocof: float | None
     phasors: list[Phasor]
 class RecordResponse(RemoteDataResult):
     kind: Literal["record"]

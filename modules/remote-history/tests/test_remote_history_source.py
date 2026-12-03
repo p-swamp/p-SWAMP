@@ -151,6 +151,102 @@ def test_a_result_line_has_the_shape_of_its_kind():
             RESULT_ADAPTER.validate_python({"mrid": "q", "v": "v1", "ts": T0, **bad})
 
 
+def test_null_phasor_magnitude_is_missing_on_the_wire_and_in_the_frame():
+    from pswamp_models.remote_data import RESULT_ADAPTER, RecordResponse
+
+    record = RecordResponse.test_record("q", T0, 1, "NO 12345")
+    data = json.loads(record.to_line())
+    data["msg"]["phasors"][2]["magnitude"] = None
+    data["msg"]["phasors"][5]["magnitude"] = None
+    line = json.dumps(data).encode()
+
+    parsed = RESULT_ADAPTER.validate_json(line)
+    assert json.loads(parsed.to_line())["msg"]["phasors"][2]["magnitude"] is None
+
+    source = RemoteHistory(url="u")
+    frame = source._frame([source._parse(line, "q")], 50.0)
+    data["msg"]["phasors"][2]["magnitude"] = 0.0
+    data["msg"]["phasors"][5]["magnitude"] = 0.0
+    zero_frame = source._frame([source._parse(json.dumps(data).encode(), "q")], 50.0)
+    assert frame.values == zero_frame.values
+    assert frame.values[5] is None
+
+
+@pytest.mark.parametrize("field", ["magnitude", "angle"])
+async def test_null_phasor_value_in_rate_probe_and_stream(field):
+    from pswamp_models.remote_data import EndMessage, EndResponse, RecordResponse
+
+    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
+    record["msg"]["phasors"][2][field] = None
+    end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=1))
+    body = json.dumps(record).encode() + b"\n" + end.to_line()
+    source = over(lambda request: httpx.Response(200, content=body))
+
+    frames = [frame async for frame in source.aread()]
+
+    assert len(frames) == 1
+    assert frames[0].values[5] is None
+
+
+async def test_null_frequency_and_rocof_and_other_bank_character():
+    from pswamp_models.remote_data import EndMessage, EndResponse, RESULT_ADAPTER, RecordResponse
+
+    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
+    record["msg"]["frequency"] = None
+    record["msg"]["rocof"] = None
+    for phasor in record["msg"]["phasors"]:
+        phasor["bank"] = "D"
+    line = json.dumps(record).encode()
+    parsed = RESULT_ADAPTER.validate_json(line)
+    assert parsed.msg.frequency is None and parsed.msg.rocof is None
+    end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=1))
+    source = over(lambda request: httpx.Response(200, content=line + b"\n" + end.to_line()))
+
+    frames = [frame async for frame in source.aread()]
+
+    assert len(frames) == 1
+    assert frames[0].values[:2] == [None, None]
+    assert all(value is not None for value in frames[0].values[2:])
+
+
+@pytest.mark.parametrize("index", [0, 3])
+def test_null_angle_skips_power_phase_but_keeps_voltage_magnitude(index):
+    from pswamp_models.remote_data import RESULT_ADAPTER, RecordResponse
+
+    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
+    record["msg"]["phasors"][0]["magnitude"] = 300_000.0
+    record["msg"]["phasors"][index]["angle"] = None
+    line = json.dumps(record).encode()
+    parsed = RESULT_ADAPTER.validate_json(line)
+    assert json.loads(parsed.to_line())["msg"]["phasors"][index]["angle"] is None
+
+    source = RemoteHistory(url="u")
+    frame = source._frame([source._parse(line, "q")], 50.0)
+    record["msg"]["phasors"][index]["magnitude"] = 0.0
+    record["msg"]["phasors"][index]["angle"] = 0.0
+    without_phase = source._frame([source._parse(json.dumps(record).encode(), "q")], 50.0)
+    assert frame.values[2:4] == pytest.approx(without_phase.values[2:4])
+    assert frame.values[4] > 20
+    if index == 0:
+        assert frame.values[5] is None
+        assert without_phase.values[4] < 20
+    else:
+        assert frame.values[5] is not None
+
+
+def test_all_null_angles_leave_only_voltage_deviation():
+    from pswamp_models.remote_data import RecordResponse
+
+    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
+    for phasor in record["msg"]["phasors"]:
+        phasor["angle"] = None
+    source = RemoteHistory(url="u")
+    frame = source._frame([source._parse(json.dumps(record).encode(), "q")], 50.0)
+    assert frame.values[2:4] == [None, None]
+    assert frame.values[4] is not None
+    assert frame.values[5] is None
+
+
 def test_it_is_a_playable_history_source_with_a_required_url():
     assert (RemoteHistory.name, RemoteHistory.kind, RemoteHistory.outputs) == ("remote-history", "history", (PmuFrame,))
     assert issubclass(RemoteHistory, Playable)
