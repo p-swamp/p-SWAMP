@@ -1,12 +1,9 @@
 import { useCallback, useMemo } from 'react'
 
-import { islandColor, islandName, TRACE_COLOR } from '../palette'
-import { PhasorDial } from '../phasors/PhasorDial'
-import { usePhasorsData } from '../phasors/phasorsContext'
+import { TRACE_COLOR } from '../palette'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { useTimeWindowData } from '../time-window/timeWindowContext'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
-import { useIslandingData } from './islandingContext'
 import { useIslandColors } from './useIslandColors'
 import type { Alarm } from './useIslandingSocket'
 
@@ -18,11 +15,12 @@ const CHART_HEIGHT = 208
  * `AlarmHandlingDialogue`, chosen there by which application raised it, and
  * here by the dashboard the alarm belongs to (`alarm.dashboard`).
  *
- * For an islanding alarm that is `IslandingAlarmView`: every station's
- * frequency, coloured by the island it is in, beside the voltage phasors
- * coloured the same way — so the split is visible both as a band of traces
- * parting and as a group of phasors swinging away. Any other alarm gets what
- * Qt's default view gives it, the frequencies alone.
+ * For an islanding alarm that is `IslandingAlarmView`'s traces: every
+ * station's frequency, coloured by the island it is in, so the split shows as
+ * a band of traces parting. The rest of that view is the dashboard the alarm
+ * opens on: the phasors coloured the same way are its phasor dock, and the
+ * islands' names are the map's legend. Any other alarm gets what Qt's default
+ * view gives it, the frequencies alone.
  *
  * The alarm's start and end are marked on the time axis, as there.
  *
@@ -32,12 +30,9 @@ const CHART_HEIGHT = 208
  * scrolled out of it.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
-  const { state } = useIslandingData()
   const { buffer, subscribe, channels } = useTimeWindowData()
-  const phasors = usePhasorsData()
   const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
-  const islands = state?.islanding?.islands
 
   const strokeOf = useCallback(
     (channel: ChannelInfo) => (byIsland ? colorOf(channel.station) : TRACE_COLOR),
@@ -52,45 +47,17 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
   )
 
   return (
-    <div className="flex min-w-0 flex-1 items-start gap-2">
-      <div className="min-w-0 flex-1">
-        <TimeWindowChart
-          buffer={buffer}
-          subscribe={subscribe}
-          channels={channels}
-          height={CHART_HEIGHT}
-          legend={false}
-          strokeOf={strokeOf}
-          markers={markers}
-          yLabel="f [Hz]"
-        />
-      </div>
-      {byIsland && (
-        <>
-          <div className="shrink-0">
-            <PhasorDial
-              phasors={phasors.state?.phasors ?? []}
-              magRef={phasors.state?.mag_ref ?? null}
-              angRef={phasors.state?.ang_ref ?? null}
-              equalLengths
-              rotateToMean
-              size={CHART_HEIGHT + 8}
-              colorOf={colorOf}
-            />
-          </div>
-          <ul className="w-24 shrink-0 space-y-1 text-xs">
-            {(islands ?? []).map((island) => (
-              <li key={island.index} className="flex items-center gap-1.5">
-                <span
-                  className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
-                  style={{ background: islandColor(island.index) }}
-                />
-                {islandName(island.index)}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+    <div className="min-w-0 flex-1">
+      <TimeWindowChart
+        buffer={buffer}
+        subscribe={subscribe}
+        channels={channels}
+        height={CHART_HEIGHT}
+        legend={false}
+        strokeOf={strokeOf}
+        markers={markers}
+        yLabel="f [Hz]"
+      />
     </div>
   )
 }
