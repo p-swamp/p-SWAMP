@@ -202,6 +202,7 @@ class LiveGrid:
                     "app": message.app.uuid,
                     "app_name": message.app.name,
                     "message": message.message,
+                    "subject": message.subject,
                 }
             )
             self._wake(ALARMS)

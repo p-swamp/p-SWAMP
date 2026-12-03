@@ -41,6 +41,32 @@
             "title": "Status",
             "type": "string"
           },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing.",
+            "title": "Subject"
+          },
           "t_end": {
             "anyOf": [
               {
@@ -3692,6 +3718,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "title": "Subject"
           },
           "timestamp": {
             "description": "The assessment the event comes from, in message time.",

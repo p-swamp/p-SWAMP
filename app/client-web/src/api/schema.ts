@@ -612,6 +612,14 @@ export interface components {
              */
             status: "unseen" | "acknowledged" | "silenced" | "not_critical";
             /**
+             * Subject
+             * @description What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
+            /**
              * T End
              * @default null
              */
@@ -2523,6 +2531,14 @@ export interface components {
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
+            /**
+             * Subject
+             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
             /**
              * Timestamp
              * Format: date-time
