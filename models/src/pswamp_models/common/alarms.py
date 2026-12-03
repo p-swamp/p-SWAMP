@@ -12,6 +12,10 @@ An alarm's life here is its two module-side events, ``init`` and
 ``not_critical``, under one ``alarm_uuid``. What a person does with it
 (acknowledge, silence, annotate) belongs to whatever keeps the alarm list,
 not to the module.
+
+An alarm's ``subject`` says, as data, what in the grid it is about (a mode
+bank's mode, say: ``{"mode_id": 3}``), so a view can open on it without
+reading the message. Its keys are the module's own (ADR-020).
 """
 
 from __future__ import annotations
@@ -42,3 +46,10 @@ class AlarmEvent(DataModel):
     )
     status: AppStatus = Field(description="The module's status when the event was raised.")
     message: str = Field(description="One line for a person.")
+    subject: dict[str, str | int | float] | None = Field(
+        default=None,
+        description=(
+            "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). "
+            "Set on 'init'; null when the module names nothing."
+        ),
+    )

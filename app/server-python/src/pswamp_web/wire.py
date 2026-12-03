@@ -413,6 +413,9 @@ class Alarm(BaseModel):
     dashboard: str | None = Field(
         default=None, description="The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none."
     )
+    subject: dict[str, str | int | float] | None = Field(
+        default=None, description="What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing."
+    )
 
 
 class AlarmList(BaseModel):

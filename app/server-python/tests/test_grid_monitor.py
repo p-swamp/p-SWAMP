@@ -193,6 +193,23 @@ def test_a_module_the_grid_monitor_has_no_dashboard_for_has_none():
     assert [a.dashboard for a in grid.alarm_list()] == [None]
 
 
+def test_an_alarm_keeps_what_its_init_says_it_is_about():
+    from grid_monitor.live import LiveGrid
+
+    grid = LiveGrid()
+    app = AppIdentity(name="mode-bank", uuid="b-1")
+    init = AlarmEvent(timestamp=T0, alarm_uuid="a1", app=app, type="init", status="Alert", message="Mode 3: excited.",
+                      subject={"mode_id": 3})  # fmt: skip
+    grid.handle(AlarmEvent.model_validate_json(init.model_dump_json()))  # as it crosses the transport
+    assert grid.alarms.annotate("a1", "acknowledge", "Seen.")  # an operator's action names no subject
+    grid.handle(init.model_copy(update={"type": "not_critical", "status": "OK", "subject": None}))
+    grid.handle(ModeBankResult(timestamp=T0, app=app.model_copy(update={"uuid": "b-2"}), parameters={},
+                               result=ModeBankBody(header_id="h", channels=[], modes=[], events=[], status="OK")))  # fmt: skip
+    [alarm] = grid.alarm_list()
+    assert alarm.subject == {"mode_id": 3} and isinstance(alarm.subject["mode_id"], int)
+    assert '"subject":{"mode_id":3}' in alarm.model_dump_json()
+
+
 def estimate(t: float, modes: list[tuple[float | None, float | None, bool]], header_id: str = "h") -> ModeEstimationResult:
     """One N4SID window ending ``t`` s after T0, each mode (frequency, damping, electromechanical)."""
     rows = [

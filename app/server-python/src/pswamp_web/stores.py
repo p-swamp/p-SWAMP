@@ -67,6 +67,7 @@ class AlarmStore:
                 "t_end": None,
                 "status": "unseen",
                 "events": [],
+                "subject": None,
             }
             self._alarms[alarm_id] = alarm
             while len(self._alarms) > self._limit:
@@ -75,6 +76,10 @@ class AlarmStore:
         alarm["events"].append(
             AlarmEvent(t=t, type=event_type, message=str(message.get("message", "")))
         )
+        if event_type == "init" and message.get("subject") is not None:
+            # What the alarm is about is the module's to say, when it issues it; no later event
+            # (an operator's, or the clearing of a restarted module's) carries one, nor erases it.
+            alarm["subject"] = dict(message["subject"])
         status = self._TRANSITIONS.get(event_type)
         if status is not None:
             alarm["status"] = status
