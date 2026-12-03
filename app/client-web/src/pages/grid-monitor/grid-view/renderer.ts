@@ -1,4 +1,3 @@
-import { ISLAND_COLORS } from '../palette'
 import {
   type Camera2D,
   type Camera3D,
@@ -10,18 +9,19 @@ import {
 } from './camera'
 import { buildFieldMesh, type FieldKind, FIELDS } from './field'
 import { type BranchStyle, createGlPainter } from './glPainter'
+import type { MapOverlay } from './mapOverlay'
 import type { SavedView } from './savedView'
 import type { Scene, SceneBranch } from './scene'
 
 /** The Qt grid view's layers. The first four are its "Base layers", on by
- *  default there too; the last two are what its islanding alarm view and its
- *  "Line outages" layer paint over them. */
+ *  default there too; `overlay` is what the active dashboard paints over them
+ *  (`MapOverlay`), and `outages` the Qt "Line outages" layer. */
 export type GridLayers = {
   countries: boolean
   lines: boolean
   buses: boolean
   busNames: boolean
-  islanding: boolean
+  overlay: boolean
   outages: boolean
 }
 
@@ -36,9 +36,6 @@ export type GridViewData = {
   /** Names of the branches carrying no current: the ones that have tripped,
    *  and the ones a trip has left with nothing to carry. */
   disconnected: Set<string>
-  /** False until the detector has reported, so a view can tell "one system"
-   *  from "not assessed yet" — the maps above are empty in both cases. */
-  assessed: boolean
 }
 
 export type Hover = { station: string; x: number; y: number } | null
@@ -55,6 +52,8 @@ export type ViewMemory = {
 
 export type GridRenderer = {
   setData(data: GridViewData): void
+  /** The active dashboard's overlay, or null for the base grid alone. */
+  setOverlay(overlay: MapOverlay | null): void
   /** Each station's present frequency in Hz, or null when no stream supplies
    *  one. Cheap to call at the stream's rate: it redraws only if a bus moves. */
   setFrequencies(frequencies: Map<string, number> | null): void
@@ -166,7 +165,7 @@ export function createGridRenderer(
     container.append(layer)
   }
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', 'The grid, coloured by detected island')
+  canvas.setAttribute('aria-label', 'The grid in the CIM graph')
   overlay.style.pointerEvents = 'none'
   overlay.setAttribute('aria-hidden', 'true')
   const context = overlay.getContext('2d')
@@ -181,14 +180,13 @@ export function createGridRenderer(
     lines: true,
     buses: true,
     busNames: true,
-    islanding: true,
+    overlay: true,
     outages: true,
   }
   let data: GridViewData = {
     islandOf: new Map(),
     islandFreq: new Map(),
     disconnected: new Set(),
-    assessed: false,
   }
 
   // Cameras are created on the first draw, once the canvas has a size to fit,
@@ -237,8 +235,10 @@ export function createGridRenderer(
   let stylesStale = true
   // Where the surface's corner anchors ride: at "no deviation".
   let anchorHeight = NETWORK_Z
-  // True while the detector reports anything besides the main system.
-  let split = false
+  // The overlay, per bus and per branch: what colours a branch.
+  const busColor: (string | null)[] = new Array<string | null>(scene.buses.length).fill(null)
+  const busEmphasis = new Float32Array(scene.buses.length)
+  let branchColors = new Map<string, string>()
   let frame = 0
   let hovered = -1
   const point: [number, number] = [0, 0]
@@ -387,15 +387,14 @@ export function createGridRenderer(
 
   function branchColor(from: number, to: number, name: string): string {
     if (layers.outages && data.disconnected.has(name)) return DISCONNECTED
-    // Island colours only while there is an island to tell apart. An intact
-    // grid is drawn as the Qt base layer draws it; the palette comes in when
-    // the grid splits, as it does there when an islanding alarm is opened.
-    if (layers.islanding && split) {
-      // A branch between two islands takes the later one's colour, which is the
-      // order the Qt view paints them in.
-      return ISLAND_COLORS[
-        Math.max(islandOfBus[from], islandOfBus[to]) % ISLAND_COLORS.length
-      ]
+    if (layers.overlay) {
+      // The branch's own colour first; otherwise its buses', and between two
+      // coloured buses the one with the higher emphasis.
+      const own = branchColors.get(name.trim())
+      if (own) return own
+      const [a, b] = [busColor[from], busColor[to]]
+      if (a && b) return busEmphasis[to] > busEmphasis[from] ? b : a
+      if (a || b) return (a ?? b)!
     }
     return mode === '3d' ? LINE_3D : LINE_2D
   }
@@ -510,10 +509,8 @@ export function createGridRenderer(
 
   /** Work out where every bus should be. True if any of them has to move. */
   function retarget(): boolean {
-    split = false
     scene.buses.forEach((bus, i) => {
       islandOfBus[i] = data.islandOf.get(bus.name) ?? 0
-      if (islandOfBus[i] > 0) split = true
     })
     const frequencies = islandFrequencies()
     // With a field on, a bus rides at its own value, so that the surface
@@ -536,7 +533,7 @@ export function createGridRenderer(
       } else {
         const frequency = frequencies.get(islandOfBus[i])
         targetHeight[i] =
-          layers.islanding && frequency !== undefined
+          frequency !== undefined
             ? NETWORK_Z + (frequency - NOMINAL_HZ) * LIFT_PER_HZ
             : NETWORK_Z
       }
@@ -735,6 +732,20 @@ export function createGridRenderer(
       data = next
       stylesStale = true
       retarget()
+      schedule()
+    },
+    setOverlay(next) {
+      scene.buses.forEach((bus, i) => {
+        const entry = next?.buses?.[bus.name.trim()]
+        busColor[i] = entry?.color ?? null
+        busEmphasis[i] = entry?.emphasis ?? 0
+      })
+      branchColors = new Map(
+        Object.entries(next?.branches ?? {}).flatMap(([name, branch]) =>
+          branch.color ? [[name.trim(), branch.color] as const] : [],
+        ),
+      )
+      stylesStale = true
       schedule()
     },
     setFrequencies(next) {

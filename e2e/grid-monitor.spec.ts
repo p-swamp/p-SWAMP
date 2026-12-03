@@ -52,7 +52,7 @@ const DOCKS = [
 ]
 
 const gridCanvas = (page: Page) =>
-    page.getByRole('img', { name: /grid, coloured by detected island/ })
+    page.getByRole('img', { name: 'The grid in the CIM graph' })
 
 /**
  * What the grid view is showing, as counts of its pixels. What a canvas shows
@@ -282,6 +282,14 @@ test.describe('Grid monitor', () => {
         await expect(details).toBeHidden()
         await expect(page).toHaveURL(/\/islanding$/)
         await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
+
+        // The island colours and legend are the islanding dashboard's overlay:
+        // on the map here, and gone once Overview is showing.
+        const legend = page.getByRole('region', { name: 'Grid view' }).getByLabel('Map legend')
+        await expect(legend.getByText('Island 1', { exact: true })).toBeVisible()
+        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await expect(page.getByRole('region', { name: 'Line outages' })).toBeVisible()
+        await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
     })
 
     test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {
