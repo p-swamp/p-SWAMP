@@ -30,7 +30,7 @@ const ONE_COLOR = () => TRACE_COLOR
  * background, the same grid, an open arrowhead on each phasor.
  *
  * In one colour, unless the caller colours them (`colorOf`): the islanding
- * dashboard and its alarm view colour each by its station's island. Colours
+ * dashboard colours each by its station's island, also while an alarm is open. Colours
  * belong to a view that explains them, so a dial elsewhere stays neutral.
  *
  * Hand-drawn SVG: no charting library draws a polar plot with arrowheads, and at
