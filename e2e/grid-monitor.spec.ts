@@ -137,6 +137,32 @@ test.describe('Grid monitor', () => {
         await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
     })
 
+    test('the camera and the 2D/3D choice survive a reload', async ({ page }) => {
+        await page.goto('/')
+        const view = page.getByRole('region', { name: 'Grid view' })
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+
+        await view.getByRole('button', { name: '2d', exact: true }).click()
+        await gridCanvas(page).hover()
+        await page.mouse.wheel(0, -400)
+        // Saved once the scrolling stops, not on every step of it.
+        await expect
+            .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera') ?? '{}').camera2D))
+            .toBeTruthy()
+        const zoomed = await page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera')!).camera2D.scale)
+
+        await page.reload()
+        await expect(view.getByRole('button', { name: '2d', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+        // Restored, not refitted: the reset view would be saved as no camera.
+        expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera')!).camera2D.scale)).toBe(zoomed)
+
+        await view.getByRole('button', { name: 'Reset view' }).click()
+        await expect
+            .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera') ?? '{}').camera2D))
+            .toBeNull()
+    })
+
     test('a layer can be switched off and on', async ({ page }) => {
         await page.goto('/')
         const view = page.getByRole('region', { name: 'Grid view' })
