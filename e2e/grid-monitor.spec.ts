@@ -43,7 +43,6 @@ async function resetGrid(page: Page) {
 
 const DOCKS = [
     'Grid view',
-    'Apps',
     'Frequency',
     'Status',
     'Alarms',
@@ -240,12 +239,31 @@ test.describe('Grid monitor', () => {
         await expect(details).toBeHidden()
     })
 
-    test('the apps dock opens an application\'s own view', async ({ page }) => {
+    test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {
         await page.goto('/')
+        // Tag the canvas: had the map been remounted, the canvas would be a new
+        // element without the tag. Navigate by links, not page.goto, which
+        // would reload the app and pass trivially.
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+        await gridCanvas(page).evaluate((canvas) => canvas.setAttribute('data-e2e-mount', 'first'))
+
         await page
-            .getByRole('region', { name: 'Apps' })
-            .getByRole('link', { name: 'Time window plot' })
-            .click()
+            .getByRole('region', { name: 'Status' })
+            .getByRole('link', { name: 'islanding-detection' })
+            .click({ timeout: 60_000 })
+        await expect(page).toHaveURL(/\/islanding$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
+        await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
+
+        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await expect(page.getByRole('region', { name: 'Line outages' })).toBeVisible()
+        await expect(gridCanvas(page)).toHaveCount(1)
+        await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
+    })
+
+    test('a panel that is not a dashboard opens full size from its expand icon', async ({ page }) => {
+        await page.goto('/')
+        await page.getByRole('link', { name: 'Open Frequency full size' }).click()
         await expect(page).toHaveURL(/\/time-window$/)
         await expect(page.getByText('Live Measurements')).toBeVisible()
     })

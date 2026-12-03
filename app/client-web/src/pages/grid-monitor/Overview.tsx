@@ -1,11 +1,11 @@
-import { AppsPanel } from './AppsPanel'
 import { LineOutagePanel } from './line-outage/LineOutagePanel'
 import { OscillationsPanel } from './oscillations/OscillationsPanel'
 import { PhasorsPanel } from './phasors/PhasorsPanel'
 
 /**
  * The monitor's normal mode (route `/`): what the shell shows under the map
- * when no dashboard is open.
+ * when no dashboard is open. A module's dashboard is opened from its row in
+ * the status dock, or from one of its alarms.
  *
  * The phasor and line-outage docks are this client's additions; in Qt the
  * first is a layer and a separate window, and the second a layer only. The
@@ -15,7 +15,6 @@ import { PhasorsPanel } from './phasors/PhasorsPanel'
 export function Overview() {
   return (
     <div className="grid min-w-0 gap-1.5 lg:grid-cols-2 xl:grid-cols-3">
-      <AppsPanel />
       <PhasorsPanel variant="dashboard" />
       <LineOutagePanel variant="dashboard" />
       <OscillationsPanel variant="dashboard" />

@@ -12,7 +12,8 @@ import { useAppStatusSocket } from './useAppStatusSocket'
  * counterpart of p-SWAMP's Qt status dock — and the feed they all read.
  *
  * There is one grid and one simulation of it, so every browser sees the same
- * rows. The Qt version's Stop and Open-console buttons are deliberately absent:
+ * rows. A module's name links to its dashboard, when it has one: the server
+ * says which (`dashboard` on the row), from the kind of results it reports. The Qt version's Stop and Open-console buttons are deliberately absent:
  * a module is configured by its pipeline file, not stopped from a page.
  */
 export function AppStatusPanel({
