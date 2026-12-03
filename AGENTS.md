@@ -931,7 +931,7 @@ Sanity values, over the sample grid (`PSWAMP_CIM_PATH` = `core/src/pswamp_core/c
 what CI and the tests use): the grid view draws **4** buses (`Alpha_400`,
 `Beta_400`, `Gamma_400`, `Gamma_132`) and **4** branches (three lines and the Gamma
 transformer); the time window lists **28** channels; the main window opens exactly
-**5** WebSockets of its own — however many views read them — plus the error
+**6** WebSockets of its own — however many views read them — plus the error
 tray's, which every page holds. Healthy, the islanding assessment is one group of
 all four stations at about **50 Hz**. Taking `Alpha-Gamma 400 kV line` and
 `Beta-Gamma 400 kV line` out on the CIM graph page splits Gamma (which has its own
@@ -1450,7 +1450,7 @@ things worth knowing before extending it:
   as the fast, dependency-free one.
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
-  `grid-monitor.spec.ts` for the main window — its docks, the five sockets, the
+  `grid-monitor.spec.ts` for the main window — its docks, the six sockets, the
   grid drawn in 3D and 2D, a layer toggled, an island made on the sample grid
   (its two lines into Gamma out, through the CIM graph app, and put back after),
   its alarm opened, acknowledged and annotated, and each focused route. Run them with `uv run pswamp test
