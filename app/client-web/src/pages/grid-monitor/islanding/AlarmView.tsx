@@ -7,6 +7,7 @@ import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { useTimeWindowData } from '../time-window/timeWindowContext'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
 import { useIslandingData } from './islandingContext'
+import { useIslandColors } from './useIslandColors'
 import type { Alarm } from './useIslandingSocket'
 
 // A constant: the height is a dependency of the effect that builds the plot.
@@ -34,21 +35,13 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { state } = useIslandingData()
   const { buffer, subscribe, channels } = useTimeWindowData()
   const phasors = usePhasorsData()
+  const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
-
   const islands = state?.islanding?.islands
-  const islandOf = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const island of islands ?? []) {
-      island.stations.forEach((station) => map.set(station.trim(), island.index))
-    }
-    return map
-  }, [islands])
 
   const strokeOf = useCallback(
-    (channel: ChannelInfo) =>
-      byIsland ? islandColor(islandOf.get(channel.station.trim())) : TRACE_COLOR,
-    [byIsland, islandOf],
+    (channel: ChannelInfo) => (byIsland ? colorOf(channel.station) : TRACE_COLOR),
+    [byIsland, colorOf],
   )
   const markers = useMemo(
     () => [
@@ -82,6 +75,7 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
               equalLengths
               rotateToMean
               size={CHART_HEIGHT + 8}
+              colorOf={colorOf}
             />
           </div>
           <ul className="w-24 shrink-0 space-y-1 text-xs">

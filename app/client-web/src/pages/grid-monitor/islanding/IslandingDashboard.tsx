@@ -3,6 +3,7 @@ import { PhasorsPanel } from '../phasors/PhasorsPanel'
 import { AlarmDetailsDock } from './AlarmDetailsDock'
 import { IslandsPanel } from './IslandsPanel'
 import { useIslandingData } from './islandingContext'
+import { useIslandColors } from './useIslandColors'
 import { useIslandsOverlay } from './useIslandsOverlay'
 
 /**
@@ -24,7 +25,7 @@ export function IslandingDashboard() {
       <IslandsOverlay />
       <AlarmDetailsDock className="col-span-full" />
       <IslandsPanel />
-      <PhasorsPanel variant="dashboard" />
+      <PhasorsByIsland />
     </div>
   )
 }
@@ -35,4 +36,18 @@ function IslandsOverlay() {
   const { state } = useIslandingData()
   usePublishMapOverlay(useIslandsOverlay(state?.islanding?.islands))
   return null
+}
+
+/** The phasor dock, each phasor in its station's island colour: the islanding
+ *  views are where those colours mean something. */
+function PhasorsByIsland() {
+  const { colorOf, colorKey } = useIslandColors()
+  return (
+    <PhasorsPanel
+      variant="dashboard"
+      colorOf={colorOf}
+      colorKey={colorKey}
+      subtitle="Bus voltage phasors across the grid, coloured by island"
+    />
+  )
 }
