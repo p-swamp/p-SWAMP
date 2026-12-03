@@ -58,6 +58,13 @@ export type MapOverlay = {
   buses?: Record<string, OverlayBus>
   branches?: Record<string, OverlayBranch>
   legend?: OverlayLegendItem[]
+  /**
+   * Buses the dashboard would like the camera to show: the map flies to fit
+   * them, and offers a way back. A request, not a command: it is acted on once
+   * per `key` (an alarm's id, say), so an update to the overlay does not fly
+   * the camera again, and the user can undo it or move away.
+   */
+  focus?: { key: string; buses: string[] }
 }
 
 /**

@@ -269,6 +269,12 @@ test.describe('Grid monitor', () => {
         await expect(details.getByText('Detected by')).toBeVisible()
         await expect(details.getByRole('cell', { name: 'init', exact: true })).toBeVisible()
 
+        // The map flew to the island, and offers the way back.
+        const back = page.getByRole('region', { name: 'Grid view' }).getByRole('button', { name: 'Back' })
+        await expect(back).toBeVisible()
+        await back.click()
+        await expect(back).toBeHidden()
+
         // Operator actions land in the alarm's event log, pushed back down the socket.
         await details.getByRole('button', { name: 'Acknowledge' }).click()
         await expect(details.getByRole('cell', { name: 'acknowledge', exact: true })).toBeVisible()

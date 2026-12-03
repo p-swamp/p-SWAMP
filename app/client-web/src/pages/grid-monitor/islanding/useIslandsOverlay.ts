@@ -19,16 +19,25 @@ const MAX_STATIONS_NAMED = 6
  * tell apart. A branch between two islands takes the later one's colour, the
  * order the Qt view paints them in, which is what `emphasis` says.
  *
+ * Opened from an alarm (`alarmUuid`), it asks the map to focus on the islands
+ * that split off, once per alarm.
+ *
  * Built from the islands alone, and keyed on what they say rather than on the
  * message object: every message on the islanding socket is a new object, and
  * an alarm acknowledged there must not hand the map a new overlay.
  */
-export function useIslandsOverlay(islands: Island[] | undefined): MapOverlay | null {
+export function useIslandsOverlay(
+  islands: Island[] | undefined,
+  alarmUuid: string | null = null,
+): MapOverlay | null {
   const key = JSON.stringify(islands ?? null)
-  return useMemo(() => buildOverlay(JSON.parse(key) as Island[] | null), [key])
+  return useMemo(
+    () => buildOverlay(JSON.parse(key) as Island[] | null, alarmUuid),
+    [key, alarmUuid],
+  )
 }
 
-function buildOverlay(islands: Island[] | null): MapOverlay | null {
+function buildOverlay(islands: Island[] | null, alarmUuid: string | null): MapOverlay | null {
   if (!islands) return null
   const split = islands.some((island) => island.index > 0)
   const buses: Record<string, OverlayBus> = {}
@@ -42,9 +51,17 @@ function buildOverlay(islands: Island[] | null): MapOverlay | null {
       }
     }
   }
+  const separated = islands.filter((island) => island.index > 0)
   return {
     name: 'Islands',
     buses,
+    ...(alarmUuid &&
+      separated.length > 0 && {
+        focus: {
+          key: alarmUuid,
+          buses: separated.flatMap((island) => island.stations),
+        },
+      }),
     legend: islands.map((island) => ({
       color: islandColor(island.index),
       label: islandName(island.index),

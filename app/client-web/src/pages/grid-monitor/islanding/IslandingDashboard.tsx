@@ -5,6 +5,7 @@ import { IslandsPanel } from './IslandsPanel'
 import { useIslandingData } from './islandingContext'
 import { useIslandColors } from './useIslandColors'
 import { useIslandsOverlay } from './useIslandsOverlay'
+import { useOpenAlarm } from './useOpenAlarm'
 
 /**
  * The islanding dashboard (route `/islanding`), under the shell's map.
@@ -17,7 +18,7 @@ import { useIslandsOverlay } from './useIslandsOverlay'
  *
  * An islanding alarm opens here (`/islanding?alarm=<uuid>`): its details dock
  * on top, with every station's frequency coloured by island and the alarm's
- * start and end marked.
+ * start and end marked, and the map flies to the islands that split off.
  */
 export function IslandingDashboard() {
   return (
@@ -34,7 +35,8 @@ export function IslandingDashboard() {
  *  re-renders when the islanding socket ticks, not the dashboard's docks. */
 function IslandsOverlay() {
   const { state } = useIslandingData()
-  usePublishMapOverlay(useIslandsOverlay(state?.islanding?.islands))
+  const { uuid } = useOpenAlarm()
+  usePublishMapOverlay(useIslandsOverlay(state?.islanding?.islands, uuid))
   return null
 }
 
