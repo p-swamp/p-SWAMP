@@ -329,6 +329,32 @@ def test_any_module_whose_result_says_its_status_shows_in_the_status_panel():
     assert [(s.app_name, s.status) for s in grid.statuses()] == [("line-outage", "OK"), ("my-module", "Alert")]
 
 
+def test_the_folds_change_nothing_they_are_given():
+    """What a replay of stored results folds with: the same as the live grid, with no state of its own."""
+    from grid_monitor.folds import Oscillations, fold_bank, fold_estimate, fold_islanding, fold_outages, island_of
+    from pswamp_web.wire import LineOutageLog
+
+    h = header(["s0", "s1", "s2"])
+    assessment = fold_islanding(h, islanding([(["s2"], 50.2)], [], stations=3))
+    assert island_of(assessment) == {"s0": 0, "s1": 0, "s2": 1}
+    assert fold_islanding(None, islanding([], [], stations=3)) is None  # no layout to find the main system in
+
+    log = LineOutageLog(events=[])
+    folded, changed = fold_outages(log, outage([("disconnect", ["I_L1"])], ["I_L1"]), lambda c: c.channel.removeprefix("I_"))
+    assert changed and folded.disconnected == ["L1"] and log.events == [] and log.disconnected == []
+
+    empty = Oscillations()
+    first = fold_estimate(empty, estimate(0.0, [(0.5, 0.04, True)]))
+    second = fold_estimate(first, estimate(130.0, [(0.6, 0.03, True)]))
+    assert empty.estimates == () and empty.state.estimates.t == []
+    assert first.state.estimates.frequency_hz == [0.5] and second.state.estimates.frequency_hz == [0.6]
+    body = ModeBankBody(header_id="h", channels=[], modes=[], events=[], status="Alert")
+    banked = fold_bank(second, ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid="b-1"),
+                                              parameters={"horizon": 60.0}, result=body))  # fmt: skip
+    assert (banked.state.status, banked.state.horizon) == ("Alert", 60.0) and second.state.status == "OK"
+    assert banked.state.estimates == second.state.estimates  # the bank leaves the estimates as they are
+
+
 def test_a_current_s_branch_is_found_through_its_analog():
     from grid_monitor.live import LiveGrid
     from grid_monitor.topology import Topology
