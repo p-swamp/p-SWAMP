@@ -263,7 +263,8 @@ Two deployables, one wire protocol:
   `src/pages/<app>/`, holding that app's components, its socket hooks and its
   views together — the client-side mirror of the server's `src/<app>/` packages,
   imported relatively within the folder. Most apps own a single route;
-  **`grid-monitor/` owns six** (the main window plus five focused views). The
+  **`grid-monitor/` owns several** (the main window, its dashboards and the
+  focused views). The
   route table is `src/App.tsx` and the nav + centering shell is
   `src/components/AppLayout.tsx`; its `window` prop makes the shell exactly
   viewport-high, which only the monitor's route sets. Only genuinely cross-app code sits outside
@@ -273,12 +274,16 @@ Two deployables, one wire protocol:
   `basePath.ts` (the runtime-discovered mount prefix) and `utils.ts` (shadcn's `cn`).
   Note `src/lib/` was invisible to git until recently; see the `.gitignore` note
   under "Conventions".
-  **`src/pages/grid-monitor/` is the p-SWAMP application**: `/` renders
-  `GridMonitorPage` — the grid view as central widget, a column of docks on its
-  right, an alarm's details in a dock beneath it — over five p-SWAMP sockets, and
-  `/time-window`, `/phasors`, `/islanding`, `/line-outage`, `/app-status` render
-  the *same* panel components full-size (`variant="focused"`) rather than
-  copies of them. Its
+  **`src/pages/grid-monitor/` is the p-SWAMP application**. Its main window is
+  `MonitorShell`, a pathless layout route that owns the grid view (the central
+  widget) and a column of docks on its right — frequency, status, alarms — over
+  five p-SWAMP sockets. Under the map is an `<Outlet/>`: `/` renders `Overview`
+  there (the phasor, line-outage and oscillations docks, the last opening a sixth
+  socket), and each module's **dashboard** renders there at `/<slug>`
+  (`/islanding`), so moving between them never remounts the map (see "Dashboards"
+  under "Adding a p-SWAMP view"). `/time-window`, `/phasors`, `/line-outage`,
+  `/oscillations` and `/app-status` render the *same* panel components
+  full-size (`variant="focused"`) rather than copies of them. Its
   subfolders are named after those routes, so the client↔server mirror holds one
   level down: `grid-monitor/time-window/` ↔ `/api/time-window` ↔
   `grid_monitor/time_window/`. `grid-view/` is the one that is not a route: the
@@ -967,10 +972,12 @@ Client side, four edits:
    because six panels each writing the ternaries out is six chances to differ.
    Branch on `variant` only for what is genuinely this panel's business, such as
    how tall to draw a canvas.
-2. Place it in the dock column in `GridMonitorPage.tsx`. From `lg` up the page
-   is a window with the viewport's height, so a dock is as tall as its content
-   and the column scrolls; give a dock `fill` to take the height left over
-   instead. Use `tableDensity(variant)` on a table, so it is compact as a dock.
+2. Place it where it belongs: in the shell's dock column (`MonitorShell.tsx`)
+   if every dashboard needs it, in `Overview.tsx` if it is part of the normal
+   mode, or in a dashboard. From `lg` up the page is a window with the
+   viewport's height, so a dock is as tall as its content and the column
+   scrolls; give a dock `fill` to take the height left over instead. Use
+   `tableDensity(variant)` on a table, so it is compact as a dock.
 3. Add the focused `<Route>` in `App.tsx` rendering the same component with
    `variant="focused"`.
 4. Add a `*_WS_PATH` const in `src/lib/servers.ts` — and, if the panel has
@@ -990,10 +997,38 @@ only one panel reads is that panel's own hook (`app-status/`). A socket several
 views read is opened once, by a folder-local provider, and read through its
 `use…Data()` hook — `islanding/IslandingData.tsx`,
 `time-window/TimeWindowData.tsx`, `phasors/PhasorsData.tsx`,
-`line-outage/LineOutageData.tsx`. `GridMonitorPage` mounts all four; a focused
+`line-outage/LineOutageData.tsx`. `MonitorShell` mounts all four; a focused
 route must mount the ones its panel reads (see `App.tsx`). The context object
 and its hook live in a separate `.ts` file, because
 `react-refresh/only-export-components` is an error here.
+
+### Dashboards
+
+A module's **dashboard** is its view beside the shared map: a component that
+renders in `MonitorShell`'s outlet at `/<slug>`, listed in `DASHBOARDS`
+(`grid-monitor/dashboards.ts`, `{slug, label, Component}`), which `App.tsx`
+turns into routes. The slug is the one the server puts in `dashboard` on a
+status row and an alarm (`DASHBOARDS` in `grid_monitor/live.py`, from the class
+of the module's results), so:
+
+- **A status row links to its module's dashboard** from the module's name.
+- **An alarm opens on its module's dashboard**, as `/<slug>?alarm=<uuid>`
+  (`islanding/useOpenAlarm.ts`), and the dashboard shows `AlarmDetailsDock`
+  while one is open: the alarm view is a dashboard plus an alarm. A slug the
+  client has no dashboard for yet (`line-outage`, `oscillations`) opens on
+  Overview instead, with the frequencies alone.
+- **A dashboard opens no socket.** It reads the shell's providers through their
+  hooks, and mounts a provider of its own for anything else.
+- **Links keep the time.** The shell reads the time it shows from the URL
+  (`monitorTime.ts`, `MonitorTimeData`; only live exists so far) and the
+  providers pass it on, so a dashboard reads the grid at that time without
+  knowing where the data comes from. Build links within the monitor with
+  `useShellHref`, which keeps every search param but the open alarm.
+
+`/islanding` is the first. Routes stay one segment deep (`basePath.ts`), so a
+dashboard is never a nested path. The grid view keeps its camera and its 2D/3D
+choice in `sessionStorage` (`grid-view/savedView.ts`), for a reload or a trip to
+a focused route; between dashboards the map simply stays mounted.
 
 ### The grid view
 
@@ -1184,10 +1219,12 @@ Notes that matter when touching routing:
   leaving and returning reopens the view sessions with the browser's persistent
   client id. The pipeline survives for its idle grace period, but connection-local
   view state such as the monitor's channel selection starts fresh. The grid
-  monitor holds **five** sockets across its docks, each at its own rate so a
-  slow one degrades alone. Four of them feed more than one view, so they are
-  opened by providers in `GridMonitorPage` rather than once per view; see
-  "Adding a p-SWAMP view".
+  monitor's shell holds **five** sockets across its docks, each at its own rate
+  so a slow one degrades alone, and Overview adds the oscillations socket: six
+  on `/`. Four of the shell's feed more than one view, so they are opened by
+  providers in `MonitorShell` rather than once per view; see "Adding a p-SWAMP
+  view". Moving between the shell's dashboards keeps the shell, and so its
+  sockets, open.
 
 ## Adding a backend api
 
@@ -1451,9 +1488,11 @@ things worth knowing before extending it:
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
   `grid-monitor.spec.ts` for the main window — its docks, the six sockets, the
-  grid drawn in 3D and 2D, a layer toggled, an island made on the sample grid
-  (its two lines into Gamma out, through the CIM graph app, and put back after),
-  its alarm opened, acknowledged and annotated, and each focused route. Run them with `uv run pswamp test
+  grid drawn in 3D and 2D, the camera kept across a reload, a layer toggled, an
+  island made on the sample grid (its two lines into Gamma out, through the CIM
+  graph app, and put back after), its alarm opened on the islanding dashboard,
+  acknowledged and annotated, a status row opening a dashboard without
+  remounting the map, and each focused route. Run them with `uv run pswamp test
   playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.

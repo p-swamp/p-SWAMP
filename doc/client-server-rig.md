@@ -258,7 +258,7 @@ pages/            one FOLDER per page — the thing you add
     ReferenceSubappPage.tsx     the page itself
     useReferenceSubappSocket.ts its websocket hook + its commands
   grid-monitor/
-    GridMonitorPage.tsx, plus one folder per panel
+    MonitorShell.tsx, Overview.tsx, dashboards.ts, plus one folder per panel
 App.tsx           the route table: which URL renders which page
 components/       shared across pages only
   AppLayout.tsx   nav bar + shell every page renders inside
