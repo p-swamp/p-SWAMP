@@ -345,11 +345,22 @@ test.describe('Grid monitor', () => {
         await expect(page.getByRole('region', { name: 'Line outages' })).toHaveCount(0)
     })
 
+    test('/oscillations is a dashboard beside the map, with a socket of its own', async ({ page }) => {
+        const sockets: string[] = []
+        page.on('websocket', (ws) => sockets.push(new URL(ws.url()).pathname))
+        await page.goto('/oscillations')
+        for (const dock of ['Grid view', 'Status', 'Alarms', 'Oscillations', /^Mode( \d+)? shape$/]) {
+            await expect(page.getByRole('region', { name: dock })).toBeVisible()
+        }
+        await expect.poll(() => sockets.some((path) => path.endsWith('/api/oscillations/ws'))).toBe(true)
+        // The status rows of the two modules behind it link here.
+        await expect(page.getByRole('region', { name: 'Status' }).getByRole('link', { name: 'mode-bank' })).toHaveAttribute('href', /\/oscillations$/, { timeout: 60_000 })
+    })
+
     for (const [path, title] of [
         ['/time-window', 'Live Measurements'],
         ['/phasors', 'Voltage phasors'],
         ['/line-outage', 'Line outages'],
-        ['/oscillations', 'Oscillations'],
         ['/app-status', 'Status'],
     ]) {
         test(`${path} renders its panel full size`, async ({ page }) => {
