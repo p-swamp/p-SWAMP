@@ -1,4 +1,4 @@
-import { lazy, Suspense, use, useEffect, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, use, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -117,8 +117,11 @@ const ALL_LAYERS: GridLayers = {
  */
 export function GridViewPanel({
   variant = 'dashboard',
+  toolbar,
 }: {
   variant?: PanelVariant
+  /** Controls of the window around the view, shown first in its title bar. */
+  toolbar?: ReactNode
 }) {
   const { model, failed } = useGridModel()
   const { state, status, connected } = useIslandingData()
@@ -214,6 +217,7 @@ export function GridViewPanel({
       contentClassName="overflow-hidden p-0"
       actions={
         <div className="flex items-center gap-1">
+          {toolbar}
           {focused && (
             <Button
               size="xs"
