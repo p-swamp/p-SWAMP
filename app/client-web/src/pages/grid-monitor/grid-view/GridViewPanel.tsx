@@ -1,6 +1,7 @@
 import { lazy, Suspense, use, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangleIcon,
+  ArrowLeftIcon,
   CheckCircle2Icon,
   LayersIcon,
   RotateCcwIcon,
@@ -133,6 +134,9 @@ export function GridViewPanel({
   const [layers, setLayers] = useState<GridLayers>(ALL_LAYERS)
   const [layersOpen, setLayersOpen] = useState(false)
   const [resetSignal, setResetSignal] = useState(0)
+  // A focus the dashboard asked for is on, and can be flown back from.
+  const [focused, setFocused] = useState(false)
+  const [backSignal, setBackSignal] = useState(0)
   // Off to begin with, as Qt's "Other layers" are.
   const [field, setField] = useState<FieldKind | null>(null)
   const [relief, setRelief] = useState(1)
@@ -210,6 +214,17 @@ export function GridViewPanel({
       contentClassName="overflow-hidden p-0"
       actions={
         <div className="flex items-center gap-1">
+          {focused && (
+            <Button
+              size="xs"
+              variant="outline"
+              title="Back to the view before the dashboard's focus"
+              onClick={() => setBackSignal((n) => n + 1)}
+            >
+              <ArrowLeftIcon />
+              Back
+            </Button>
+          )}
           <div className="flex overflow-hidden rounded-md border">
             {(['3d', '2d'] as const).map((option) => (
               <button
@@ -291,6 +306,8 @@ export function GridViewPanel({
               layers={layers}
               mode={mode}
               resetSignal={resetSignal}
+              backSignal={backSignal}
+              onFocusChange={setFocused}
               field={field}
               relief={relief}
               frequencies={frequencies}

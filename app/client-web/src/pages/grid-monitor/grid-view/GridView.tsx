@@ -32,6 +32,8 @@ export function GridView({
   layers,
   mode,
   resetSignal,
+  backSignal,
+  onFocusChange,
   field,
   relief,
   frequencies,
@@ -45,6 +47,10 @@ export function GridView({
   mode: GridViewMode
   /** Change this to send the camera back to its opening view. */
   resetSignal: number
+  /** Change this to fly back from a focus to where the camera was. */
+  backSignal: number
+  /** Told when the overlay's focus starts and ends. */
+  onFocusChange: (focused: boolean) => void
   /** The quantity to spread over the grid as a heat map or surface, if any. */
   field: FieldKind | null
   /** How far a field lifts a bus in 3D, as a multiple of the usual. */
@@ -70,6 +76,7 @@ export function GridView({
       created = createGridRenderer(container.current, scene, setHover, {
         initial: loadView(scene),
         onChange: (view) => saveView(scene, view),
+        onFocusChange,
       })
     } catch (error) {
       // No WebGL: a blocked GPU, a remote desktop without one. Say so in the
@@ -83,13 +90,28 @@ export function GridView({
     return () => {
       created.destroy()
       renderer.current = null
+      // A new renderer starts with no focus to fly back from.
+      onFocusChange(false)
     }
-  }, [scene])
+    // `onFocusChange` is a state setter, stable for the panel's life.
+  }, [scene, onFocusChange])
 
   // Declared after the effect above, so on a new scene these run against the
   // renderer it has just created. `scene` is a dependency for that reason only.
   useEffect(() => renderer.current?.setData(data), [scene, data])
   useEffect(() => renderer.current?.setOverlay(overlay), [scene, overlay])
+  // The renderer acts on a focus once per key, so a new overlay object with
+  // the same focus does not fly the camera again.
+  const focus = layers.overlay ? overlay?.focus : undefined
+  useEffect(() => {
+    if (focus) renderer.current?.focus(focus.key, focus.buses)
+  }, [scene, focus])
+  const lastBack = useRef(backSignal)
+  useEffect(() => {
+    if (backSignal === lastBack.current) return
+    lastBack.current = backSignal
+    renderer.current?.unfocus()
+  }, [backSignal])
   useEffect(() => renderer.current?.setLayers(layers), [scene, layers])
   useEffect(() => renderer.current?.setMode(mode), [scene, mode])
   // Only when the signal changes, not when a renderer starts: a new renderer
