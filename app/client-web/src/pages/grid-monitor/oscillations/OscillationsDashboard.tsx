@@ -54,7 +54,7 @@ function ModeDashboard() {
     <DashboardGrid>
       <AlarmDetailsDock className="col-span-full" />
       <OscillationsPanel selected={selected} onSelect={setPicked} />
-      <ModeShapePanel mode={selected} />
+      <ModeShapePanel mode={selected} groups={groups} />
       <GroupTracesPanel groups={groups} />
     </DashboardGrid>
   )
