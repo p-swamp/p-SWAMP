@@ -206,7 +206,7 @@ test.describe('Grid monitor', () => {
         await expect(status.getByText(/Live simulation \(rtsim\)/)).toBeVisible()
     })
 
-    test('an islanding alarm opens its details beneath the grid', async ({ page }) => {
+    test('an islanding alarm opens on the islanding dashboard, with its details', async ({ page }) => {
         // The detector needs its 10 s window after the split, so this waits for real time to pass.
         test.setTimeout(120_000)
         await page.goto('/')
@@ -222,6 +222,9 @@ test.describe('Grid monitor', () => {
         await expect(alarm).toBeVisible()
 
         await alarm.click()
+        // The alarm view is the module's dashboard plus the alarm.
+        await expect(page).toHaveURL(/\/islanding\?alarm=[\w-]+$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
         const details = page.getByRole('region', { name: 'Alarm details' })
         await expect(details).toBeVisible()
         await expect(details.getByText('Detected by')).toBeVisible()
@@ -235,8 +238,11 @@ test.describe('Grid monitor', () => {
         await details.getByRole('button', { name: 'Annotate' }).click()
         await expect(details.getByRole('cell', { name: 'seen in e2e' })).toBeVisible()
 
+        // Closing it leaves the dashboard as it was.
         await details.getByRole('button', { name: 'Close alarm details' }).click()
         await expect(details).toBeHidden()
+        await expect(page).toHaveURL(/\/islanding$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
     })
 
     test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {

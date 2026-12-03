@@ -1,11 +1,9 @@
-import { useState } from 'react'
 import { Outlet } from 'react-router'
 
 import { MonitorTimeData } from './MonitorTimeData'
 import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
 import { GridViewPanel } from './grid-view/GridViewPanel'
-import { AlarmDetailsDock } from './islanding/AlarmDetailsDock'
 import { AlarmsPanel } from './islanding/AlarmsPanel'
 import { IslandingData } from './islanding/IslandingData'
 import { LineOutageData } from './line-outage/LineOutageData'
@@ -49,8 +47,6 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * far; the providers are where another time would pick another source.
  */
 export function MonitorShell() {
-  const [alarmUuid, setAlarmUuid] = useState<string | null>(null)
-
   return (
     <MonitorTimeData>
       <IslandingData>
@@ -69,12 +65,6 @@ export function MonitorShell() {
                       selection showing. */}
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
                     <GridViewPanel variant="dashboard" />
-                    {alarmUuid && (
-                      <AlarmDetailsDock
-                        uuid={alarmUuid}
-                        onClose={() => setAlarmUuid(null)}
-                      />
-                    )}
                     {/* A share of the window's height, scrolling inside: the
                         map keeps the rest. */}
                     <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
@@ -87,8 +77,6 @@ export function MonitorShell() {
                     <AppStatusPanel variant="dashboard" />
                     <AlarmsPanel
                       variant="dashboard"
-                      selectedUuid={alarmUuid}
-                      onSelect={setAlarmUuid}
                       fill
                       className="min-h-[124px]"
                     />

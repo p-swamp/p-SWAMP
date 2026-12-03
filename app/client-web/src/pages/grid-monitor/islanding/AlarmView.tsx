@@ -14,7 +14,8 @@ const CHART_HEIGHT = 208
 
 /**
  * The view that goes with an alarm — the right-hand side of the Qt
- * `AlarmHandlingDialogue`, chosen there by which application raised it.
+ * `AlarmHandlingDialogue`, chosen there by which application raised it, and
+ * here by the dashboard the alarm belongs to (`alarm.dashboard`).
  *
  * For an islanding alarm that is `IslandingAlarmView`: every station's
  * frequency, coloured by the island it is in, beside the voltage phasors
@@ -33,7 +34,7 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { state } = useIslandingData()
   const { buffer, subscribe, channels } = useTimeWindowData()
   const phasors = usePhasorsData()
-  const byIsland = alarm.app_name === 'IslandingApp'
+  const byIsland = alarm.dashboard === 'islanding'
 
   const islands = state?.islanding?.islands
   const islandOf = useMemo(() => {
