@@ -1,6 +1,6 @@
 import { useState } from 'react'
+import { Outlet } from 'react-router'
 
-import { AppsPanel } from './AppsPanel'
 import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
 import { GridViewPanel } from './grid-view/GridViewPanel'
@@ -8,22 +8,23 @@ import { AlarmDetailsDock } from './islanding/AlarmDetailsDock'
 import { AlarmsPanel } from './islanding/AlarmsPanel'
 import { IslandingData } from './islanding/IslandingData'
 import { LineOutageData } from './line-outage/LineOutageData'
-import { LineOutagePanel } from './line-outage/LineOutagePanel'
-import { OscillationsPanel } from './oscillations/OscillationsPanel'
 import { PhasorsData } from './phasors/PhasorsData'
-import { PhasorsPanel } from './phasors/PhasorsPanel'
 import { FrequencyPanel } from './time-window/FrequencyPanel'
 import { TimeWindowData } from './time-window/TimeWindowData'
 
 /**
- * The grid monitor (route `/`) — p-SWAMP's main window.
+ * The grid monitor's main window: one map, and the active dashboard beside it.
  *
- * Laid out as the Qt one is (`gui/main_window.py`): the grid view is the central
- * widget and takes whatever room there is, a column of docks runs down its
- * right — apps, frequency, status, alarms — and clicking an alarm opens its
- * details in a dock beneath the grid. The phasor and line-outage docks are this
- * client's additions; in Qt the first is a layer and a separate window, and the
- * second a layer only. The oscillations dock (the mode bank) is new here.
+ * A layout route (see App.tsx). The index route renders `Overview` in its
+ * outlet and each module's dashboard renders there at `/<slug>`, so moving
+ * between them keeps this component mounted: the WebGL canvas, the camera, the
+ * loaded topology and the shared sockets all stay as they were, and only the
+ * part under the map changes.
+ *
+ * Laid out as the Qt main window is (`gui/main_window.py`): the grid view is
+ * the central widget and takes whatever room there is, and a column of docks
+ * runs down its right — frequency, status, alarms. Those are the shell's, the
+ * same on every dashboard. The dashboard's own docks go under the map.
  *
  * These are not loosely related pages: they are views of a *single* server-side
  * timeline. One simulation of the grid drives one measurement window and one
@@ -31,19 +32,18 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * instant — and the thing worth watching is a disturbance arriving in all of
  * them at once.
  *
- * Six sockets feed it, each at its own natural rate — the measurement window
- * at 10 Hz, phasors at 5 Hz, islanding and line outages on events, the mode
- * bank about once a second, status at 2 Hz — so a slow or broken one degrades
- * alone. Four of them are opened by the providers below rather than by a
- * panel, because more than one view reads each:
- * the grid view alone draws from three. A provider re-renders only the views
- * that read *it*, which is what keeps one socket's tick from re-rendering the
- * window.
- *
- * Every dock also has a full-size route of its own, rendering the same component
- * with variant="focused"; the expand icon in its title bar links to it.
+ * The shell opens five sockets, each at its own natural rate — the measurement
+ * window at 10 Hz, phasors at 5 Hz, islanding and line outages on events,
+ * status at 2 Hz — so a slow or broken one degrades alone. Four are opened by
+ * the providers below rather than by a panel, because more than one view reads
+ * each: the grid view alone draws from four. A provider re-renders only the
+ * views that read *it*, which is what keeps one socket's tick from re-rendering
+ * the window. The islanding socket carries every module's alarms, which is why
+ * the shell keeps it open on every dashboard. A dashboard opens no socket
+ * itself: what it needs beyond these it reads through a hook whose provider the
+ * dashboard mounts (Overview's oscillations dock is the sixth socket on `/`).
  */
-export function GridMonitorPage() {
+export function MonitorShell() {
   const [alarmUuid, setAlarmUuid] = useState<string | null>(null)
 
   return (
@@ -58,9 +58,9 @@ export function GridMonitorPage() {
               <PortCaveat />
 
               <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
-                {/* The alarm details sit under the grid view only, not under
-                    the docks as well: the alarm list that opened them stays
-                    where it was, in view, with its selection showing. */}
+                {/* The map, and the dashboard under it. The alarm list that
+                    opens an alarm stays where it was, in view, with its
+                    selection showing. */}
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
                   <GridViewPanel variant="dashboard" />
                   {alarmUuid && (
@@ -69,10 +69,14 @@ export function GridMonitorPage() {
                       onClose={() => setAlarmUuid(null)}
                     />
                   )}
+                  {/* A share of the window's height, scrolling inside: the
+                      map keeps the rest. */}
+                  <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
+                    <Outlet />
+                  </div>
                 </div>
 
                 <aside className="flex shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
-                  <AppsPanel />
                   <FrequencyPanel variant="dashboard" />
                   <AppStatusPanel variant="dashboard" />
                   <AlarmsPanel
@@ -82,9 +86,6 @@ export function GridMonitorPage() {
                     fill
                     className="min-h-[124px]"
                   />
-                  <PhasorsPanel variant="dashboard" />
-                  <LineOutagePanel variant="dashboard" />
-                  <OscillationsPanel variant="dashboard" />
                 </aside>
               </div>
             </div>
