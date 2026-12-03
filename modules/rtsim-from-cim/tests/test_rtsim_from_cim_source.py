@@ -207,13 +207,28 @@ def test_protection_is_on_by_default_and_set_by_its_settings():
         make(overload_tms=0.0)
 
 
-async def test_it_runs_in_real_time_and_publishes_the_graph_s_pmu_analogs():
+@pytest.mark.parametrize("utc_step", [0.0, 2.0])
+async def test_it_runs_in_real_time_and_publishes_the_graph_s_pmu_analogs(monkeypatch, utc_step):
     async with Run(make()) as run:
         await run.until(lambda: len(run.frames) >= 5)
         began, then = utcnow(), len(run.frames)
+        monotonic_began = time.monotonic()
+        initial_lag = (began - run.frames[-1].timestamp).total_seconds()
+        real_utcnow = utcnow
+        monkeypatch.setattr(f"{__name__}.utcnow", lambda: real_utcnow() + timedelta(seconds=utc_step))
         await asyncio.sleep(20)  # long enough to see a drift, not just a burst
-        rate = (len(run.frames) - then) / (utcnow() - began).total_seconds()
-        assert 45 < rate < 55  # 50 per second: a late frame is made up, not lost
+        ended = utcnow()
+        elapsed = (ended - began).total_seconds()
+        monotonic_elapsed = time.monotonic() - monotonic_began
+        rate = (len(run.frames) - then) / monotonic_elapsed
+        # Like the engine's schedule, this reference must not follow UTC clock corrections.
+        expected = began + timedelta(seconds=monotonic_elapsed)
+        lag = (expected - run.frames[-1].timestamp).total_seconds()
+        timing = (
+            f"rate={rate:.2f} frames/s; initial lag={initial_lag:.3f}s; final lag={lag:.3f}s; "
+            f"UTC elapsed={elapsed:.3f}s; monotonic elapsed={monotonic_elapsed:.3f}s"
+        )
+        assert 45 < rate < 55, timing  # 50 per second: a late frame is made up, not lost
         header = run.frames[0].header
         assert {"Alpha_400", "Beta_400", "Gamma_400"} <= set(header.station) and header.data_rate == 50.0
         steps = [(b.timestamp - a.timestamp).total_seconds() for a, b in zip(run.frames[then:], run.frames[then + 1 :])]
@@ -221,7 +236,8 @@ async def test_it_runs_in_real_time_and_publishes_the_graph_s_pmu_analogs():
         assert on_schedule >= 0.99 * len(steps)  # stamped on the schedule, 20 ms apart (a dropped lag is a longer one)
         assert header.analog is None or len(header.analog) == header.n_columns
         stamps = [f.timestamp for f in run.frames]
-        assert stamps == sorted(stamps) and abs((stamps[-1] - utcnow()).total_seconds()) < 0.5
+        assert stamps == sorted(stamps)
+        assert abs(lag) < 0.5, timing
         f = [v for v, m in zip(run.frames[-1].values, header.measurement, strict=True) if m == "f"]
         assert np.allclose(f, 50.0, atol=0.01)
 
@@ -234,9 +250,9 @@ async def test_over_a_shared_store_the_graph_is_followed_from_a_process_of_its_o
     async with Run(make()) as run:
         await run.until(lambda: len(run.frames) >= 5)
         assert ours <= {p.name for p in multiprocessing.active_children()}
-        began, then = utcnow(), len(run.frames)
+        began, then = time.monotonic(), len(run.frames)
         await asyncio.sleep(5)
-        assert 45 < (len(run.frames) - then) / (utcnow() - began).total_seconds() < 55
+        assert 45 < (len(run.frames) - then) / (time.monotonic() - began) < 55
     assert not ours & {p.name for p in multiprocessing.active_children()}
 
 

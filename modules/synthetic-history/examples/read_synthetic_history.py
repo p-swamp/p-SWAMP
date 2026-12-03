@@ -24,7 +24,8 @@ def main() -> None:
     print("around the 15 min outage:", ", ".join(f"{f.timestamp:%H:%M:%S.%f}" for f in frames))
     start = coverage.start + timedelta(seconds=9)
     chunk = list(source.read(start, start + timedelta(seconds=5)))
-    print(f"[9 s, 14 s) holds {len(chunk)} frames, not 100: the dropout is 2.5 s")
+    full = round(5 * chunk[0].header.data_rate)
+    print(f"[9 s, 14 s) holds {len(chunk)} frames, not {full}: the dropout is 2.5 s")
 
 
 if __name__ == "__main__":
