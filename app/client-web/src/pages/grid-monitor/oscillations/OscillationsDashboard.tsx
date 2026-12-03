@@ -1,19 +1,25 @@
 import { useState } from 'react'
 
 import { DashboardGrid } from '../DashboardGrid'
+import { usePublishMapOverlay } from '../grid-view/mapOverlay'
 import { AlarmDetailsDock } from '../islanding/AlarmDetailsDock'
 import { ModeShapePanel } from './ModeShapePanel'
 import { OscillationsData } from './OscillationsData'
 import { OscillationsPanel } from './OscillationsPanel'
 import { useOscillationsData } from './oscillationsContext'
 import { mostRelevant } from './relevance'
+import { useCoherentGroups } from './useCoherentGroups'
+import { useModeShapeOverlay } from './useModeShapeOverlay'
 
 /**
  * The oscillation dashboard (route `/oscillations`), under or beside the
  * shell's map.
  *
  * One mode at a time: the mode table and map choose it, and the mode's shape
- * is drawn beside them. It mounts the oscillations socket itself
+ * is drawn beside them. Its stations are split into coherent groups (up to
+ * three, `useCoherentGroups`, with colours that hold still), and the map shows
+ * the shape as an arrow per station in its group's colour
+ * (`useModeShapeOverlay`). It mounts the oscillations socket itself
  * (`OscillationsData`), so the socket is open only while the dashboard shows.
  */
 export function OscillationsDashboard() {
@@ -23,6 +29,8 @@ export function OscillationsDashboard() {
     </OscillationsData>
   )
 }
+
+const EMPTY: string[] = []
 
 function ModeDashboard() {
   const { state } = useOscillationsData()
@@ -36,6 +44,9 @@ function ModeDashboard() {
   const relevant = mostRelevant(modes)
   if (!pinned && relevant && relevant.id !== picked) setPicked(relevant.id)
   const selected = pinned ?? relevant ?? modes[0]
+  const stations = state?.stations ?? EMPTY
+  const groups = useCoherentGroups(selected, stations)
+  usePublishMapOverlay(useModeShapeOverlay(selected, stations, groups))
 
   return (
     <DashboardGrid>
