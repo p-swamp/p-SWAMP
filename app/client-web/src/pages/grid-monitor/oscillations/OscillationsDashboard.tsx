@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { DashboardGrid } from '../DashboardGrid'
 import { usePublishMapOverlay } from '../grid-view/mapOverlay'
 import { AlarmDetailsDock } from '../islanding/AlarmDetailsDock'
+import { GroupTracesPanel } from './GroupTracesPanel'
 import { ModeShapePanel } from './ModeShapePanel'
 import { OscillationsData } from './OscillationsData'
 import { OscillationsPanel } from './OscillationsPanel'
@@ -19,7 +20,8 @@ import { useModeShapeOverlay } from './useModeShapeOverlay'
  * is drawn beside them. Its stations are split into coherent groups (up to
  * three, `useCoherentGroups`, with colours that hold still), and the map shows
  * the shape as an arrow per station in its group's colour
- * (`useModeShapeOverlay`). It mounts the oscillations socket itself
+ * (`useModeShapeOverlay`) and the frequencies in those colours
+ * (`GroupTracesPanel`, from the shell's measurement window). It mounts the oscillations socket itself
  * (`OscillationsData`), so the socket is open only while the dashboard shows.
  */
 export function OscillationsDashboard() {
@@ -53,6 +55,7 @@ function ModeDashboard() {
       <AlarmDetailsDock className="col-span-full" />
       <OscillationsPanel selected={selected} onSelect={setPicked} />
       <ModeShapePanel mode={selected} />
+      <GroupTracesPanel groups={groups} />
     </DashboardGrid>
   )
 }
