@@ -2,12 +2,16 @@ import { createContext, use } from 'react'
 
 import type { ConnStatus } from '@/hooks/useServerSocket'
 
+import type { MonitorTime } from '../monitorTime'
+
 import type { LineOutageState } from './useLineOutageSocket'
 
 export type LineOutageValue = {
   state: LineOutageState
   status: ConnStatus
   connected: boolean
+  /** The time this data shows the grid at: the shell's (`useMonitorTime`). */
+  time: MonitorTime
 }
 
 /**
