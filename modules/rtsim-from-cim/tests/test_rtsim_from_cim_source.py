@@ -340,7 +340,7 @@ def _starting(after: float):
     def start(self, link) -> tuple:
         time.sleep(after)
         self._controller = _Idle()
-        return None, {}, [], []
+        return None, {}, [], [], {}
 
     return start
 

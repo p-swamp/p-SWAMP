@@ -49,6 +49,34 @@ The controller runs it on the engine's state each time it looks at the graph (`p
   an end shared with other equipment has none), or by the line's terminal where there are none.
   Each breaker opened is a `SimEvent` and, once applied, `CimEdits` with cause `protection`.
 
+## Load variations
+
+With `LOAD_NOISE` on, every load wanders randomly around its set-point, so that the grid moves on its
+own as a real one does: the frequency, the flows and the voltages wander, and the frames and the SCADA
+scans show it. It is off by default.
+
+- **Every `LOAD_NOISE_EVERY` seconds of the simulation's clock** (1) each load's power is set to its
+  set-point times `1 + e`, at constant power factor (TOPS `set_power`).
+- **`e` is the sum of three Ornstein-Uhlenbeck processes** (`noise.py`), each a `tau:sigma` (sigma a
+  fraction of the set-point): a slow part shared by the loads of a zone (`LOAD_NOISE_ZONE`, `600:0.01`),
+  a slow part of each load (`LOAD_NOISE_SLOW`, `600:0.01`) and a fast part of each load
+  (`LOAD_NOISE_FAST`, `10:0.003`). A zone is the load's `SubLoadArea` in the graph (`loads.load_zones`:
+  the bidding zones NO1 to FI1 in Nordic44); the loads in none share one zone.
+- **The set-point** is the load's power in the model as built, moved by a `LoadStepCommand` or an edit
+  of the graph: the load then wanders around the new one.
+- **The deviations start from 0** at each build, so a reset starts at the load flow; the random numbers
+  run on (`LOAD_NOISE_SEED` makes a whole run repeatable).
+- **Nothing of it reaches the graph**, as a load step does not: no `SimEvent`, no `CimEdits`.
+- **Nothing pulls the frequency back but the grid's own governors.** A grid with none (the sample grid,
+  stock Nordic44) drifts away from 50 Hz with it, and the engine warns so at each build.
+
+It runs in the engine's process as a **driver** (`loads.NoisyLoads`): `bind(ps)` after each build and
+`update(sim)` before each frame's steps, `sim` the TOPS simulator. The noise and that interface are
+livegridtwin's (`noise.py` is its `noise.py`; `update(sim)` its `Twin.update(sim)`), the prototype of a
+simulation that follows the real grid's schedules, so that it can drive the engine the same way later.
+Its governor references would then have to be squared with `LiveTops`, which moves the same machines'
+set-points through their bias.
+
 ## What it measures
 
 The graph's measurements (`pswamp_core.cim.measurement_table`, ADR-017): those of the grid's own
@@ -153,7 +181,10 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
   line's permanent limit, and its curve's time multiplier;
 - `SCADA_PERIOD`: seconds of simulated time between two SCADA scans (2); 0 scans nothing;
 - `CATCH_UP`: how many times real time a simulation behind its schedule runs to catch up (1.5; 1:
-  never faster than real time).
+  never faster than real time);
+- `LOAD_NOISE`: `off` (the default) or `on`, whether the loads wander (see "Load variations"), and
+  `LOAD_NOISE_ZONE`, `LOAD_NOISE_SLOW`, `LOAD_NOISE_FAST` (`tau:sigma`), `LOAD_NOISE_EVERY` (s) and
+  `LOAD_NOISE_SEED` (unset: a random one), how.
 
 **The simulation runs in real time in a process of its own** (`process.py`, `EngineProcess`): it is
 built from the model `LiveTops` exported, stepped and paced there, and each frame's values are sent
@@ -201,6 +232,13 @@ On Nordic44 in memory:
 Before the pacing moved into the engine's process, the same run gave 9.4 frames/s next to the busy
 thread; with every frame received on its own, 28.5.
 
+**Load variations** (2026-12, the upgraded Nordic44 with a governor on each of its 80 machines,
+48 loads in 10 zones, 10 minutes of simulated time offline, the default noise, seed 0): 5.4 ms a frame
+against 4.6 ms without; the frequency within 50 ± 0.003 Hz, a standard deviation of 1.1 mHz over the
+last five minutes. The slow parts start from 0 and take their 600 s to grow, and the grid's governors
+are stiff: livegridtwin saw 13 mHz on the Nordic 135 km grid with its droops scaled to 6000 MW/Hz, and
+the real Nordic grid's is a few tens of mHz.
+
 Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CIM_URL`).
 
 ## Layout
@@ -211,7 +249,9 @@ Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CI
 | `follow.py` | `Controller`: `LiveTops` over the graph; `ControllerProcess`, the same in a process of its own |
 | `runner.py` | `RemoteRunner`: the stand-in through which `LiveTops` steers the engine |
 | `protection.py` | the overload relay's curve, and what has spent its time |
-| `engine.py` | `SimEngine`, the TOPS system the engine steps, and what it is sent |
+| `loads.py` | `NoisyLoads`: the loads wandering (a driver of the engine), and their zones |
+| `noise.py` | the Ornstein-Uhlenbeck processes they wander by (livegridtwin's) |
+| `engine.py` | `SimEngine`, the TOPS system the engine steps, what it is sent, and its drivers |
 | `process.py` | `EngineProcess`: the engine, paced in real time, in a process of its own |
 | `pmu.py` | the PMU layout, from the graph's Analogs |
 

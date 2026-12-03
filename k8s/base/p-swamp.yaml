@@ -99,6 +99,11 @@ spec:
               value: http://$(PSWAMP_OXIGRAPH_HOST):7878
             - name: LAZYCIM_DATA_DIR
               value: /tmp/lazycim
+            # Random load variations in the live grid simulation (modules/rtsim-from-cim). Off: stock
+            # Nordic44 has no governors, and with none the frequency drifts away from 50 Hz. Overlays:
+            # set "on" with a grid (PSWAMP_CIM_PATH) whose machines have governors.
+            - name: RTSIM_LOAD_NOISE
+              value: "off"
           volumeMounts:
             - name: pmu-data
               mountPath: /etc/p-swamp/pmu

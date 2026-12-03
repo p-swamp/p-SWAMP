@@ -772,6 +772,13 @@ permanent limit trips on an IEC standard inverse curve (`RTSIM_PROTECTION`, `_OV
 `_OVERLOAD_TMS`); each operation is a `SimEvent`, and its breakers `CimEdits`. The sample grid's
 machines have no governors, so after a disturbance its frequency is not brought back (ADR-014);
 a reset is.
+**Random load variations** (`RTSIM_LOAD_NOISE`, off by default, `loads.py`): every load wanders
+around its set-point, each zone (`SubLoadArea`) together, by livegridtwin's Ornstein-Uhlenbeck noise
+(`noise.py`, ported from that prototype; change both together). It runs in the engine's process as a
+**driver** (`bind(ps)` after each build, `update(sim)` before each frame: livegridtwin's
+`Twin.update(sim)`), and never reaches the graph. Nothing pulls the frequency back but the grid's
+governors, so it stays off in compose and k8s until a governed Nordic44 ships: stock Nordic44 and the
+sample grid have none, and with it they drift.
 The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running
@@ -937,8 +944,8 @@ raised, and the line-outage log names the two lines. The sample grid has no
 governors, so the two halves' frequencies then drift apart for as long as they are
 split.
 
-**Nothing happens on its own.** The live grid is steady until someone operates
-it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
+**Nothing happens on its own**, unless `RTSIM_LOAD_NOISE` is on (off by default, and in CI). The live
+grid is steady until someone operates it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
 a disturbance makes one and puts the grid back (`POST /api/cim-graph/reset`).
 
 ## Adding a p-SWAMP view
