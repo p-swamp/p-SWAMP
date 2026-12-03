@@ -9,7 +9,7 @@
 #   dependency-review — rejects unsafe dependency changes in this pull request
 #   static-errorcheck — `pswamp check`, the same gate .githooks/pre-push runs, and `pswamp check-generators`
 #   unit-tests        — `pswamp test server`, the transport suite against a real
-#                       Kafka broker included
+#                       Kafka broker included, and `pswamp test web`
 #   e2e-smoke-test    — builds the image, runs it, drives the Reference example and the PMU test streamer
 # Not required branch-protection checks (yet):
 #   playwright-e2e    — provisional browser tests
@@ -139,6 +139,14 @@ jobs:
         env:
           KAFKA_TEST_BOOTSTRAP_SERVERS: localhost:9092
         run: uv run pswamp test server
+
+      # The web client's unit tests run on Node itself (type stripping), so they
+      # need Node 24 and no npm install.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Web client unit tests
+        run: uv run pswamp test web
 
   # `pswamp check` never starts the app; this job only starts it. It runs the
   # image as a cluster would (the Dockerfile's own CMD, no compose dev overrides,
