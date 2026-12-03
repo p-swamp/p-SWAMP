@@ -149,6 +149,50 @@ def test_the_mode_bank_s_result_is_its_status_and_a_new_instance_clears_its_alar
     assert [a.status for a in grid.alarms.list()] == ["not_critical"]
 
 
+def test_a_status_row_and_an_alarm_name_the_dashboard_of_the_module_s_results():
+    from grid_monitor.live import LiveGrid
+
+    def bank(uuid: str) -> ModeBankResult:
+        body = ModeBankBody(header_id="h", channels=[], modes=[], events=[], status="Alert")
+        return ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid=uuid), parameters={}, result=body)
+
+    grid = LiveGrid()
+    # The bank publishes a frame's alarms before its body: no result yet says which dashboard shows it.
+    grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="mode-bank", uuid="b-1"),
+                           type="init", status="Alert", message="Mode 0 at 0.69 Hz: excited, Alert."))  # fmt: skip
+    assert [a.dashboard for a in grid.alarm_list()] == [None]
+    grid.handle(bank("b-1"))  # so it is looked up when the list is sent
+    assert [a.dashboard for a in grid.alarm_list()] == ["oscillations"]
+    grid.handle(outage([], []))
+    grid.handle(islanding([], [], stations=0))
+    grid.handle(estimate(0.0, []))
+    dashboards = {s.app_name: s.dashboard for s in grid.statuses()}
+    assert dashboards == {"islanding-detection": "islanding", "line-outage": "line-outage",
+                          "mode-bank": "oscillations", "n4sid": "oscillations"}  # fmt: skip
+
+
+def test_a_module_the_grid_monitor_has_no_dashboard_for_has_none():
+    from typing import Literal
+
+    from pydantic import BaseModel
+
+    from grid_monitor.live import LiveGrid
+    from pswamp_models.common import AppStatus, ResultEnvelope
+
+    class WithStatus(BaseModel):
+        status: AppStatus
+
+    class WithStatusResult(ResultEnvelope[WithStatus]):
+        version: Literal["v1"] = "v1"
+
+    grid = LiveGrid()
+    app = AppIdentity(name="my-module", uuid="app-3")
+    grid.handle(WithStatusResult(timestamp=T0, app=app, result=WithStatus(status="Alert")))
+    grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=app, type="init", status="Alert", message="!"))
+    assert [s.dashboard for s in grid.statuses()] == [None]
+    assert [a.dashboard for a in grid.alarm_list()] == [None]
+
+
 def estimate(t: float, modes: list[tuple[float | None, float | None, bool]], header_id: str = "h") -> ModeEstimationResult:
     """One N4SID window ending ``t`` s after T0, each mode (frequency, damping, electromechanical)."""
     rows = [

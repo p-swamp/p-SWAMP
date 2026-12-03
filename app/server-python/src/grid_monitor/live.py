@@ -41,6 +41,7 @@ from pswamp_models.pmu import PmuFrame
 from pswamp_web.pump import Event, offer
 from pswamp_web.stores import STALE_AFTER, AlarmStore
 from pswamp_web.wire import (
+    Alarm,
     AppStatus,
     FeedStatus,
     Island,
@@ -82,6 +83,16 @@ ISLANDING, ALARMS, LINE_OUTAGE, OSCILLATIONS = "islanding", "alarms", "line_outa
 #: What a module's result body may say in its ``status`` for the Status panel to show it.
 MODULE_STATUSES = frozenset(get_args(ModuleStatus))
 
+#: The dashboard (the client's route ``/<slug>``) that shows a module, by the class of its results. The
+#: server decides it from what the module publishes, so a module knows nothing of the GUI. A module
+#: whose results are not here has no dashboard.
+DASHBOARDS: dict[type, str] = {
+    IslandingDetectionResult: "islanding",
+    LineOutageResult: "line-outage",
+    ModeEstimationResult: "oscillations",
+    ModeBankResult: "oscillations",
+}
+
 
 @dataclass
 class _Status:
@@ -122,6 +133,8 @@ class LiveGrid:
         self._statuses: dict[str, tuple[str, _Status]] = {}
         #: Each module's current instance (its app uuid), by name.
         self._instances: dict[str, str] = {}
+        #: Each module's dashboard, by name, from the class of its results (``DASHBOARDS``).
+        self._dashboards: dict[str, str] = {}
         self._header = asyncio.Event()
 
     # --- following the run --------------------------------------------------
@@ -170,6 +183,8 @@ class LiveGrid:
     def handle(self, message) -> None:
         if isinstance(message, (IslandingDetectionResult, AlarmMessage, LineOutageResult, ModeEstimationResult, ModeBankResult)):
             self._instance(message.app.name, message.app.uuid, message.timestamp.timestamp())
+        if type(message) in DASHBOARDS:
+            self._dashboards[message.app.name] = DASHBOARDS[type(message)]
         if isinstance(message, PlayerStatus):
             self.feed = message
         elif isinstance(message, IslandingDetectionResult):
@@ -371,8 +386,17 @@ class LiveGrid:
                 t=entry.t,
                 received_at=entry.received_at,
                 stale=now - entry.received_at > STALE_AFTER,
+                dashboard=self._dashboards.get(entry.app_name),
             )
             for _, (uuid, entry) in sorted(self._statuses.items())
+        ]
+
+    def alarm_list(self) -> list[Alarm]:
+        """The alarm list, newest first, each alarm with its module's dashboard. That is looked up
+        now, not when the alarm arrived: a module may raise an alarm before its first result says
+        which dashboard shows it (the mode bank publishes a frame's alarms before its body)."""
+        return [
+            alarm.model_copy(update={"dashboard": self._dashboards.get(alarm.app_name)}) for alarm in self.alarms.list()
         ]
 
     def feed_status(self) -> FeedStatus:
