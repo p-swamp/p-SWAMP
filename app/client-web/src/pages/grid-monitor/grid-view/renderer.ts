@@ -9,7 +9,7 @@ import {
 } from './camera'
 import { buildFieldMesh, type FieldKind, FIELDS } from './field'
 import { type BranchStyle, createGlPainter } from './glPainter'
-import type { MapOverlay } from './mapOverlay'
+import type { MapOverlay, OverlayArrow } from './mapOverlay'
 import type { SavedView } from './savedView'
 import type { Scene, SceneBranch } from './scene'
 
@@ -114,6 +114,12 @@ const DISCONNECTED = '#ff0000'
 const NAME_3D = '#ffffff'
 const NAME_2D = '#7f7f7f'
 const FONT = '12px "Geist Variable", ui-sans-serif, system-ui, sans-serif'
+/** The longest overlay arrow, as a share of the map's diagonal: long enough to
+ *  read an angle from, short enough that neighbours' arrows rarely cross. */
+const ARROW_SHARE = 0.06
+/** The arrowhead's barbs, in pixels and degrees off the shaft. */
+const ARROW_HEAD_PX = 7
+const ARROW_HEAD_DEG = 28
 
 // --- interaction, after GLViewWidget ----------------------------------------
 
@@ -239,6 +245,8 @@ export function createGridRenderer(
   const busColor: (string | null)[] = new Array<string | null>(scene.buses.length).fill(null)
   const busEmphasis = new Float32Array(scene.buses.length)
   let branchColors = new Map<string, string>()
+  const busArrow: (OverlayArrow | null)[] = new Array<OverlayArrow | null>(scene.buses.length).fill(null)
+  const tip: [number, number] = [0, 0]
   let frame = 0
   let hovered = -1
   const point: [number, number] = [0, 0]
@@ -255,6 +263,20 @@ export function createGridRenderer(
       ...scene.buses.map((bus) => [bus.x, bus.y, NETWORK_Z]),
     ].flat(),
   )
+
+  // The longest overlay arrow, in world units: a share of what the opening view
+  // fits (the map, not only the buses, which on a small grid are a few
+  // kilometres apart).
+  const arrowLength = (() => {
+    let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < fitPoints.length; i += 3) {
+      minX = Math.min(minX, fitPoints[i])
+      maxX = Math.max(maxX, fitPoints[i])
+      minY = Math.min(minY, fitPoints[i + 1])
+      maxY = Math.max(maxY, fitPoints[i + 1])
+    }
+    return ARROW_SHARE * Math.hypot(maxX - minX, maxY - minY)
+  })()
 
   /** Screen bounds of everything to be shown, `[left, top, right, bottom]`, or
    *  null if any of it is behind the camera. */
@@ -452,6 +474,8 @@ export function createGridRenderer(
       })
     }
 
+    if (layers.overlay) drawArrows(project)
+
     if (hovered >= 0 && !Number.isNaN(busScreen[2 * hovered])) {
       ctx.beginPath()
       ctx.arc(busScreen[2 * hovered], busScreen[2 * hovered + 1], 5, 0, 2 * Math.PI)
@@ -459,6 +483,45 @@ export function createGridRenderer(
       ctx.lineWidth = 1.5
       ctx.stroke()
     }
+  }
+
+  /**
+   * The overlay's arrows. On the 2D canvas rather than in GL: each is a line
+   * between two projected points of the map plane at the bus's height, so in
+   * 3D it lies flat and is foreshortened with the map, and its head is drawn
+   * in screen space, the same size at any zoom.
+   */
+  function drawArrows(project: Projector): void {
+    ctx.lineWidth = 2
+    ctx.lineCap = 'round'
+    scene.buses.forEach((bus, i) => {
+      const arrow = busArrow[i]
+      if (!arrow || Number.isNaN(busScreen[2 * i])) return
+      const length = Math.min(1, Math.max(0, arrow.magnitude)) * arrowLength
+      const angle = (arrow.angleDeg * Math.PI) / 180
+      const x = bus.x + length * Math.cos(angle)
+      const y = bus.y + length * Math.sin(angle)
+      if (!project(x, y, height3D[i], tip)) return
+      const [x0, y0] = [busScreen[2 * i], busScreen[2 * i + 1]]
+      const shaft = Math.hypot(tip[0] - x0, tip[1] - y0)
+      if (shaft < 1) return
+      // The barbs point back along the shaft as it appears on screen.
+      const back = Math.atan2(y0 - tip[1], x0 - tip[0])
+      const barb = Math.min(ARROW_HEAD_PX, shaft * 0.4)
+      const spread = (ARROW_HEAD_DEG * Math.PI) / 180
+      ctx.strokeStyle = arrow.color
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(tip[0], tip[1])
+      for (const side of [-1, 1]) {
+        ctx.moveTo(tip[0], tip[1])
+        ctx.lineTo(
+          tip[0] + barb * Math.cos(back + side * spread),
+          tip[1] + barb * Math.sin(back + side * spread),
+        )
+      }
+      ctx.stroke()
+    })
   }
 
   /** Move every bus part of the way to its target height. True while any of
@@ -739,6 +802,7 @@ export function createGridRenderer(
         const entry = next?.buses?.[bus.name.trim()]
         busColor[i] = entry?.color ?? null
         busEmphasis[i] = entry?.emphasis ?? 0
+        busArrow[i] = entry?.arrow ?? null
       })
       branchColors = new Map(
         Object.entries(next?.branches ?? {}).flatMap(([name, branch]) =>

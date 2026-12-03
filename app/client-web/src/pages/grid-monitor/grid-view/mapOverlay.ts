@@ -9,6 +9,22 @@ export type OverlayBus = {
   emphasis?: number
   /** Shown beside the station's name when the pointer is over it. */
   label?: string
+  /** An arrow drawn from the bus, flat on the map: a mode shape's component
+   *  at this station, say. */
+  arrow?: OverlayArrow
+}
+
+/**
+ * An arrow from a bus, lying in the map's plane: in 2D as drawn, in 3D at the
+ * bus's height, foreshortened with the map. Angles are as on a phasor diagram:
+ * 0° points east and positive angles turn anticlockwise (towards north).
+ */
+export type OverlayArrow = {
+  /** Length as a share of the longest arrow there is room for, 0–1. Values
+   *  above 1 are drawn at 1. */
+  magnitude: number
+  angleDeg: number
+  color: string
 }
 
 /** What the overlay says about one branch, by name. Wins over its buses. */
