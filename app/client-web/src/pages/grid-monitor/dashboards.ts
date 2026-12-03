@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 
 import { IslandingDashboard } from './islanding/IslandingDashboard'
+import { OscillationsDashboard } from './oscillations/OscillationsDashboard'
 
 /**
  * A module's dashboard: a view that swaps in beside the shared map, at `/<slug>`.
@@ -21,12 +22,12 @@ export type Dashboard = {
  * Every dashboard, in the order a menu would list them. App.tsx makes a route
  * of each, inside the shell.
  *
- * The server knows slugs that have no dashboard here yet (`line-outage`,
- * `oscillations`): those still have focused routes of their own, outside the
- * shell. `dashboardOf` tells the two apart.
+ * The server knows a slug that has no dashboard here yet (`line-outage`): it
+ * still has a focused route of its own, outside the shell. `dashboardOf` tells the two apart.
  */
 export const DASHBOARDS: Dashboard[] = [
   { slug: 'islanding', label: 'Islanding detection', Component: IslandingDashboard },
+  { slug: 'oscillations', label: 'Oscillation monitoring', Component: OscillationsDashboard },
 ]
 
 /** The dashboard with this slug, if the client has one. */

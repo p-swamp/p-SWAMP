@@ -11,8 +11,8 @@ export type OscillationEstimates = Wire['OscillationEstimates']
 export type OscillationState = Wire['OscillationState'] | null
 
 /** The oscillations socket: the mode bank and the N4SID estimates it clusters,
- *  about once a second. Only this panel reads it, so it is a hook of its own
- *  rather than a provider (as `app-status/` is). */
+ *  about once a second. Opened once, by `OscillationsData`, and read through
+ *  `useOscillationsData()`. */
 export function useOscillationsSocket() {
   const { message, status, connected } =
     useServerSocket<Wire['OscillationState']>(OSCILLATIONS_WS_PATH)

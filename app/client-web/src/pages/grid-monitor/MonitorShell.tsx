@@ -56,8 +56,7 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * the window. The islanding socket carries every module's alarms, which is why
  * the shell keeps it open on every dashboard. A dashboard opens no socket
  * itself: what it needs beyond these it reads through a hook whose provider the
- * dashboard mounts (Overview's oscillations dock, there while an alarm is open
- * on `/`, is a sixth).
+ * dashboard mounts (the oscillation dashboard's is a sixth).
  *
  * Above them all is the time the monitor shows (`MonitorTimeData`), read from
  * the URL so that it survives a move between dashboards. Only live exists so
