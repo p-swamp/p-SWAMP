@@ -24,7 +24,7 @@ router = APIRouter()
 
 
 def current_message() -> IslandingState:
-    return IslandingState(islanding=LIVE.islanding, alarms=AlarmList(alarms=LIVE.alarms.list()))
+    return IslandingState(islanding=LIVE.islanding, alarms=AlarmList(alarms=LIVE.alarm_list()))
 
 
 @router.websocket("/ws")

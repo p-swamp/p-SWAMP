@@ -11,6 +11,19 @@
             "title": "App Uuid",
             "type": "string"
           },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none.",
+            "title": "Dashboard"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/pswamp_web__wire__AlarmEvent"
@@ -124,6 +137,19 @@
           "app_name": {
             "title": "App Name",
             "type": "string"
+          },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows this module (`/<slug>`); null if none.",
+            "title": "Dashboard"
           },
           "received_at": {
             "title": "Received At",
