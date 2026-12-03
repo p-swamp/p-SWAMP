@@ -250,8 +250,18 @@ test.describe('Grid monitor', () => {
         await expect(page.getByText('Live Measurements')).toBeVisible()
     })
 
+    test('/islanding is a dashboard beside the map, not a page of its own', async ({ page }) => {
+        await page.goto('/islanding')
+        // The shell's map and docks, and the dashboard's own under the map.
+        for (const dock of ['Grid view', 'Frequency', 'Status', 'Alarms', 'Islands', 'Voltage phasors']) {
+            await expect(page.getByRole('region', { name: dock })).toBeVisible()
+        }
+        await expect(page.getByRole('region', { name: 'Islands' }).getByRole('cell', { name: /System/ })).toBeVisible({ timeout: 60_000 })
+        // Overview's docks are not on it.
+        await expect(page.getByRole('region', { name: 'Line outages' })).toHaveCount(0)
+    })
+
     for (const [path, title] of [
-        ['/islanding', 'Grid view'],
         ['/time-window', 'Live Measurements'],
         ['/phasors', 'Voltage phasors'],
         ['/line-outage', 'Line outages'],

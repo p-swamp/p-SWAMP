@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react'
 
+import { IslandingDashboard } from './islanding/IslandingDashboard'
+
 /**
  * A module's dashboard: a view that swaps in beside the shared map, at `/<slug>`.
  *
@@ -23,7 +25,9 @@ export type Dashboard = {
  * `oscillations`): those still have focused routes of their own, outside the
  * shell. `dashboardOf` tells the two apart.
  */
-export const DASHBOARDS: Dashboard[] = []
+export const DASHBOARDS: Dashboard[] = [
+  { slug: 'islanding', label: 'Islanding detection', Component: IslandingDashboard },
+]
 
 /** The dashboard with this slug, if the client has one. */
 export function dashboardOf(slug: string | null | undefined): Dashboard | undefined {

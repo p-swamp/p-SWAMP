@@ -203,7 +203,6 @@ export function GridViewPanel({
       // The topology is static and fetched over HTTP, independently of the
       // sockets that colour it — so the grid is drawn as soon as it loads.
       drawsWithoutData
-      focusHref="/islanding"
       variant={variant}
       fill
       contentClassName="overflow-hidden p-0"

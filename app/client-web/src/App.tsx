@@ -6,7 +6,6 @@ import { MonitorShell } from '@/pages/grid-monitor/MonitorShell'
 import { Overview } from '@/pages/grid-monitor/Overview'
 import { DASHBOARDS } from '@/pages/grid-monitor/dashboards'
 import { AppStatusPanel } from '@/pages/grid-monitor/app-status/AppStatusPanel'
-import { IslandingFocused } from '@/pages/grid-monitor/islanding/IslandingFocused'
 import { LineOutageData } from '@/pages/grid-monitor/line-outage/LineOutageData'
 import { LineOutagePanel } from '@/pages/grid-monitor/line-outage/LineOutagePanel'
 import { OscillationsPanel } from '@/pages/grid-monitor/oscillations/OscillationsPanel'
@@ -76,7 +75,6 @@ function App() {
               </PhasorsData>
             }
           />
-          <Route path="islanding" element={<IslandingFocused />} />
           <Route
             path="line-outage"
             element={

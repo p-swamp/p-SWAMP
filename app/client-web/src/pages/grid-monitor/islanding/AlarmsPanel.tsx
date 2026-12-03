@@ -53,7 +53,6 @@ export function AlarmsPanel({
       subtitle="Raised by the monitoring applications"
       status={status}
       ready={ready}
-      focusHref="/islanding"
       variant={variant}
       fill={fill}
       className={className}
