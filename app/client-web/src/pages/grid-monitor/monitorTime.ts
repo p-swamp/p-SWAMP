@@ -1,0 +1,89 @@
+import { createContext, use, useCallback } from 'react'
+import { useLocation } from 'react-router'
+
+/**
+ * The time the monitor is showing the grid at.
+ *
+ * Every dashboard shows the grid at a chosen time, and live is the case where
+ * that time is now. Only `live` exists so far. A `past` time (a playhead, where
+ * its results come from, and the module's parameters) will be added beside it,
+ * read from the same URL search params, and the shell's data providers will
+ * pick their source from it: the live socket now, the recorder or a replay job
+ * then. A dashboard never needs to know which: it reads through the providers'
+ * hooks either way.
+ */
+export type MonitorTime = { mode: 'live' }
+
+export const LIVE: MonitorTime = { mode: 'live' }
+
+/** The search param naming the time's mode. Left out, the time is live. */
+export const TIME_PARAM = 'time'
+
+/**
+ * The time in a page's search params. Anything this client does not know how
+ * to show (there is nothing but live yet) reads as live.
+ *
+ * Returns the same object for the same time, so a provider's value changes
+ * only when the time does, not whenever another search param (`alarm`) does.
+ */
+export function parseMonitorTime(search: URLSearchParams): MonitorTime {
+  switch (search.get(TIME_PARAM)) {
+    // `past` goes here, with its playhead, source and parameters.
+    default:
+      return LIVE
+  }
+}
+
+/**
+ * The search params that say which alarm is open. Not part of the time, and
+ * not carried from one dashboard to the next: an alarm belongs to the
+ * dashboard it was opened on.
+ */
+export const ALARM_PARAM = 'alarm'
+
+/**
+ * A link within the monitor that keeps the time.
+ *
+ * Every other search param is carried over, so whatever the time grows to
+ * hold travels with it without this needing to know; the open alarm is the
+ * one that is dropped, and `extra` sets params of the link's own (an alarm to
+ * open, say).
+ */
+export function shellHref(
+  path: string,
+  current: URLSearchParams,
+  extra: Record<string, string> = {},
+): string {
+  const params = new URLSearchParams(current)
+  params.delete(ALARM_PARAM)
+  for (const [key, value] of Object.entries(extra)) params.set(key, value)
+  const query = params.toString()
+  return query ? `${path}?${query}` : path
+}
+
+/** `shellHref` against the current page's search params. */
+export function useShellHref(): (
+  path: string,
+  extra?: Record<string, string>,
+) => string {
+  const { search } = useLocation()
+  return useCallback(
+    (path, extra) => shellHref(path, new URLSearchParams(search), extra),
+    [search],
+  )
+}
+
+/**
+ * The shell's time, provided by `MonitorTimeData` from the URL.
+ *
+ * Live by default: a focused route outside the shell mounts the same data
+ * providers, and those always show now.
+ *
+ * Split from the provider component so this module exports no component:
+ * `react-refresh/only-export-components` is an error in this repo.
+ */
+export const MonitorTimeContext = createContext<MonitorTime>(LIVE)
+
+export function useMonitorTime(): MonitorTime {
+  return use(MonitorTimeContext)
+}

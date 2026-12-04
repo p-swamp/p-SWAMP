@@ -43,7 +43,6 @@ async function resetGrid(page: Page) {
 
 const DOCKS = [
     'Grid view',
-    'Apps',
     'Frequency',
     'Status',
     'Alarms',
@@ -138,6 +137,32 @@ test.describe('Grid monitor', () => {
         await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
     })
 
+    test('the camera and the 2D/3D choice survive a reload', async ({ page }) => {
+        await page.goto('/')
+        const view = page.getByRole('region', { name: 'Grid view' })
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+
+        await view.getByRole('button', { name: '2d', exact: true }).click()
+        await gridCanvas(page).hover()
+        await page.mouse.wheel(0, -400)
+        // Saved once the scrolling stops, not on every step of it.
+        await expect
+            .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera') ?? '{}').camera2D))
+            .toBeTruthy()
+        const zoomed = await page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera')!).camera2D.scale)
+
+        await page.reload()
+        await expect(view.getByRole('button', { name: '2d', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+        // Restored, not refitted: the reset view would be saved as no camera.
+        expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera')!).camera2D.scale)).toBe(zoomed)
+
+        await view.getByRole('button', { name: 'Reset view' }).click()
+        await expect
+            .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('pswamp.gridView.camera') ?? '{}').camera2D))
+            .toBeNull()
+    })
+
     test('a layer can be switched off and on', async ({ page }) => {
         await page.goto('/')
         const view = page.getByRole('region', { name: 'Grid view' })
@@ -176,6 +201,10 @@ test.describe('Grid monitor', () => {
     test('the frequency heat map colours an island as it splits off', async ({ page }) => {
         // The detector needs its 10 s window after the split, so this waits for real time to pass.
         test.setTimeout(120_000)
+        // The tinted area is the sample grid's four buses, a small patch of the
+        // fitted map, and the map shares the window's height with the
+        // dashboard under it: a taller window gives the count room.
+        await page.setViewportSize({ width: 1280, height: 1100 })
         await page.goto('/')
         const view = page.getByRole('region', { name: 'Grid view' })
 
@@ -207,7 +236,7 @@ test.describe('Grid monitor', () => {
         await expect(status.getByText(/Live simulation \(rtsim\)/)).toBeVisible()
     })
 
-    test('an islanding alarm opens its details beneath the grid', async ({ page }) => {
+    test('an islanding alarm opens on the islanding dashboard, with its details', async ({ page }) => {
         // The detector needs its 10 s window after the split, so this waits for real time to pass.
         test.setTimeout(120_000)
         await page.goto('/')
@@ -223,6 +252,9 @@ test.describe('Grid monitor', () => {
         await expect(alarm).toBeVisible()
 
         await alarm.click()
+        // The alarm view is the module's dashboard plus the alarm.
+        await expect(page).toHaveURL(/\/islanding\?alarm=[\w-]+$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
         const details = page.getByRole('region', { name: 'Alarm details' })
         await expect(details).toBeVisible()
         await expect(details.getByText('Detected by')).toBeVisible()
@@ -236,22 +268,54 @@ test.describe('Grid monitor', () => {
         await details.getByRole('button', { name: 'Annotate' }).click()
         await expect(details.getByRole('cell', { name: 'seen in e2e' })).toBeVisible()
 
+        // Closing it leaves the dashboard as it was.
         await details.getByRole('button', { name: 'Close alarm details' }).click()
         await expect(details).toBeHidden()
+        await expect(page).toHaveURL(/\/islanding$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
     })
 
-    test('the apps dock opens an application\'s own view', async ({ page }) => {
+    test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {
         await page.goto('/')
+        // Tag the canvas: had the map been remounted, the canvas would be a new
+        // element without the tag. Navigate by links, not page.goto, which
+        // would reload the app and pass trivially.
+        await expect.poll(() => litPixels(page)).toBeGreaterThan(1000)
+        await gridCanvas(page).evaluate((canvas) => canvas.setAttribute('data-e2e-mount', 'first'))
+
         await page
-            .getByRole('region', { name: 'Apps' })
-            .getByRole('link', { name: 'Time window plot' })
-            .click()
+            .getByRole('region', { name: 'Status' })
+            .getByRole('link', { name: 'islanding-detection' })
+            .click({ timeout: 60_000 })
+        await expect(page).toHaveURL(/\/islanding$/)
+        await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
+        await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
+
+        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await expect(page.getByRole('region', { name: 'Line outages' })).toBeVisible()
+        await expect(gridCanvas(page)).toHaveCount(1)
+        await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
+    })
+
+    test('a panel that is not a dashboard opens full size from its expand icon', async ({ page }) => {
+        await page.goto('/')
+        await page.getByRole('link', { name: 'Open Frequency full size' }).click()
         await expect(page).toHaveURL(/\/time-window$/)
         await expect(page.getByText('Live Measurements')).toBeVisible()
     })
 
+    test('/islanding is a dashboard beside the map, not a page of its own', async ({ page }) => {
+        await page.goto('/islanding')
+        // The shell's map and docks, and the dashboard's own under the map.
+        for (const dock of ['Grid view', 'Frequency', 'Status', 'Alarms', 'Islands', 'Voltage phasors']) {
+            await expect(page.getByRole('region', { name: dock })).toBeVisible()
+        }
+        await expect(page.getByRole('region', { name: 'Islands' }).getByRole('cell', { name: /System/ })).toBeVisible({ timeout: 60_000 })
+        // Overview's docks are not on it.
+        await expect(page.getByRole('region', { name: 'Line outages' })).toHaveCount(0)
+    })
+
     for (const [path, title] of [
-        ['/islanding', 'Grid view'],
         ['/time-window', 'Live Measurements'],
         ['/phasors', 'Voltage phasors'],
         ['/line-outage', 'Line outages'],

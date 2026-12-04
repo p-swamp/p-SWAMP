@@ -11,6 +11,7 @@ import {
   type GridViewMode,
   type Hover,
 } from './renderer'
+import { loadView, saveView } from './savedView'
 import type { Scene } from './scene'
 
 /**
@@ -61,7 +62,12 @@ export function GridView({
     if (!container.current) return
     let created: GridRenderer
     try {
-      created = createGridRenderer(container.current, scene, setHover)
+      // The camera is kept across reloads (`savedView.ts`): restored here,
+      // written when the user has finished moving it.
+      created = createGridRenderer(container.current, scene, setHover, {
+        initial: loadView(scene),
+        onChange: (view) => saveView(scene, view),
+      })
     } catch (error) {
       // No WebGL: a blocked GPU, a remote desktop without one. Say so in the
       // view rather than leaving it blank. Deferred, so the state is not set
@@ -82,7 +88,15 @@ export function GridView({
   useEffect(() => renderer.current?.setData(data), [scene, data])
   useEffect(() => renderer.current?.setLayers(layers), [scene, layers])
   useEffect(() => renderer.current?.setMode(mode), [scene, mode])
-  useEffect(() => renderer.current?.resetView(), [scene, resetSignal])
+  // Only when the signal changes, not when a renderer starts: a new renderer
+  // is at its opening view already, or at the camera it restored, which a
+  // reset would throw away.
+  const lastReset = useRef(resetSignal)
+  useEffect(() => {
+    if (resetSignal === lastReset.current) return
+    lastReset.current = resetSignal
+    renderer.current?.resetView()
+  }, [resetSignal])
   useEffect(() => renderer.current?.setField(field, relief), [scene, field, relief])
 
   useEffect(() => {
