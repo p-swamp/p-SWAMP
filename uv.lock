@@ -18,7 +18,9 @@ members = [
     "pswamp-islanding-detection",
     "pswamp-line-outage",
     "pswamp-live-synthetic",
+    "pswamp-mode-bank",
     "pswamp-models",
+    "pswamp-n4sid",
     "pswamp-range-summary",
     "pswamp-remote-history",
     "pswamp-rtsim-from-cim",
@@ -1652,6 +1654,30 @@ requires-dist = [
 ]
 
 [[package]]
+name = "pswamp-mode-bank"
+version = "0.1.0"
+source = { editable = "modules/mode-bank" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pswamp-core" },
+    { name = "pswamp-models" },
+]
+
+[package.optional-dependencies]
+examples = [
+    { name = "pswamp-n4sid" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.2.5" },
+    { name = "pswamp-core", editable = "core" },
+    { name = "pswamp-models", editable = "models" },
+    { name = "pswamp-n4sid", marker = "extra == 'examples'", editable = "modules/n4sid" },
+]
+provides-extras = ["examples"]
+
+[[package]]
 name = "pswamp-models"
 version = "0.1.0"
 source = { editable = "models" }
@@ -1661,6 +1687,25 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2.12" }]
+
+[[package]]
+name = "pswamp-n4sid"
+version = "0.1.0"
+source = { editable = "modules/n4sid" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pswamp-core" },
+    { name = "pswamp-models" },
+    { name = "scipy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.2.5" },
+    { name = "pswamp-core", editable = "core" },
+    { name = "pswamp-models", editable = "models" },
+    { name = "scipy", specifier = ">=1.15" },
+]
 
 [[package]]
 name = "pswamp-range-summary"
@@ -1763,7 +1808,9 @@ dependencies = [
     { name = "pswamp-islanding-detection" },
     { name = "pswamp-line-outage" },
     { name = "pswamp-live-synthetic" },
+    { name = "pswamp-mode-bank" },
     { name = "pswamp-models" },
+    { name = "pswamp-n4sid" },
     { name = "pswamp-range-summary" },
     { name = "pswamp-remote-history" },
     { name = "pswamp-rtsim-from-cim" },
@@ -1790,7 +1837,9 @@ requires-dist = [
     { name = "pswamp-islanding-detection", editable = "modules/islanding-detection" },
     { name = "pswamp-line-outage", editable = "modules/line-outage" },
     { name = "pswamp-live-synthetic", editable = "modules/live-synthetic" },
+    { name = "pswamp-mode-bank", editable = "modules/mode-bank" },
     { name = "pswamp-models", editable = "models" },
+    { name = "pswamp-n4sid", editable = "modules/n4sid" },
     { name = "pswamp-range-summary", editable = "modules/range-summary" },
     { name = "pswamp-remote-history", editable = "modules/remote-history" },
     { name = "pswamp-rtsim-from-cim", editable = "modules/rtsim-from-cim" },

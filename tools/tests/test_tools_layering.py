@@ -39,8 +39,9 @@ FORBIDDEN = {"fastapi", "starlette", "uvicorn", "server", "shared", "pswamp_web"
 # Every module may use these: the core and the models are its declared base.
 BASE = {"pswamp_core", "pswamp_models"}
 # What a declared dependency imports when it happens to be installed, though it
-# does not require it: httpx loads its command line (click, rich, pygments) if present.
-OPTIONAL_IMPORTS = {"httpx": {"click", "pygments", "rich"}}
+# does not require it: httpx loads its command line (click, rich, pygments) if present,
+# and numpy's f2py, which scipy.linalg imports, loads charset_normalizer if present.
+OPTIONAL_IMPORTS = {"httpx": {"click", "pygments", "rich"}, "numpy": {"charset_normalizer"}}
 
 # Run in the fresh interpreter: import the package and every submodule of it,
 # then report the top-level names that the import added to sys.modules.

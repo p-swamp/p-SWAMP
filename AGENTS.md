@@ -40,9 +40,10 @@ driving goals and constraints behind it, and the root `README.md` is a short map
 of the repository.
 
 The web stack's **grid monitor** runs ports of the desktop package's monitoring
-algorithms (islanding, line outage) as modules (`modules/islanding-detection/`,
-`modules/line-outage/`) over a live simulation of the grid. "The grid monitor's
-backend" describes the code.
+algorithms (islanding, line outage, N4SID mode estimation) as modules
+(`modules/islanding-detection/`, `modules/line-outage/`, `modules/n4sid/`), and the
+oscillation experiments' online mode bank (`modules/mode-bank/`), over a live
+simulation of the grid. "The grid monitor's backend" describes the code.
 
 The web stack ships two things. The **grid monitor** at `/` is the real one: a
 main window laid out as the Qt one is — the grid view in the middle, docks for
@@ -120,7 +121,7 @@ under "The server data architecture"):
 
 - **`models/` holds every message, one package per producer**
   (`pswamp_models.common`, `.player`, `.pmu`, `.remote_data`, and one per module:
-  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`). A message's class lives with
+  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`, `.n4sid`, `.mode_bank`). A message's class lives with
   whoever publishes it, and **never in a module**: the core, other modules, the
   web backend and the api contract all import it from here, so nobody imports a
   module to get at its data. `models/tests/test_models_layering.py` checks that
@@ -812,7 +813,7 @@ up the frames to the pages for ~2.5 s at each edit. So:
 
 **There is one simulation, and every client sees it.** It is the one source of
 `pipelines/grid-monitor.toml`, named `rtsim` (settings `RTSIM_RATE`, `RTSIM_DT`, `RTSIM_POLL`),
-beside every module that analyses the live grid (`islanding-detection` and `line-outage`), which the grid monitor's panels show. A live source gets
+beside every module that analyses the live grid (`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`), which the grid monitor's panels show. A live source gets
 one shared run **per pipeline that lists it** (`start_live_runs`), and each is a TOPS engine
 process of its own, so **no other pipeline names `rtsim-from-cim`**, in its file or in an
 `<APP>_SOURCES` of compose or k8s: that would be a second simulation, unsynchronised with the
@@ -828,7 +829,10 @@ nothing else may `serve_pipeline` it.
 the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
-`islanding-detection` and `line-outage`; see "The live grid simulation").
+`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation").
+`n4sid` and `mode-bank` share one panel, oscillations: the follower folds the bank's modes and
+the N4SID estimates of its horizon (electromechanical, positive frequency) into one
+`OscillationState`, sent whole about once a second, and the mode bank's alarms join the alarm list.
 
 - **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
   run. `server.py` enters its `lifespan` as a service, before the apps, so it hears
@@ -868,7 +872,7 @@ simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
   them (Nordic44, and the sample grid, which is in southern Norway).
 - Page packages, at the slugs the web client has always used: **`app_status/`**,
   **`grid/`** (HTTP only), **`time_window/`**, **`phasors/`**, **`islanding/`**,
-  **`line_outage/`**.
+  **`line_outage/`**, **`oscillations/`**.
 
 `app/server-python/src/pswamp_web/` is what is left of the layer the grid monitor
 used to run on (the desktop package's applications in threads, over a recording):
@@ -927,7 +931,7 @@ Sanity values, over the sample grid (`PSWAMP_CIM_PATH` = `core/src/pswamp_core/c
 what CI and the tests use): the grid view draws **4** buses (`Alpha_400`,
 `Beta_400`, `Gamma_400`, `Gamma_132`) and **4** branches (three lines and the Gamma
 transformer); the time window lists **28** channels; the main window opens exactly
-**5** WebSockets of its own — however many views read them — plus the error
+**6** WebSockets of its own — however many views read them — plus the error
 tray's, which every page holds. Healthy, the islanding assessment is one group of
 all four stations at about **50 Hz**. Taking `Alpha-Gamma 400 kV line` and
 `Beta-Gamma 400 kV line` out on the CIM graph page splits Gamma (which has its own
@@ -1446,7 +1450,7 @@ things worth knowing before extending it:
   as the fast, dependency-free one.
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
-  `grid-monitor.spec.ts` for the main window — its docks, the five sockets, the
+  `grid-monitor.spec.ts` for the main window — its docks, the six sockets, the
   grid drawn in 3D and 2D, a layer toggled, an island made on the sample grid
   (its two lines into Gamma out, through the CIM graph app, and put back after),
   its alarm opened, acknowledged and annotated, and each focused route. Run them with `uv run pswamp test

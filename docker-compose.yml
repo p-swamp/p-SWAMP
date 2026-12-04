@@ -170,7 +170,7 @@ services:
     environment:
       <<: [*transport, *cim]  # a module that reads the grid (cim = True) reads it here
       PSWAMP_WORKER_PIPELINES: "pmu-test-streamer.toml,grid-monitor.toml"
-      PSWAMP_WORKER_MODULES: "frame-stats,excursion,islanding-detection,line-outage"
+      PSWAMP_WORKER_MODULES: "frame-stats,excursion,islanding-detection,line-outage,n4sid,mode-bank"
     depends_on:
       kafka:
         condition: service_healthy

@@ -30,6 +30,7 @@ export const TIME_WINDOW_WS_PATH = '/api/time-window/ws'
 export const ISLANDING_WS_PATH = '/api/islanding/ws'
 export const PHASORS_WS_PATH = '/api/phasors/ws'
 export const LINE_OUTAGE_WS_PATH = '/api/line-outage/ws'
+export const OSCILLATIONS_WS_PATH = '/api/oscillations/ws'
 export const REFERENCE_SUBAPP_WS_PATH = '/api/reference-subapp/ws'
 // Not a page's: the layout opens this one, for the error tray.
 export const ERRORS_WS_PATH = '/api/errors/ws'

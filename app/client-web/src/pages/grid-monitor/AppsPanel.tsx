@@ -13,6 +13,7 @@ const APPS = [
   { to: '/phasors', label: 'Voltage phasor plot' },
   { to: '/islanding', label: 'Islanding detection' },
   { to: '/line-outage', label: 'Line outage detection' },
+  { to: '/oscillations', label: 'Oscillation monitoring' },
   { to: '/app-status', label: 'Application status' },
 ]
 
@@ -24,9 +25,9 @@ const APPS = [
  * the server when it connected. So a button opens the application's view rather
  * than the application, which is the half of launching that is left.
  *
- * Only what exists is listed. The Qt launcher's FFT and mode-estimation buttons
- * have no counterpart here yet, and a button that does nothing has no place on
- * a monitoring screen.
+ * Only what exists is listed. The Qt launcher's FFT button has no counterpart
+ * here yet (its mode estimation is the oscillations panel), and a button that
+ * does nothing has no place on a monitoring screen.
  */
 export function AppsPanel() {
   return (
