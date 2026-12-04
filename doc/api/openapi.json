@@ -11,6 +11,19 @@
             "title": "App Uuid",
             "type": "string"
           },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none.",
+            "title": "Dashboard"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/pswamp_web__wire__AlarmEvent"
@@ -27,6 +40,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing.",
+            "title": "Subject"
           },
           "t_end": {
             "anyOf": [
@@ -124,6 +163,19 @@
           "app_name": {
             "title": "App Name",
             "type": "string"
+          },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows this module (`/<slug>`); null if none.",
+            "title": "Dashboard"
           },
           "received_at": {
             "title": "Received At",
@@ -3666,6 +3718,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "title": "Subject"
           },
           "timestamp": {
             "description": "The assessment the event comes from, in message time.",

@@ -410,6 +410,12 @@ class Alarm(BaseModel):
     t_end: float | None = None
     status: Literal["unseen", "acknowledged", "silenced", "not_critical"]
     events: list[AlarmEvent]
+    dashboard: str | None = Field(
+        default=None, description="The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none."
+    )
+    subject: dict[str, str | int | float] | None = Field(
+        default=None, description="What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing."
+    )
 
 
 class AlarmList(BaseModel):
@@ -445,6 +451,9 @@ class AppStatus(BaseModel):
     t: float  # data time stamp the application reported
     received_at: float  # server wall clock when it arrived
     stale: bool  # nothing heard recently; the Qt table greys these out
+    dashboard: str | None = Field(
+        default=None, description="The slug of the dashboard that shows this module (`/<slug>`); null if none."
+    )
 
 
 class AppStatusTable(BaseModel):

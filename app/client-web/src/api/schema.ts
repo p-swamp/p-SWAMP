@@ -598,6 +598,12 @@ export interface components {
             app_name: string;
             /** App Uuid */
             app_uuid: string;
+            /**
+             * Dashboard
+             * @description The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none.
+             * @default null
+             */
+            dashboard: string | null;
             /** Events */
             events: components["schemas"]["pswamp_web__wire__AlarmEvent"][];
             /**
@@ -605,6 +611,14 @@ export interface components {
              * @enum {string}
              */
             status: "unseen" | "acknowledged" | "silenced" | "not_critical";
+            /**
+             * Subject
+             * @description What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
             /**
              * T End
              * @default null
@@ -657,6 +671,12 @@ export interface components {
         AppStatus: {
             /** App Name */
             app_name: string;
+            /**
+             * Dashboard
+             * @description The slug of the dashboard that shows this module (`/<slug>`); null if none.
+             * @default null
+             */
+            dashboard: string | null;
             /** Received At */
             received_at: number;
             /** Stale */
@@ -2511,6 +2531,14 @@ export interface components {
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
+            /**
+             * Subject
+             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
             /**
              * Timestamp
              * Format: date-time

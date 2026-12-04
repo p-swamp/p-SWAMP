@@ -212,9 +212,10 @@ class ModeBankModule(Module):
 
     def _described(self, event: AlarmEvent, mode) -> AlarmEvent:
         what = f"Mode {mode.id} at {mode.freq:.2f} Hz, damping {100 * mode.damping:.1f} %"
+        subject = {"mode_id": int(mode.id)}  # a plain int: model_copy does not validate, and numpy's is no JSON
         if event.type == "init":
-            return event.model_copy(update={"message": f"{what}: excited, {event.status}."})
-        return event.model_copy(update={"message": f"{what}: no longer excited."})
+            return event.model_copy(update={"message": f"{what}: excited, {event.status}.", "subject": subject})
+        return event.model_copy(update={"message": f"{what}: no longer excited.", "subject": subject})
 
     # --- estimates: the bank ---------------------------------------------------------------------
 
