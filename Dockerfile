@@ -132,6 +132,16 @@ RUN uv export --locked --package pswamp-server --no-emit-workspace --no-dev \
     && uv pip install --system -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
+# Compose enables this build argument for local profiling. Ordinary CI and
+# deployment builds leave it off, so py-spy is not part of the shipped image.
+ARG PSWAMP_PROFILE=0
+RUN if [ "${PSWAMP_PROFILE}" = "1" ]; then \
+      uv export --locked --package pswamp-server --only-group profiling --no-emit-workspace \
+        -o /tmp/profiling-requirements.txt \
+      && uv pip install --system -r /tmp/profiling-requirements.txt \
+      && rm /tmp/profiling-requirements.txt; \
+    fi
+
 # The message models, installed editable so compose watch can sync edits in. models/tests/ is kept out by .dockerignore.
 COPY models/ ${REPO_DIR}/models/
 RUN uv pip install --system --no-deps -e ${REPO_DIR}/models
