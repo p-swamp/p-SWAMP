@@ -224,6 +224,9 @@ WORKDIR ${SERVER_DIR}/src
 ENV HOST=0.0.0.0 \
     PORT=8000
 
+# Number of remote worker processes the server should spawn for remote history.
+ENV REMOTE_WORKERS=8
+
 # Two malloc arenas, not glibc's default of 8 per CPU the container sees (the
 # node's, whatever its limit). Every grid-monitor pipeline starts four threads,
 # each new thread may take an arena, and memory freed in one is seldom returned:

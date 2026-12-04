@@ -11,6 +11,7 @@ and knows nothing of the store::
     REMOTE_TIMEOUT=30
     REMOTE_COVERAGE_TIMEOUT=10
     REMOTE_PAGE=30000
+    REMOTE_WORKERS=0
 
 - ``acoverage`` is ``GET /v1/coverage``.
 - ``aread`` is ``POST /v1/queries``, targeting ``PAGE`` station records and
@@ -25,6 +26,12 @@ and knows nothing of the store::
   a paused replay reads nothing and is not timed out.
 - ``COVERAGE_TIMEOUT`` bounds the coverage call, which a seek and a switch
   to this source wait on.
+- ``WORKERS`` (default 0: none) is the most worker processes (``worker.py``) that read, decode
+  and summarise the stream, shared by every instance in the process, so that several streams
+  use several cores. Decoding and summarising a frame of a hundred stations is a few
+  milliseconds of Python, and one process runs one core's worth of it, whatever the number of
+  threads. The server only builds each ``PmuFrame``. Not with ``http_client``, which cannot
+  cross into a process.
 
 Written as async code, because the data is: a script calls the synchronous
 ``read`` and ``coverage``, which drive these on a private event loop. A client
@@ -59,6 +66,8 @@ from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_models.remote_data import Phasor, RecordMessage, RemoteDataQuery
 from pswamp_models.remote_data.messages import EndResponse, ErrorResponse, RecordResponse
 
+from .worker import shared_pool
+
 __all__ = ["RemoteHistory"]
 
 _MICROSECOND = timedelta(microseconds=1)
@@ -85,6 +94,10 @@ _LINE = msgspec.json.Decoder(_RecordLine | _EndLine | _ErrorLine)
 # The summaries below take either, by attribute: what is read off the wire, and the models.
 PhasorLike = Phasor | _Phasor
 RecordLike = RecordMessage | _Record
+
+#: One timestamp of the stream as the worker sends it: its time, each station's id, and the
+#: values of ``_STATION_COLUMNS`` for each station in turn. The server makes a ``PmuFrame`` of it.
+Columns = tuple[datetime, list[str], list[float | None]]
 
 
 #: What each station contributes to a frame: (measurement, unit).
@@ -220,6 +233,7 @@ class RemoteHistory(Playable, SourceModule):
         EnvSetting("TIMEOUT", "Seconds to wait for an answer to start, and for the lines of each timestamp", default="30", kind="seconds"),
         EnvSetting("COVERAGE_TIMEOUT", "Seconds to wait for the coverage, which a seek waits on", default="10", kind="seconds"),
         EnvSetting("PAGE", "Records per query; a full page is followed by the next", default="30000", kind="int"),
+        EnvSetting("WORKERS", "Most worker processes that read and summarise the stream, shared by all streams (0: in this process)", default="0", kind="int"),
     )
 
     def __init__(
@@ -236,6 +250,11 @@ class RemoteHistory(Playable, SourceModule):
         self.page: int = self.settings.page
         if not isinstance(self.page, int) or self.page < 1:
             raise ValueError(f"{type(self).__name__}: PAGE must be a positive number of records, not {self.page!r}")
+        self.workers: int = self.settings.workers
+        if not isinstance(self.workers, int) or self.workers < 0:
+            raise ValueError(f"{type(self).__name__}: WORKERS must be a number of processes, not {self.workers!r}")
+        if self.workers and http_client is not None:
+            raise ValueError(f"{type(self).__name__}: a worker has a connection of its own, so WORKERS excludes http_client")
         self.rate: float | None = None  # frames/s: measured once, by the first read, then kept
         self._http_client = http_client
 
@@ -275,6 +294,37 @@ class RemoteHistory(Playable, SourceModule):
         stations: list[str] | None = None,
     ) -> AsyncIterator[PmuFrame]:
         rate = await self._measure_rate()
+        columns = self._worker_columns(start, end, stations) if self.workers else self._acolumns(start, end, stations)
+        # aclosing: a stream closed early (a seek) stops the worker's read too.
+        async with contextlib.aclosing(columns) as stream:
+            async for item in stream:
+                yield self._to_frame(item, rate)
+
+
+    async def _worker_columns(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        stations: list[str] | None,
+    ) -> AsyncIterator[Columns]:
+        """``_acolumns``, read by a worker process: only its results are made here."""
+        spec = {
+            "source": self.source, "url": self.url, "timeout": self.timeout,
+            "coverage_timeout": self.coverage_timeout, "page": self.page,
+        }
+        async with contextlib.aclosing(shared_pool(self.workers).columns(spec, start, end, stations)) as stream:
+            async for item in stream:
+                yield item
+
+
+    async def _acolumns(
+        self,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        stations: list[str] | None = None,
+    ) -> AsyncIterator[Columns]:
+        """The stream as the columns of each timestamp, in the process that reads it (this one,
+        or a worker's): the paging, the checks of order and range, and the summaries."""
         window = TimeRange(start, end)
         request_id = uuid4().hex
         page_start = window.start
@@ -299,7 +349,7 @@ class RemoteHistory(Playable, SourceModule):
                             raise RuntimeError(f"{self.source}: records are not in timestamp order")
                         last = timestamp
                         if wanted.contains(timestamp):
-                            yield self._frame(records, rate)
+                            yield self._columns(records)
                 if received < self.page or last is None:
                     return  # the service has no more
                 following = last + _MICROSECOND
@@ -426,17 +476,17 @@ class RemoteHistory(Playable, SourceModule):
         return None
 
 
-    def _frame(self, records: list[RecordLike], rate: float) -> PmuFrame:
-        station: list[str] = []
+    def _columns(self, records: list[RecordLike]) -> Columns:
+        """One timestamp's records as what the frame is made of: this is where a stream's CPU goes."""
+        ids: list[str] = []
         values: list[float | None] = []
         seen: set[str] = set()
-        columns = len(_STATION_COLUMNS)
         for record in records:
             if record.id in seen:
                 raise RuntimeError(f"{self.source}: duplicate station {record.id!r} at {record.ts}")
             seen.add(record.id)
             active, reactive, deviation, unbalance = _summarise(record.phasors)
-            station.extend([record.id] * columns)
+            ids.append(record.id)
             values.extend([
                 record.frequency,  # Hz
                 record.rocof,      # Hz/s
@@ -445,17 +495,30 @@ class RemoteHistory(Playable, SourceModule):
                 deviation,  # %
                 unbalance,  # %
             ])
+        return ensure_utc(records[0].ts), ids, values
+
+
+    def _to_frame(self, columns: Columns, rate: float) -> PmuFrame:
+        timestamp, ids, values = columns
+        station: list[str] = []
+        for station_id in ids:
+            station.extend([station_id] * len(_STATION_COLUMNS))
         return PmuFrame(
-            timestamp=ensure_utc(records[0].ts), mRID=self.source,
+            timestamp=timestamp, mRID=self.source,
             header=PmuHeader(
                 station=station,
-                channel=_MEASUREMENTS * len(records),
-                measurement=_MEASUREMENTS * len(records),
-                units=_UNITS * len(records),
+                channel=_MEASUREMENTS * len(ids),
+                measurement=_MEASUREMENTS * len(ids),
+                units=_UNITS * len(ids),
                 data_rate=rate,
             ),
             values=values,
         )
+
+
+    def _frame(self, records: list[RecordLike], rate: float) -> PmuFrame:
+        return self._to_frame(self._columns(records), rate)
+
 
 
 def _data_rate(groups: list[list[_Record]]) -> float | None:

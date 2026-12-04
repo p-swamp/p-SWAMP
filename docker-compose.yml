@@ -62,6 +62,7 @@ services:
       # Compose sync writes may not always emit inotify events in-container;
       # polling keeps reload reliable across host/container boundaries.
       WATCHFILES_FORCE_POLLING: "true"
+      REMOTE_WORKERS: "${REMOTE_WORKERS:-8}"
     # Dev-only override: run uvicorn with --reload so the files synced in by
     # `watch` (below) trigger an in-process hot reload. The Dockerfile's prod
     # CMD (plain `python server.py`) is left untouched — this reloader never
