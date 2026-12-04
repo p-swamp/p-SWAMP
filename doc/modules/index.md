@@ -23,6 +23,7 @@ it, and an API reference generated from its code.
 | [live-synthetic](live-synthetic/index.md) | Pretends to be a live measurement feed, by looping that same recording with the current time on every frame. For testing what reacts to live data. |
 | [synthetic-history](synthetic-history/index.md) | Pretends to be a year-long measurement archive, with gaps, computed on the fly so it takes no disk space. For testing what browses history. |
 | [remote-history](remote-history/index.md) | Reads the measurement archive of a real installation, through a small web service that installation provides. How p-SWAMP reaches real historical data without storing any itself. |
+| [recorder](recorder/index.md) | Records a live feed to disk as it arrives, and plays it back later like any recording. Off unless an installation asks for it and gives it somewhere to keep the files. |
 | [rtsim-from-cim](rtsim-from-cim/index.md) | Simulates the grid in real time and measures it as PMUs would. You can open breakers, trip lines and cause faults, and watch the grid respond. |
 
 ## Analysis modules
