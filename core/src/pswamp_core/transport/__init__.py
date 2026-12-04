@@ -52,6 +52,7 @@ from ..log import get_logger
 from ..settings import Configurable, MissingSettingError, load_class, parse_specs
 from ..subscription import Overflow, Subscription
 from ..util.tasks import cancel_and_wait
+from . import codec
 
 if TYPE_CHECKING:
     from pswamp_models.common import DataModel
@@ -233,7 +234,7 @@ class InMemoryTransport(Transport):
         topic = self.topic(type(message), app)
         wanted = [s for s in self._subscriptions if s.wants(topic, key)]
         if wanted:
-            received = self._models[topic].model_validate_json(message.model_dump_json())
+            received = codec.decode(self._models[topic], codec.encode(message))
             stamp_sent_at(received, time.time())
             for subscription in wanted:
                 subscription.offer((key, received))

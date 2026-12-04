@@ -1,6 +1,11 @@
 # The deployment's transport. The server and every worker read the same
 # variables, so the two sides cannot be configured apart. Unset (a bare
 # `docker run`), the transport is in-memory and the server hosts every module.
+x-build: &build
+  context: .
+  args:
+    PSWAMP_PROFILE: "1"
+
 x-transport: &transport
   PSWAMP_TRANSPORT: "kafka:pswamp_core.transport.kafka:KafkaTransport"
   KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
@@ -39,8 +44,12 @@ services:
   # already the repo directory (p-SWAMP), so this comes up as p-swamp-server-1
   # rather than repeating the name twice.
   server:
-    build: .
+    build: *build
     image: p-swamp:latest
+    # py-spy attaches to the server and its simulation process in this dev
+    # container. The Dockerfile only installs it when PSWAMP_PROFILE=1.
+    cap_add:
+      - SYS_PTRACE
     ports:
       - "8000:8000"
     environment:
@@ -53,32 +62,24 @@ services:
       # Compose sync writes may not always emit inotify events in-container;
       # polling keeps reload reliable across host/container boundaries.
       WATCHFILES_FORCE_POLLING: "true"
+      REMOTE_WORKERS: "${REMOTE_WORKERS:-8}"
     # Dev-only override: run uvicorn with --reload so the files synced in by
     # `watch` (below) trigger an in-process hot reload. The Dockerfile's prod
     # CMD (plain `python server.py`) is left untouched — this reloader never
     # ships, since compose is only used locally during dev.
     command:
       [
-        "uvicorn",
-        "server:app",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8000",
+        "uvicorn", "server:app",
+        "--host", "0.0.0.0",
+        "--port", "8000",
         "--reload",
-        "--reload-dir",
-        "/workspace/p-SWAMP/app/server-python/src",
-        "--reload-dir",
-        "/workspace/p-SWAMP/models/src",
-        "--reload-dir",
-        "/workspace/p-SWAMP/core/src",
-        "--reload-dir",
-        "/workspace/p-SWAMP/modules",
+        "--reload-dir", "/workspace/p-SWAMP/app/server-python/src",
+        "--reload-dir", "/workspace/p-SWAMP/models/src",
+        "--reload-dir", "/workspace/p-SWAMP/core/src",
+        "--reload-dir", "/workspace/p-SWAMP/modules",
         # The pipeline files are read at import, so an edit to one reloads too.
-        "--reload-dir",
-        "/workspace/p-SWAMP/pipelines",
-        "--reload-include",
-        "*.toml",
+        "--reload-dir", "/workspace/p-SWAMP/pipelines",
+        "--reload-include", "*.toml",
       ]
     # The server has no external dependencies, so "is the process serving?" is
     # the whole health story — /healthz covers it. curl returns non-zero if the
@@ -163,7 +164,7 @@ services:
   # PSWAMP_WORKER_PIPELINES names pipeline files relative to that working
   # directory (the repo's pipelines/, copied into the image at the same path).
   module-worker:
-    build: .
+    build: *build
     image: p-swamp:latest
     command: ["python", "-m", "pswamp_core.worker"]
     working_dir: /workspace/p-SWAMP/pipelines
@@ -201,7 +202,7 @@ services:
   # It reads the recording itself, so it needs the same <APP>_SOURCES as the
   # server.
   batch-worker:
-    build: .
+    build: *build
     image: p-swamp:latest
     command: ["python", "-m", "pswamp_core.worker"]
     working_dir: /workspace/p-SWAMP/pipelines
@@ -222,7 +223,7 @@ services:
   # front of its long-term store would. Same image, run from modules/, outside
   # the server's src/ like the workers: the source is an installed package.
   remote-data-stub:
-    build: .
+    build: *build
     image: p-swamp:latest
     command: ["python", "-m", "remote_data_stub"]
     working_dir: /workspace/p-SWAMP/modules
