@@ -1,0 +1,71 @@
+"""The live simulation offline: the frames and scans the source publishes, as fast as they compute."""
+
+from __future__ import annotations
+
+import pytest
+
+from pswamp_core.cim import measurement_table, open_grid
+from pswamp_models.pmu import PmuFrame
+from pswamp_models.scada import ScadaScan
+from pswamp_modules.rtsim_from_cim import OfflineSim
+from pswamp_modules.rtsim_from_cim.source import STREAM_ID
+
+LINE = "Alpha-Gamma 400 kV line"
+
+
+@pytest.fixture(scope="module")
+def repo():
+    found = open_grid("sample")
+    if measurement_table(found).empty:
+        pytest.skip("the grid has no measurements: the CGMES vocabularies are not available to LazyCIM")
+    return found
+
+
+@pytest.fixture
+def sim(repo):
+    return OfflineSim(repo, scada_period=1.0)
+
+
+def frequencies(frame: PmuFrame) -> list[float]:
+    return [frame.values[i] for i in frame.header.columns(measurement="f")]
+
+
+def test_it_yields_the_sources_frames_and_scans_in_time_order(sim):
+    messages = list(sim.run(2.0))
+    frames = [m for m in messages if isinstance(m, PmuFrame)]
+    scans = [m for m in messages if isinstance(m, ScadaScan)]
+    assert len(frames) == 100  # 2 s at 50 frames/s
+    assert [s.sim_time for s in scans] == pytest.approx([0.0, 1.0, 2.0])
+    assert isinstance(messages[0], ScadaScan)  # the first scan at time 0
+    assert {f.mRID for f in frames} == {STREAM_ID} and {s.source for s in scans} == {STREAM_ID}
+    stamps = [m.timestamp for m in messages]
+    assert stamps == sorted(stamps)
+    assert sim.time == pytest.approx(2.0)
+
+
+def test_a_steady_grid_stays_at_nominal_frequency(sim):
+    *_, last = (m for m in sim.run(1.0) if isinstance(m, PmuFrame))
+    assert frequencies(last) == pytest.approx([50.0] * len(frequencies(last)), abs=1e-3)
+
+
+def test_a_trip_at_a_time_disturbs_the_grid_from_then_on(sim):
+    frames = [m for m in sim.run(3.0, at={1.0: sim.trip(LINE)}) if isinstance(m, PmuFrame)]
+    before, after = frames[:49], frames[55:]
+    assert all(f == pytest.approx(50.0, abs=1e-3) for frame in before for f in frequencies(frame))
+    assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
+
+
+def test_operable_names_every_branch_and_switch_by_name_and_mrid(sim):
+    found = sim.operable()
+    line = next(o for o in found if o.name == LINE)
+    assert line.kind == "Line" and line.mRID
+    assert sim.trip(LINE) == sim.trip(line.mRID)  # either one
+    assert {o.kind for o in found} >= {"Line", "Switch"}
+    with pytest.raises(KeyError, match="operable"):
+        sim.trip("no such line")
+
+
+def test_a_run_goes_on_from_where_the_last_stopped(sim):
+    list(sim.run(1.0))
+    frames = [m for m in sim.run(1.0) if isinstance(m, PmuFrame)]
+    assert len(frames) == 50 and sim.time == pytest.approx(2.0)

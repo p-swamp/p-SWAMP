@@ -84,8 +84,9 @@ problems apart.
 - Fill in `module.py` and `messages.py` in the sandbox. Keep `process()` a thin
   adapter: it collects frames into a buffer (see
   `doc/module-time-window-notes.md`) and calls the pure function from Stage 1.
-- Run it with `OfflineSim` in `scripts/offline_run.py`: trip a line, run the
-  module, plot.
+- Run it with `OfflineSim` (`pswamp_modules.rtsim_from_cim`, over a grid from
+  `pswamp_core.cim.open_grid`) in `scripts/offline_run.py`: trip a line, run
+  the module, plot.
 - Run it on the real-time live source with `scripts/live_run.py`. This also
   shows whether it keeps up at 50 frames/s.
 - Optionally, run it in the full stack with no change to the repo:
@@ -103,8 +104,8 @@ The module is ready for Stage 3 when all of these hold:
 
 - [ ] The golden test passes.
 - [ ] The module imports only `pswamp_core`, `pswamp_models` and third-party
-      libraries (numpy, scipy, ...). It never imports `pswamp_proto`, another
-      module or anything from `app/`.
+      libraries (numpy, scipy, ...). It never imports another module (its
+      tests may use `OfflineSim`) or anything from `app/`.
 - [ ] What it publishes is a pydantic `DataModel` with a pinned `version`, and
       the result body has a `status` field.
 - [ ] A short `README.md` covers what the module reads, what it emits, its
@@ -187,11 +188,11 @@ The workflow only holds if the sandbox is stable and easy to start from:
    and point the prototype at tagged releases of `main` rather than a feature
    branch. Researchers should depend on a released contract, not a moving
    branch.
-2. **Make the offline simulation a supported API.** The prototype's
-   `OfflineSim` uses private internals of `rtsim-from-cim` (`engine`, `pmu`,
-   `scada`), so a refactor there breaks every researcher's sandbox without
-   warning. Moving it into p-SWAMP (for example as `rtsim_from_cim.offline`)
-   keeps the prototype a thin template rather than a second code base.
+2. **Make the offline simulation a supported API.** Done: `OfflineSim` is
+   `pswamp_modules.rtsim_from_cim.OfflineSim`, tested beside the engine it
+   steps, and `open_grid` is `pswamp_core.cim.open_grid`. The prototype keeps
+   only the module skeleton and its scripts, and anything else that installs
+   p-SWAMP gets the offline simulation too.
 3. **Add a CSV-to-`PmuFrame` helper**, so that researchers can run their module
    on their own recorded data in Stage 2, not only on the simulated grid.
 4. **Test the sandbox template in CI**, as `pswamp check-generators` tests the
