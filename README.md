@@ -70,3 +70,12 @@ image built from this repository carries it, and its licence label names both li
 
 **NOTE:** This code is being developed as part of ongoing research, and thus
 contains experimental features. Use at your own risk!
+
+### Server Profiling
+
+After running backend with `uv run pswamp dev server`, run these command to get a flamegraph:
+
+```
+podman compose exec server py-spy record -p 1 --subprocesses --duration 30 -o /tmp/server-profile.svg
+podman cp $"p-swamp_server_1:/tmp/server-profile.svg" ./server-profile.svg
+```
