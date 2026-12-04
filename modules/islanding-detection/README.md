@@ -69,9 +69,8 @@ for frame in frames:
 built from CIM with LazyCIM: its demo model, with machine dynamics and a
 governor, exciter and stabilizer per machine. Four lines trip at 15 s, which
 islands buses 6500, 6700 and 6701, and reconnect at 35 s. The script declares
-its own environment (LazyCIM needs Python 3.12, the workspace is on 3.11), so
-it runs with `uv run` alone, and the first run downloads Nordic 44 (CC BY-NC-SA
-4.0, Statnett SF):
+its own environment, so it runs with `uv run` alone, and the first run
+downloads Nordic 44 (CC BY-NC-SA 4.0, Statnett SF):
 
     uv run modules/islanding-detection/examples/n44_line_trip_tops.py
 
