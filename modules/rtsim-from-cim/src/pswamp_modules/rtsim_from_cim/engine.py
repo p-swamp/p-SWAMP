@@ -17,6 +17,12 @@ a model (a controller's bias). This applies it, as TOPS does, keeping the transi
 that changed more than a running simulation can absorb is sent whole, and the engine starts over
 from it at steady state, the clock running on (``rebuild``).
 
+**Drivers** move the simulation on their own as it runs: each is ``bind(ps)`` after each build and
+``update(sim)`` before each frame's steps, ``sim`` the TOPS simulator (livegridtwin's
+``Twin.update(sim)``). ``loads.NoisyLoads`` is one: random load variations. A ``set_power`` of a load
+the controller sends goes through each driver's ``set_power`` (which keeps it as the load's
+set-point, and says what to apply instead).
+
 ``step`` raises ``ArithmeticError`` when the run diverges (a state that is not finite, or a bus
 voltage past ``MAX_V_PU``); the engine is then to be thrown away.
 """
@@ -99,8 +105,10 @@ class SimEngine:
     its initialisation (``LiveTops.built.events``: the branches that join a part built at once and cut
     off again); ``dt`` is the integration step in simulated seconds."""
 
-    def __init__(self, model: dict[str, Any], *, dt: float = 0.01, events: list[tuple] = ()) -> None:
+    def __init__(self, model: dict[str, Any], *, dt: float = 0.01, events: list[tuple] = (), drivers: list = ()) -> None:
         self.dt = dt
+        #: What moves the simulation on its own (see the module): ``bind(ps)``, ``update(sim)``.
+        self.drivers = list(drivers)
         #: Simulated seconds before the current build: the clock runs on across ``rebuild``.
         self._time = 0.0
         #: How many times the model was built: a caller that derives from it knows to derive again.
@@ -133,6 +141,10 @@ class SimEngine:
         self._loads = list(ps.loads.values())  # every load model of the model: Load, and any other
         self.gen_names = [str(name) for model in self._gens for name in model.par["name"]]
         self.load_names = [str(name) for model in self._loads for name in model.par["name"]]
+        #: Whether any machine has a governor: what brings the frequency back after a change of load.
+        self.governed = any(len(model.par) for model in ps.dyn_mdls_dict.get("gov", {}).values())
+        for driver in self.drivers:
+            driver.bind(ps)
         self.builds += 1
 
     def rebuild(self, model: dict[str, Any], events: list[tuple] = ()) -> None:
@@ -158,6 +170,10 @@ class SimEngine:
         with np.errstate(all="ignore"):
             if kind == "event":
                 category, model, unit, action, kwargs = what
+                if (category, model, action) == ("loads", "Load", "set_power"):
+                    for driver in self.drivers:  # a load's new set-point, moved as the driver has it
+                        if hasattr(driver, "set_power"):
+                            kwargs = driver.set_power(unit, kwargs)
                 self._ps.apply_event(category, model, unit, action, **kwargs)
             elif kind == "input":
                 category, model, name, value, index = what
@@ -175,8 +191,10 @@ class SimEngine:
     # -- stepping ----------------------------------------------------------------------------
 
     def step(self, steps: int = 1) -> Snapshot:
-        """Advance ``steps`` steps and sample."""
+        """Have the drivers move the simulation, advance ``steps`` steps and sample."""
         with np.errstate(all="ignore"):
+            for driver in self.drivers:
+                driver.update(self._sim)
             before = self._f_hz(self._sim.sol.y, self._sim.sol.v)
             for _ in range(steps):
                 self._sim.make_simulation_step()

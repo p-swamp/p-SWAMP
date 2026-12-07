@@ -50,6 +50,12 @@ services:
       # The streamer's run cap, from the shell when set (more than 8 clients:
       # a load test, many browser tabs); 8 otherwise, as in the code.
       PMU_TEST_STREAMER_MAX_RUNS: "${PMU_TEST_STREAMER_MAX_RUNS:-8}"
+      # Random load variations in the live grid simulation (modules/rtsim-from-cim, "Load
+      # variations"), from the shell: off unless RTSIM_LOAD_NOISE=on. Only for a grid whose
+      # machines have governors (not stock Nordic44, nor the sample grid): with none, the
+      # frequency drifts away from 50 Hz. RTSIM_LOAD_NOISE_SEED makes a run repeatable.
+      RTSIM_LOAD_NOISE: "${RTSIM_LOAD_NOISE:-off}"
+      RTSIM_LOAD_NOISE_SEED: "${RTSIM_LOAD_NOISE_SEED:-}"
       # Compose sync writes may not always emit inotify events in-container;
       # polling keeps reload reliable across host/container boundaries.
       WATCHFILES_FORCE_POLLING: "true"
