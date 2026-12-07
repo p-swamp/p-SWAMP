@@ -35,12 +35,21 @@ excitation.
 | `max_gap` | 0.1 s | the longest gap in a channel that is interpolated |
 | `max_missing_frac` | 0.05 | the largest fraction of a channel's window that may be missing |
 | `min_channels` | 2 | the fewest usable channels an identification is run with |
+| `n_components` | none | the principal components to identify on (none: the channels) |
 
 The window and step are what the mode bank is tuned for (20 s every second, as in the experiments on
 TOPS simulations). The order and block rows are the desktop application's: the experiments' 40 block
 rows do not fit 45 channels in 20 s. N4SID needs at least `2 * num_block_rows * (channels + 1) - 1`
 samples in a window, and refuses fewer (an error on the tray): with 10 block rows at 50 Hz, a 20 s
 window takes up to 48 channels.
+
+**Many channels.** With `n_components`, each window is identified on its first `n_components`
+principal components instead of on its channels (means removed, channels not scaled, so they should
+share a unit, as frequencies do). The shortest window and the cost then depend on `n_components`
+instead of the number of channels, and the mode shapes, amplitude and forcing are still per channel
+and in its units. In the experiments (150 synthetic channels, three inter-area modes and a local
+one, 20 s windows), 10-20 components with 20 block rows matched or beat the channels, 5 components
+lost modes, and a local mode that few channels see is the first to go when there are too few.
 
 Nothing is published until the window has filled. A channel with a longer gap or more missing data
 than allowed is left out of that identification (`channels[i].used` is false, its mode shape null);

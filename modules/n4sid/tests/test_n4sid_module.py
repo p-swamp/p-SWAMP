@@ -101,6 +101,45 @@ def test_fill_gaps_interpolates_a_short_gap_and_drops_a_long_one():
     assert np.all(np.isnan(filled[:, 1]))
 
 
+def test_n4sid_on_principal_components_finds_the_modes_of_many_channels():
+    """60 channels over 20 s: too many for 20 block rows on the channels, enough on 10 components."""
+    y = ringdown([(0.5, 0.05), (1.2, 0.10)], seconds=20, n_channels=60)
+    with pytest.raises(ValueError, match="too few"):
+        n4sid(y, DT, sys_order=6, num_block_rows=20)
+    sid = n4sid(y, DT, sys_order=6, num_block_rows=20, n_components=10)
+    found = sorted((f, d) for f, d, em in zip(sid["freq"], sid["damping"], sid["em_idx"]) if em and f > 0)
+    assert len(found) == 2
+    (f1, d1), (f2, d2) = found
+    assert f1 == pytest.approx(0.5, abs=0.01) and d1 == pytest.approx(0.05, abs=0.01)
+    assert f2 == pytest.approx(1.2, abs=0.01) and d2 == pytest.approx(0.10, abs=0.01)
+    assert sid["mode_shapes"].shape == (60, 6) and 0.99 < sid["explained"] <= 1
+    assert np.all(np.isfinite(sid["forcing"]))
+
+
+def test_principal_components_keep_the_channel_mode_shapes_and_units():
+    """On components, the mode shapes are per channel and in the channels' units, as without them."""
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=8)
+    on_channels = n4sid(y, DT, sys_order=4, num_block_rows=10)
+    on_components = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components=3)
+    assert on_channels["explained"] == 1.0
+    # The 0.7 Hz mode, positive frequency. (On the channels, the 50 Hz offset takes a real pole too.)
+    a, b = (int(np.argmin(abs(sid["freq"] - 0.7))) for sid in (on_channels, on_components))
+    assert on_components["freq"][b] == pytest.approx(on_channels["freq"][a], abs=0.005)
+    shape_a, shape_b = on_channels["mode_shapes"][:, a], on_components["mode_shapes"][:, b]
+    rotation = np.vdot(shape_a, shape_b) / np.vdot(shape_a, shape_a)  # the eigenvectors' arbitrary scale
+    assert np.allclose(shape_b, rotation * shape_a, atol=0.02 * np.max(abs(shape_b)))
+    # (Not the forcing: in a ringdown it is that of the measurement noise, which the components cut.)
+    assert on_components["amplitude"][b] == pytest.approx(on_channels["amplitude"][a], rel=0.02)
+
+
+def test_as_many_components_as_channels_is_the_channels():
+    y = ringdown([(0.5, 0.05)], seconds=20)
+    y[100, 2] = np.nan
+    plain = n4sid(y, DT, sys_order=4, num_block_rows=10)
+    same = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components=5)  # 5 usable channels
+    assert np.array_equal(plain["eigs"], same["eigs"], equal_nan=True) and same["explained"] == 1.0
+
+
 # --- the module, driven by hand --------------------------------------------------------------------
 
 
@@ -161,6 +200,14 @@ def test_reset_starts_the_window_over():
     assert len(results(module, frames(y))) == 1
     module.reset()
     assert results(module, frames(y[:-1], start=100)) == []  # one frame short of a full window again
+
+
+def test_the_module_identifies_on_principal_components_with_n_components():
+    module = N4SIDModule(window_s=20, sys_order=4, num_block_rows=20, n_components=8)
+    (result,) = results(module, frames(ringdown([(0.7, 0.05)], seconds=20, n_channels=60)))
+    assert module.parameters["n_components"] == 8
+    assert len(result.result.channels) == 60 and len(result.result.modes[0].shape_magnitude) == 60
+    assert em_modes(result)[0][0] == pytest.approx(0.7, abs=0.01)
 
 
 def test_a_window_too_short_for_its_channels_is_refused():

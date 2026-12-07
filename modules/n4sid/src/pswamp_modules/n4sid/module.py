@@ -15,6 +15,10 @@ A channel with too much missing data (a gap longer than ``max_gap`` seconds, or 
 zero frequency (a PMU with no lock) counts as missing. Nothing is published until the window has
 filled, nor while fewer than ``min_channels`` channels are usable.
 
+With ``n_components``, each window is identified on its first principal components instead of on
+its channels (``core.n4sid``), for a grid with many PMUs: the cost and the shortest window then
+depend on ``n_components``, not on the number of channels, and the mode shapes are still per channel.
+
 Each evaluation sets the module's ``status`` from the electromechanical modes (0.1-2 Hz), as the
 desktop application does: ``Emergency`` when one is damped below 3 %, ``Alert`` below 7 %, ``OK``
 otherwise. It raises no alarm: one window's damping is too noisy, and a window that spans a step in
@@ -58,6 +62,7 @@ NUM_BLOCK_ROWS = 10  # block rows of the Hankel matrices
 MAX_GAP = 0.1  # seconds: the longest gap in a channel that is interpolated
 MAX_MISSING_FRAC = 0.05  # the largest fraction of a channel's window that may be missing
 MIN_CHANNELS = 2  # the fewest usable channels an identification is run with
+N_COMPONENTS = None  # principal components to identify on (None: the channels)
 EMERGENCY_DAMPING = 0.03  # damping ratio below which an electromechanical mode is an emergency
 ALERT_DAMPING = 0.07  # ... and an alert
 
@@ -96,6 +101,7 @@ class N4SIDModule(Module):
         max_gap=MAX_GAP,
         max_missing_frac=MAX_MISSING_FRAC,
         min_channels=MIN_CHANNELS,
+        n_components=N_COMPONENTS,
     ):
         super().__init__()
         self.window_s = window_s
@@ -105,6 +111,7 @@ class N4SIDModule(Module):
         self.max_gap = max_gap
         self.max_missing_frac = max_missing_frac
         self.min_channels = min_channels
+        self.n_components = n_components
         self.parameters = {
             "window_s": window_s,
             "eval_freq": eval_freq,
@@ -113,6 +120,7 @@ class N4SIDModule(Module):
             "max_gap": max_gap,
             "max_missing_frac": max_missing_frac,
             "min_channels": min_channels,
+            "n_components": n_components,
         }
         self.reset()
 
@@ -169,7 +177,9 @@ class N4SIDModule(Module):
         if used.sum() < self.min_channels:
             return None
 
-        sid = n4sid(y, self._dt, sys_order=self.sys_order, num_block_rows=self.num_block_rows)
+        sid = n4sid(
+            y, self._dt, sys_order=self.sys_order, num_block_rows=self.num_block_rows, n_components=self.n_components
+        )
         self.status = status_of(sid["damping"], sid["em_idx"])
         shapes = sid["mode_shapes"]
         modes = [

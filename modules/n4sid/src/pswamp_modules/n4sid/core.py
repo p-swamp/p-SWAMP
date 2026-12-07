@@ -42,7 +42,7 @@ business in a headless worker.
 import numpy as np
 import scipy.linalg
 
-__all__ = ["fill_gaps", "identify", "longest_run", "modal_amplitude_and_forcing", "n4sid"]
+__all__ = ["fill_gaps", "identify", "longest_run", "modal_amplitude_and_forcing", "n4sid", "principal_components"]
 
 #: The electromechanical band [Hz]: the modes sorted first, and the ones a status is set from.
 EM_BAND = (0.1, 2.0)
@@ -88,24 +88,58 @@ def identify(y: np.ndarray, sys_order: int, num_block_rows: int) -> tuple[np.nda
     return ac[:n], ac[n:], (covariance + covariance.T) / 2
 
 
-def n4sid(y_raw: np.ndarray, dt: float, sys_order: int = 10, num_block_rows: int = 10) -> dict:
+def principal_components(y: np.ndarray, n_components: int) -> tuple[np.ndarray, np.ndarray, float]:
+    """Project the channels of a window on their ``n_components`` first principal components.
+
+    The channel means are removed first. The channels are not scaled, so they should be in the same
+    units (or scaled before), since the components are ranked by variance.
+
+    Returns:
+        ``(scores, basis, explained)``: the component signals (n_samples x n_components), the
+        components (n_channels x n_components), so that ``y - mean(y) ~ scores @ basis.T``, and the
+        fraction of the window's variance that the components hold.
+    """
+    y_c = y - np.mean(y, axis=0)
+    _, s, vh = np.linalg.svd(y_c, full_matrices=False)
+    basis = vh[:n_components].T
+    explained = float(np.sum(s[:n_components] ** 2) / np.sum(s**2))
+    return y_c @ basis, basis, explained
+
+
+def n4sid(
+    y_raw: np.ndarray, dt: float, sys_order: int = 10, num_block_rows: int = 10, n_components: int | None = None
+) -> dict:
     """Run system identification (N4SID) and calculate eigenvalues and observability mode shapes.
+
+    With ``n_components``, the identification runs on the first principal components of the channels
+    (``principal_components``) instead of on the channels, and the mode shapes are mapped back to the
+    channels. The cost then depends on ``n_components``, not on the number of channels, and so does
+    the shortest window ``identify`` accepts. Modes that only a few channels see can be lost if
+    ``n_components`` is too low, since the components are ranked by variance over all channels.
 
     Args:
         y_raw: Measurements, shape (n_samples, n_channels). A channel with any NaN is left out, and
             gets NaN mode shapes.
         dt: Sampling time [s].
+        n_components: The number of principal components to identify on. ``None``, or at least the
+            number of usable channels: identify on the channels.
 
     Returns:
         A dict of ``eigs`` (continuous-time, [1/s]), ``mode_shapes`` (n_channels x sys_order),
         ``damping``, ``freq`` [Hz], ``em_idx`` (in the electromechanical band), ``amplitude`` and
-        ``forcing`` (``modal_amplitude_and_forcing``), each over the eigenvalues: those in the
-        electromechanical band first, least damped first, then the rest.
+        ``forcing`` (``modal_amplitude_and_forcing``, in channel units), each over the eigenvalues:
+        those in the electromechanical band first, least damped first, then the rest. And
+        ``explained``: the fraction of the variance the principal components hold (1 without them).
     """
     nan_cols = np.any(np.isnan(y_raw), axis=0)
     y = y_raw[:, ~nan_cols]
+    if n_components is not None and n_components < y.shape[1]:
+        y, basis, explained = principal_components(y, n_components)
+    else:
+        basis, explained = None, 1.0
 
     a, c, covariance = identify(y, sys_order, num_block_rows)
+    c_channels = c if basis is None else basis @ c  # c is that of the signals identified on
 
     # Eigenvectors of A_d and logm(A_d) are the same, so convert the eigenvalues
     # directly (lambda_c = log(lambda_d)/dt) instead of computing logm(A_d).
@@ -120,10 +154,12 @@ def n4sid(y_raw: np.ndarray, dt: float, sys_order: int = 10, num_block_rows: int
     order = np.concatenate([np.flatnonzero(em_idx)[np.argsort(damping[em_idx])], np.flatnonzero(~em_idx)])
     eigs, damping, freq, rev, em_idx = eigs[order], damping[order], freq[order], rev[:, order], em_idx[order]
 
-    mode_shapes = c @ rev  # Observability mode shapes
+    mode_shapes = c_channels @ rev  # Observability mode shapes
     mode_shapes_out = np.full((len(nan_cols), sys_order), np.nan, dtype=complex)
     mode_shapes_out[~nan_cols, :] = mode_shapes
 
+    # The Kalman filter runs on the signals identified on; the channel mode shapes scale its outputs,
+    # so that they are in channel units with principal components too.
     amplitude, forcing = modal_amplitude_and_forcing(a, c, covariance, rev, mode_shapes, y, dt)
 
     return {
@@ -134,6 +170,7 @@ def n4sid(y_raw: np.ndarray, dt: float, sys_order: int = 10, num_block_rows: int
         "em_idx": em_idx,
         "amplitude": amplitude,
         "forcing": forcing,
+        "explained": explained,
     }
 
 
