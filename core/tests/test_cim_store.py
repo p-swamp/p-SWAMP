@@ -14,8 +14,10 @@ from lazycim import CIMRepository, F, L  # noqa: E402
 from pswamp_core.cim import (  # noqa: E402
     SAMPLE_GRID,
     CimSettings,
+    DevStore,
     GraphVersion,
     LocalStore,
+    SharedStore,
     Store,
     connect_reader,
     measurement_table,
@@ -48,7 +50,7 @@ def grid():
 @pytest.fixture
 def store(grid):
     """A store of the test's own, filled with the sample grid."""
-    fresh = Store(SETTINGS, LocalStore())
+    fresh = DevStore(SETTINGS, LocalStore())
     fresh.fill()
     return fresh
 
@@ -142,7 +144,7 @@ def test_a_grid_that_brings_its_measurements_keeps_them_and_gets_none(grid, tmp_
         (tmp_path / file.name).write_bytes(file.read_bytes())
     own = Path(__file__).parent / "own_measurements_OP.xml"  # three measurements, PMU and SCADA
     (tmp_path / "ThreeSubstations_OP.xml").write_bytes(own.read_bytes())
-    store = Store(CimSettings(cim_path=tmp_path), LocalStore())
+    store = DevStore(CimSettings(cim_path=tmp_path), LocalStore())
     store.fill()
     table = measurement_table(connect_reader(store=store))
     assert dict(zip(table.mRID, table.source, strict=True)) == {"own-p": "SCADA", "own-pos": "SCADA", "own-v": "PMU"}
@@ -259,11 +261,11 @@ def test_only_the_store_s_owner_writes_the_latest_values(grid):
 
 
 def test_a_store_is_filled_once(store):
-    assert store.loaded() and store.fill() is False
+    assert store.is_loaded() and store.fill() is False
 
 
 def test_a_reader_waits_for_a_grid(grid):
-    empty = Store(SETTINGS, LocalStore())
+    empty = DevStore(SETTINGS, LocalStore())
     with pytest.raises(TimeoutError):
         connect_reader(store=empty, timeout=0.2)
 
@@ -355,7 +357,7 @@ def _their_store() -> LocalStore:
     """A backend factory, as a script would give one (top level, so it pickles): a store filled
     with the sample grid by someone else, whose writer does not stamp."""
     backend = LocalStore("theirs")
-    Store(SETTINGS, backend).fill()
+    DevStore(SETTINGS, backend).fill()
     backend.update("DROP SILENT GRAPH <urn:pswamp:meta>")
     return backend
 
@@ -365,13 +367,13 @@ THEIRS = CimSettings(backend=_their_store)
 
 def test_a_backend_s_store_is_read_and_never_loaded_reset_or_written(grid):
     store = open_store(THEIRS)
-    assert not store.owned and not store.managed and store.version() == 0
+    assert not store.owned and isinstance(store, SharedStore) and store.version() == 0
     reader = connect_reader(THEIRS, timeout=5)
     assert len(measurement_table(reader)) > 0
     with pytest.raises(PermissionError, match="did not load"):
         store.writer_backend()
     for doing in (store.fill, store.reset):
-        with pytest.raises(PermissionError, match="does not manage"):
+        with pytest.raises(NotImplementedError, match="not permitted"):
             doing()
 
 
@@ -447,15 +449,15 @@ def test_settings_read_managed_from_the_environment(monkeypatch):
 
 
 def test_a_managed_store_is_unaffected(store):
-    assert store.owned and store.managed
+    assert store.owned and isinstance(store, DevStore)
 
 
 def test_an_unmanaged_store_still_allows_writes_but_not_fill_or_reset(store):
-    unmanaged = Store(store.settings, store.backend, managed=False)
-    assert unmanaged.owned and not unmanaged.managed
+    unmanaged = SharedStore(store.settings, store.backend)
+    assert unmanaged.owned and isinstance(unmanaged, SharedStore)
     unmanaged.writer_backend()  # does not raise
     for doing in (unmanaged.fill, unmanaged.reset):
-        with pytest.raises(PermissionError, match="does not manage"):
+        with pytest.raises(NotImplementedError, match="not permitted"):
             doing()
 
 
@@ -468,7 +470,7 @@ def test_an_unmanaged_store_s_loaded_check_does_not_need_p_swamp_s_own_graph_nam
     elsewhere.add((URIRef("urn:example:a"), URIRef("urn:example:b"), Literal("c")))
     backend = LocalStore("elsewhere")
     backend.put("urn:uuid:not-cgmes-model-eq", elsewhere)
-    managed = Store(SETTINGS, backend)
-    unmanaged = Store(SETTINGS, backend, managed=False)
-    assert not managed.loaded()
-    assert unmanaged.loaded()
+    managed = DevStore(SETTINGS, backend)
+    unmanaged = SharedStore(SETTINGS, backend)
+    assert not managed.is_loaded()
+    assert unmanaged.is_loaded()

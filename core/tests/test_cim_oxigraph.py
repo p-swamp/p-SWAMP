@@ -31,7 +31,7 @@ from pswamp_core.cim import (  # noqa: E402
     stage,
 )
 from pswamp_core.cim.grid import NAMESPACE_ALIASES  # noqa: E402
-from pswamp_core.cim.store import Store, _remote  # noqa: E402
+from pswamp_core.cim.store import DevStore, _remote  # noqa: E402
 
 URL = os.environ.get("PSWAMP_TEST_CIM_URL", "").rstrip("/")
 pytestmark = pytest.mark.skipif(not URL, reason="PSWAMP_TEST_CIM_URL names no Oxigraph server")
@@ -44,7 +44,7 @@ def store():
     settings = CimSettings(url=URL, cim_path=SAMPLE_GRID)
     if not stage(settings).writable:
         pytest.skip("the CGMES vocabularies are not available to LazyCIM")
-    remote = Store(settings, _remote(URL))
+    remote = DevStore(settings, _remote(URL))
     remote.backend.update("CLEAR ALL")
     started = time.perf_counter()
     assert remote.fill() is True
