@@ -3037,14 +3037,15 @@
         "type": "object"
       },
       "SimEvent": {
-        "description": "A disturbance injected, or a protection operating: announced, never written to CIM.",
+        "description": "A disturbance injected, a protection operating, or a scenario's event: announced, never written\nto CIM.",
         "properties": {
           "cause": {
-            "description": "Why.",
+            "description": "Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.",
             "enum": [
               "command",
               "disturbance",
-              "protection"
+              "protection",
+              "scenario"
             ],
             "title": "Cause",
             "type": "string"

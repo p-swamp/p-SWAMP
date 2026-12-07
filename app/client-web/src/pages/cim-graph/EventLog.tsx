@@ -20,6 +20,7 @@ const CAUSE: Record<SimEvent['cause'], string> = {
   command: 'operated',
   disturbance: 'disturbance',
   protection: 'protection',
+  scenario: 'scenario',
 }
 
 /** Every object of the layout by mRID, for a person: its name. */

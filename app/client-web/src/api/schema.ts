@@ -2166,15 +2166,16 @@ export interface components {
         };
         /**
          * SimEvent
-         * @description A disturbance injected, or a protection operating: announced, never written to CIM.
+         * @description A disturbance injected, a protection operating, or a scenario's event: announced, never written
+         *     to CIM.
          */
         SimEvent: {
             /**
              * Cause
-             * @description Why.
+             * @description Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.
              * @enum {string}
              */
-            cause: "command" | "disturbance" | "protection";
+            cause: "command" | "disturbance" | "protection" | "scenario";
             /**
              * Detail
              * @description One line for a person, e.g. 'overload 1.3 x limit'.
