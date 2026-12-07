@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from typing import Literal
 
 import requests
 
@@ -43,6 +44,7 @@ from lazycim.backends.oxigraph_server import OxigraphServerBackend  # needs requ
 from lazycim.backends.memory import result_to_sparql_json
 from lazycim.demo import CIM100
 from rdflib import Dataset, Graph, URIRef
+from abc import ABC, abstractmethod
 
 from ..log import get_logger
 from .grid import _FULL_MODEL, NAMESPACE_ALIASES, Grid, model_graph, stage
@@ -50,8 +52,10 @@ from .settings import CimSettings
 
 __all__ = [
     "MEASUREMENTS_GRAPH",
+    "DevStore",
     "LocalStore",
     "ReadOnlyRepository",
+    "SharedStore",
     "Store",
     "connect_reader",
     "GraphVersion",
@@ -156,15 +160,15 @@ class ReadOnlyRepository(CIMRepository):
         raise PermissionError("this repository reads the CIM graph; only the web backend writes it")
 
 
-class Store:
+class Store(ABC):
     """The graph's store, as one process sees it: ``backend``, and what is loaded into it.
 
-    ``owned`` says whether this process may write to it at all; ``managed`` (PATCH, pending a
-    redesign — see the team's CIM-store-role discussion) says whether it may also fill, reset and
-    stamp it, narrower than ``owned`` and defaulting to it. Only ``CimSettings.url``, with
-    ``managed=False`` (RNDP's shared Jena), tells these apart today: every other store is either
-    fully its own (``owned`` and ``managed``, the default) or fully someone else's
-    (``CimSettings.backend``, or a script's repository, ``Store.of``: neither)."""
+    ``owned`` says whether this process may write to it at all — a script reading a repository it
+    did not build itself (``Store.of``), or a store named by ``CimSettings.backend``, never does.
+    What this deployment may additionally do with it — fill it, reset it, trust its own graph
+    layout versus discovering one — is no longer a flag on this class: it is which concrete
+    subclass you have (``DevStore``, ``SharedStore``, ``StubStore``), each answering
+    ``ensure_ready``/``is_loaded``/``reset``/``writer_graphs`` its own way."""
 
     def __init__(
         self,
@@ -172,27 +176,46 @@ class Store:
         backend: SparqlProtocolBackend,
         *,
         owned: bool = True,
-        managed: bool | None = None,
     ) -> None:
         self.settings = settings
         self.backend = backend
         self.owned = owned
-        self.managed = owned if managed is None else managed
 
-    @classmethod
-    def of(cls, repo: CIMRepository) -> Store:
+    
+    @abstractmethod
+    def ensure_ready(self) -> None:
+        """Make the store usable for reading and writing — however this mode achieves that: by
+        filling it itself, or by waiting for another process to have done so already."""
+
+    @abstractmethod
+    def is_loaded(self) -> bool:
+        """Whether the store already holds a grid, by this mode's own definition of "holds a grid":
+        a store this process loaded itself can check its own named graph; one it does not own may
+        organize its data differently, so it only confirms the store is not empty."""
+
+    @abstractmethod
+    def reset(self) -> None:
+        """Undo every edit since the store became ready, this mode's way. Not every mode can: a
+        store nobody else can see may simply be overwritten; a store shared with others has no way
+        yet to tell this deployment's edits apart from theirs, so it refuses instead
+        (``NotImplementedError``)."""
+
+    @abstractmethod
+    def writer_graphs(self) -> tuple[bool, GraphLayout | Literal["discover"]]:
+        """What the writer should assume about this store's graph layout, and whether it may create
+        new objects at all: ``graphs`` is this store's own layout when it staged the grid's
+        vocabulary itself, or ``"discover"`` when it must find its layout by querying what is
+        already there — a store it does not own, or one with no vocabulary to validate a new
+        object against."""
+
+    @staticmethod
+    def of(repo: CIMRepository) -> Store:
         """The store under a repository a script made itself, from any LazyCIM backend: read only."""
-        return cls(CimSettings(), repo.db, owned=False)
+        return SharedStore(CimSettings(), repo.db, owned=False)
 
     def _check_owned(self, doing: str) -> None:
         if not self.owned:
             raise PermissionError(f"cannot {doing} {self.backend.name}: p-SWAMP reads a store it did not load")
-
-    def _check_managed(self, doing: str) -> None:
-        if not self.managed:
-            raise PermissionError(
-                f"cannot {doing} {self.backend.name}: this deployment does not manage this store's lifecycle"
-            )
 
     @property
     def grid(self) -> Grid:
@@ -228,6 +251,10 @@ class Store:
         bindings = found["results"]["bindings"]
         return int(bindings[0]["v"]["value"]) if bindings else 0
 
+    def query(self, sparql: str) -> dict:
+        """Execute a SPARQL query against the store and return the results as a dictionary."""
+        return self.backend.execute(sparql)
+
     def put_measurements(self, graph: Graph) -> None:
         """Replace the latest SCADA values (``MEASUREMENTS_GRAPH``) with ``graph``, and count the scan, in
         one update. The version stamp does not move: a measurement is not an edit of the grid."""
@@ -240,49 +267,13 @@ class Store:
         insert = f"{_insert(MEASUREMENTS_GRAPH, list(graph))} ;\n" if len(graph) else ""
         self.backend.update(f"CLEAR SILENT GRAPH <{MEASUREMENTS_GRAPH}> ;\n{insert}{_SCAN_BUMP}")
 
-    def loaded(self) -> bool:
-        """Whether the store holds a grid (its EQ graph has anything in it; for a store p-SWAMP does
-        not manage, which may keep everything in one graph, anything at all)."""
-        where = f"GRAPH <{model_graph('EQ')}> {{ ?s ?p ?o }}" if self.managed else "?s ?p ?o"
-        found = self.backend.execute(f"SELECT ?s WHERE {{ {where} }} LIMIT 1")
-        return bool(found["results"]["bindings"])
-
     def reachable(self) -> bool:
         """Whether the store answers (a server that is still starting does not)."""
         try:
-            self.loaded()
+            self.is_loaded()
         except _UNREACHABLE:
             return False
         return True
-
-    def fill(self, timeout: float = 120.0) -> bool:
-        """Write the grid into an empty store; leave a filled one alone. Whether it wrote. Waits up to
-        ``timeout`` seconds for a store that does not answer yet."""
-        self._check_managed("fill")
-        deadline, pause = time.monotonic() + timeout, 0.1
-        while not self.reachable():
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"{self.backend.name} did not answer in {timeout:.0f} s")
-            time.sleep(pause)
-            pause = min(pause * 2, 2.0)
-        if self.loaded():
-            return False
-        grid = self.grid
-        started = time.monotonic()
-        # EQ last: it is what ``loaded`` looks for, so a reader never starts on half a grid.
-        names = sorted(grid.graphs, key=lambda name: name == model_graph("EQ"))
-        for name in names:
-            self._put(name, grid.graphs[name])
-        self.backend.update(_BUMP)
-        logger.info("loaded %d triples into %s in %.1f s", grid.triples(), self.backend.name, time.monotonic() - started)
-        return True
-
-    def reset(self) -> None:
-        """Put the steady-state hypothesis back as it was loaded (every switch, terminal and set
-        point the grid has been operated through), and forget the latest SCADA values, in one update."""
-        self._check_managed("reset")
-        name = model_graph("SSH")
-        self._put(name, self.grid.graphs.get(name, Graph()), replace=True, emptied=MEASUREMENTS_GRAPH)
 
     def _put(self, name: str, graph: Graph, *, replace: bool = False, emptied: str | None = None) -> None:
         """``graph`` into the named graph ``name``: one update per chunk, or, with ``replace``,
@@ -307,7 +298,7 @@ class Store:
     def wait_loaded(self, timeout: float = 120.0) -> None:
         """Return once the store holds a grid; ``TimeoutError`` after ``timeout`` seconds."""
         deadline, pause = time.monotonic() + timeout, 0.1
-        while not (self.reachable() and self.loaded()):
+        while not (self.reachable() and self.is_loaded()):
             if time.monotonic() > deadline:
                 raise TimeoutError(f"no grid in {self.backend.name} after {timeout:.0f} s: is the web backend loading it?")
             time.sleep(pause)
@@ -332,12 +323,14 @@ def open_store(settings: CimSettings | None = None) -> Store:
         store = _stores.get(settings)
         if store is None:
             if settings.backend is not None:
-                store = Store(settings, settings.backend(), owned=False)
+                store = SharedStore(settings, settings.backend(), owned=False)
             elif settings.url is None:
-                store = Store(settings, LocalStore())
-                store.fill()
+                store = DevStore(settings, LocalStore())
+                store.ensure_ready()
+            elif settings.managed:
+                store = DevStore(settings, _remote(settings.url))
             else:
-                store = Store(settings, _remote(settings.url), managed=settings.managed)
+                store = SharedStore(settings, _remote(settings.url))
             _stores[settings] = store
         return store
 
@@ -365,7 +358,7 @@ def connect_reader(
 def model_id(store: Store) -> str | None:
     """The id of the grid ``store`` holds (its EQ model's ``md:FullModel``), or ``None``:
     what a PMU frame's ``cimReferenceId`` says."""
-    found = store.backend.execute(
+    found = store.query(
         f"SELECT ?m WHERE {{ GRAPH <{model_graph('EQ')}> {{ ?m a <{_FULL_MODEL}> }} }} ORDER BY ?m LIMIT 1"
     )["results"]["bindings"]
     return found[0]["m"]["value"].removeprefix("urn:uuid:") if found else None
@@ -384,6 +377,75 @@ def refresh_expired(repo: CIMRepository) -> None:
 
 #: How often a store with no version stamp is said to have changed (``GraphVersion``), seconds.
 UNSTAMPED_EVERY = 2.0
+
+class DevStore(Store):
+    def fill(self, timeout: float = 120.0) -> bool:
+        """Write the grid into an empty store; leave a filled one alone. Whether it wrote. Waits up to
+        ``timeout`` seconds for a store that does not answer yet."""
+        deadline, pause = time.monotonic() + timeout, 0.1
+        while not self.reachable():
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{self.backend.name} did not answer in {timeout:.0f} s")
+            time.sleep(pause)
+            pause = min(pause * 2, 2.0)
+        if self.is_loaded():
+            return False
+        grid = self.grid
+        started = time.monotonic()
+        # EQ last: it is what ``loaded`` looks for, so a reader never starts on half a grid.
+        names = sorted(grid.graphs, key=lambda name: name == model_graph("EQ"))
+        for name in names:
+            self._put(name, grid.graphs[name])
+        self.backend.update(_BUMP)
+        logger.info("loaded %d triples into %s in %.1f s", grid.triples(), self.backend.name, time.monotonic() - started)
+        return True
+
+    def ensure_ready(self) -> None:
+        """..."""
+        self.fill()
+
+    def is_loaded(self) -> bool:
+        """Whether the store holds a grid (its EQ graph has anything in it; for a store p-SWAMP does
+        not manage, which may keep everything in one graph, anything at all)."""
+        where = f"GRAPH <{model_graph('EQ')}> {{ ?s ?p ?o }}"
+        found = self.backend.execute(f"SELECT ?s WHERE {{ {where} }} LIMIT 1")
+        return bool(found["results"]["bindings"])
+
+    def reset(self) -> None:
+        """Put the steady-state hypothesis back as it was loaded (every switch, terminal and set
+        point the grid has been operated through), and forget the latest SCADA values, in one update."""
+        name = model_graph("SSH")
+        self._put(name, self.grid.graphs.get(name, Graph()), replace=True, emptied=MEASUREMENTS_GRAPH)
+
+    def writer_graphs(self) -> tuple[bool, GraphLayout | Literal["discover"]]:
+        writable = self.grid.writable
+        graphs = self.layout if writable else "discover"
+        return writable, graphs
+    
+class SharedStore(Store):
+    def fill(self, timeout: float = 120.0) -> bool:
+        raise NotImplementedError("Fill is not permitted towards a shared database.")
+
+    def ensure_ready(self) -> None:
+        self.wait_loaded()
+
+
+    def is_loaded(self) -> bool:
+        """Whether the store holds a grid (its EQ graph has anything in it; for a store p-SWAMP does
+        not manage, which may keep everything in one graph, anything at all)."""
+        found = self.backend.execute("SELECT ?s WHERE { ?s ?p ?o } LIMIT 1")
+        return bool(found["results"]["bindings"])
+
+    def reset(self) -> None:
+        raise NotImplementedError("Destructive reset is not permitted towards a shared database. To be implemented.")
+
+    def writer_graphs(self) -> tuple[bool, GraphLayout | Literal["discover"]]:
+        """Always writable, with its layout discovered rather than assumed: toggling an existing
+        switch is a write to a known predicate on an already-typed object, not a new object needing
+        the locally-staged CGMES vocabulary to validate — unverified against a live shared store
+        beyond this, see the team's CIM-store-role discussion."""
+
+        return True, "discover"
 
 
 class GraphVersion:
