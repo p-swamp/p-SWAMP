@@ -274,12 +274,6 @@ async def _writable() -> None:
         raise HTTPException(409, "the graph is read-only: the CGMES profiles are not loaded")
 
 
-async def _managed() -> None:
-    writer = await graph.ready()
-    if not writer.managed:
-        raise HTTPException(409, "reset is unavailable: this instance does not manage the CIM store's lifecycle")
-
-
 @router.post("/switches/{mrid}", operation_id="cim_graph_set_switch")
 async def set_switch(mrid: str, body: SwitchBody, client_id: ClientId) -> CommandAck:
     """Open (``open: true``) or close a switch, in the simulation. 404 for an unknown switch, 409 when
@@ -364,8 +358,10 @@ async def load_step(mrid: str, body: LoadStepBody, client_id: ClientId) -> Comma
 async def reset(client_id: ClientId) -> CommandAck:
     """Put the grid back as it was loaded: every switch as the model has it, every branch in service;
     and the simulation, when it runs, starts over from it, every disturbance gone."""
-    await _managed()
-    await graph.write(Writer.reset)
+    try:
+        await graph.write(Writer.reset)
+    except NotImplementedError as e:
+        raise HTTPException(501, str(e)) from e
     logger.info("client %s: the grid was reset", client_id)
     app, source = SIMULATION
     if (app, source) in LIVE_RUNS:

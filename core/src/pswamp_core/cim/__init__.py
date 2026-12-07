@@ -18,9 +18,11 @@ from .grid import SAMPLE_GRID, Grid, stage
 from .prepare import prepare
 from .settings import CimSettings
 from .store import (
+    DevStore,
     GraphVersion,
     LocalStore,
     ReadOnlyRepository,
+    SharedStore,
     Store,
     connect_reader,
     model_id,
@@ -32,12 +34,14 @@ from .watch import Freshness, GraphWatch
 __all__ = [
     "SAMPLE_GRID",
     "CimSettings",
+    "DevStore",
     "Freshness",
     "Grid",
     "GraphVersion",
     "GraphWatch",
     "LocalStore",
     "ReadOnlyRepository",
+    "SharedStore",
     "Store",
     "SOURCES",
     "add_measurements",
