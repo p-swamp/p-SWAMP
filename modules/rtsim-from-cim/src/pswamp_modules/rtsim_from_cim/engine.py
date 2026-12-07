@@ -30,6 +30,7 @@ voltage past ``MAX_V_PU``); the engine is then to be thrown away.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -190,13 +191,18 @@ class SimEngine:
 
     # -- stepping ----------------------------------------------------------------------------
 
-    def step(self, steps: int = 1) -> Snapshot:
-        """Have the drivers move the simulation, advance ``steps`` steps and sample."""
+    def step(self, steps: int = 1, apply: Callable[[tuple], None] | None = None) -> Snapshot:
+        """Have the drivers move the simulation, advance ``steps`` steps and sample. With ``apply``,
+        the messages for later whose time has come go to it before each step, so they are on time to
+        the step, not to the frame; without, they wait for ``due``."""
         with np.errstate(all="ignore"):
             for driver in self.drivers:
                 driver.update(self._sim)
             before = self._f_hz(self._sim.sol.y, self._sim.sol.v)
             for _ in range(steps):
+                if apply is not None:
+                    for message in self.due():
+                        apply(message)
                 self._sim.make_simulation_step()
             if not (np.isfinite(self._sim.sol.y).all() and np.isfinite(self._sim.sol.v).all()):
                 raise ArithmeticError("the state is not finite")

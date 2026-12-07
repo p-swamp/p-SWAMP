@@ -767,7 +767,7 @@ fault, a load step) stays in the simulation, announced as a `SimEvent` and seen 
 A live source's commands go to its shared run (`pswamp_core`: `Pipeline.source_commands`); what it
 says beside its frames (`outputs[1:]`) its shared run publishes, also for a source the environment
 added after the pipeline was read. **Protection** (`protection.py`) is the controller's: a fault is
-cleared by the breakers that isolate its line, on time to the frame, and a line end over its
+cleared by the breakers that isolate its line, on time to the integration step, and a line end over its
 permanent limit trips on an IEC standard inverse curve (`RTSIM_PROTECTION`, `_OVERLOAD_PICKUP`,
 `_OVERLOAD_TMS`); each operation is a `SimEvent`, and its breakers `CimEdits`. The sample grid's
 machines have no governors, so after a disturbance its frequency is not brought back (ADR-014);

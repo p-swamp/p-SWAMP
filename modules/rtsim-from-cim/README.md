@@ -30,7 +30,7 @@ through `LiveTops`:
 | `TripBranchCommand`, `ReconnectBranchCommand` (a line or a transformer) | the branch disconnected or connected | never: a disturbance |
 | `ShortCircuitCommand(mRID, y)`, `ClearShortCircuitCommand` (a connectivity node) | a fault at the node's bus, through `y` | never |
 | `LoadStepCommand(mRID, p_mw, q_mvar)` | the load's power set | never |
-| `FaultAndClearCommand(mRID, end, clear_ms, y)` (a line) | a fault at the bus of that end now; after `clear_ms` the breakers that isolate the line open (the line itself where it has none) and the fault goes, on time to the frame | the breakers, or the terminal, as protection's; never the fault |
+| `FaultAndClearCommand(mRID, end, clear_ms, y)` (a line) | a fault at the bus of that end now; after `clear_ms` the breakers that isolate the line open (the line itself where it has none) and the fault goes, on time to the integration step | the breakers, or the terminal, as protection's; never the fault |
 | `ResetSimulationCommand` | the model built again from the graph: every disturbance gone | nothing changes in the graph |
 
 A command for an object the running model does not have, or a switch already in that state, is
@@ -174,7 +174,8 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
 
 **Settings** (`{SOURCE}_{SETTING}`, `RTSIM_RATE` for a source named `rtsim`):
 - `RATE`: frames per second (50);
-- `DT`: the integration step in simulated seconds (0.01); `RATE * DT` must make whole steps per frame;
+- `DT`: the integration step in simulated seconds (0.01), and how finely a fault's clearing is timed;
+  `RATE * DT` must make whole steps per frame;
 - `POLL`: the time between two looks at the graph's version stamp (0.2);
 - `PROTECTION`: `on` (the default) or `off`, whether an overloaded line is tripped;
 - `OVERLOAD_PICKUP` (1.0) and `OVERLOAD_TMS` (0.5): the overload relay's pickup, as a multiple of a
