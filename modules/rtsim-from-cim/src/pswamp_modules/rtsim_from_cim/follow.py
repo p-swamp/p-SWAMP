@@ -27,7 +27,8 @@ reported as an operation is, its cause ``protection``.
 A **scenario** (``scenario``) is a list of events at set times from the start: each is sent to the
 engine at once, to be applied on time on its clock, and applied to ``LiveTops``'s shadow and announced
 here at the first look after. A model built again forgot what it was sent, so what is still to come
-is sent again; a reset starts the scenario over, its times from the reset.
+is sent again; a reset starts the scenario over, its times from the reset. A scenario that loops
+resets the simulation itself, at the first look once its round is over.
 
 ``ControllerProcess`` runs one in a process of its own, over a shared store: a refresh is a second
 or so of Python, which would hold up everything else in the server's process.
@@ -271,7 +272,7 @@ class Controller:
     def _scenario(self) -> list[DataModel]:
         """The scenario's events the engine has applied by now: applied to the shadow too, and
         announced. Sent again what is still to come to a model built again, which forgot it."""
-        if not self.events:
+        if not self.events and self.scenario.loop is None:
             return []
         live, runner = self.live, self.runner
         if self._sent != runner.build:
@@ -295,6 +296,19 @@ class Controller:
                     cause="scenario",
                     sim_time=self._started + t,
                     detail=f"scenario, t = {t:g} s" + (f": {detail}" if detail else ""),
+                )
+            )
+        loop = self.scenario.loop
+        if loop is not None and self._started + loop <= now:
+            said = self._reset(f"the scenario's loop, every {loop:g} s")
+            out.append(
+                SimEvent(
+                    timestamp=utcnow(),
+                    mRID=STREAM_ID,
+                    kind="reset",
+                    cause="scenario",
+                    sim_time=live.time,
+                    detail=f"the scenario loops every {loop:g} s; " + "; ".join(said),
                 )
             )
         return out
@@ -461,8 +475,11 @@ def _watch(
                 raise
             except Exception as error:  # noqa: BLE001 -- a store down for a moment must not end the stream
                 up.send(("warning", f"the graph could not be followed, the simulation keeps its last state: {error}"))
+            build = controller.runner.build
             if reports := controller.reports():
                 up.send(("said", reports))
+            if controller.runner.build != build:  # the scenario's loop reset it
+                up.send(("ids", controller.sim.ids))
             while (wait := poll - (time.monotonic() - started)) > 0 and control.poll(wait):
                 message = control.recv()
                 if message is None:

@@ -787,6 +787,8 @@ each step, not each frame), and applies each to the shadow, announcing it as a
 `SimEvent`, once the engine's clock passed it, as a fault's clearing is: never through
 `LiveTops.events()` (a schedule the engine never sees), nor to the engine alone (the shadow would
 no longer be what runs). A model built again forgot what it was sent, so it gets what is still to come.
+The file's optional `LOOP` (s) has the controller reset the simulation itself once a round is over
+(`Controller._reset`, shared with `ResetSimulationCommand`), and the scenario runs again.
 The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running

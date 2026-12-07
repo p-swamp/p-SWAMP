@@ -1,6 +1,6 @@
 """A scenario: events at set times, as TOPS lists them, sent to the engine to apply on time, applied to
 ``LiveTops``'s shadow and announced once the engine's clock has passed them; sent again to a model built
-again, and started over by a reset."""
+again, and started over by a reset, which a scenario that loops does itself."""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ def repo():
     return connect_reader(SETTINGS)
 
 
-def scenario_file(tmp_path, events) -> Scenario:
+def scenario_file(tmp_path, events, loop=None) -> Scenario:
     path = tmp_path / "scenario.py"
-    path.write_text(f"EVENTS = {events!r}\n", encoding="utf-8")
+    path.write_text(f"EVENTS = {events!r}\n" + (f"LOOP = {loop!r}\n" if loop is not None else ""), encoding="utf-8")
     return read_scenario(path)
 
 
@@ -68,6 +68,7 @@ def test_a_file_lists_the_events_in_time_order_with_their_arguments(tmp_path):
 
 def test_kwargs_are_optional(tmp_path):
     scenario = scenario_file(tmp_path, [HEADER[:5], [1.0, "lines", "Line", LINE, "disconnect"]])
+    assert scenario.loop is None
     assert scenario.events == [(1.0, "lines", "Line", LINE, "disconnect", {})]
 
 
@@ -162,3 +163,49 @@ def test_the_example_scenario_applies_to_the_sample_grid(repo):
     controller = controller_of(repo, read_scenario(example))
     controller.reports()
     assert len(timed(controller)) == 5
+
+
+# -- a scenario that loops ---------------------------------------------------------------------
+
+
+def test_loop_is_read_beside_the_events(tmp_path):
+    assert scenario_file(tmp_path, SCENARIO, loop=10).loop == 10.0
+
+
+@pytest.mark.parametrize(("loop", "complaint"), [(5.0, "after the last event"), (0, "more than 0"), ("10", "a number")])
+def test_a_loop_that_is_no_time_after_every_event_is_refused(tmp_path, loop, complaint):
+    with pytest.raises(ValueError, match=complaint):
+        scenario_file(tmp_path, SCENARIO, loop=loop)
+
+
+def test_a_scenario_that_loops_resets_the_simulation_and_starts_over(repo, tmp_path):
+    controller = controller_of(repo, scenario_file(tmp_path, SCENARIO, loop=10.0))
+    at(controller, 9.98)
+    assert [said.kind for said in controller.reports()] == ["trip", "reconnect", "load_step"]
+    controller.sent.clear()
+
+    at(controller, 10.0)
+    said = controller.reports()
+    assert [(s.kind, s.cause) for s in said if isinstance(s, SimEvent)] == [("reset", "scenario")]
+    assert controller.runner.build == 1
+    # The new round, on the new build's clock, which starts at the reset.
+    assert [action for _, action in timed(controller)] == ["disconnect", "connect", "set_power"]
+    assert connected(controller)  # built again from the graph: the line is in
+
+    at(controller, 2.0)
+    (trip,) = controller.reports()
+    assert (trip.kind, trip.sim_time) == ("trip", pytest.approx(12.0))
+    at(controller, 10.0)
+    assert [s.kind for s in controller.reports()] == ["reconnect", "load_step", "reset"]
+    assert controller.runner.build == 2
+
+
+def test_a_reset_by_command_starts_the_loop_over_too(repo, tmp_path):
+    controller = controller_of(repo, scenario_file(tmp_path, SCENARIO, loop=10.0))
+    at(controller, 4.0)
+    controller.reports()
+    controller.command(ResetSimulationCommand(request_id="r1"))  # at 4 s: the next loop is 10 s on
+    at(controller, 9.0)
+    assert "reset" not in [s.kind for s in controller.reports()]
+    at(controller, 10.0)
+    assert [s.kind for s in controller.reports()][-1] == "reset"

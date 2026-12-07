@@ -113,7 +113,7 @@ class RtsimFromCimSource(SourceModule):
         EnvSetting("LOAD_NOISE_FAST", "The load noise's fast part of each load: tau s:sigma", default="10:0.003"),
         EnvSetting("LOAD_NOISE_EVERY", "Seconds of simulated time between two settings of the loads", default="1", kind="float"),
         EnvSetting("LOAD_NOISE_SEED", "The load noise's random seed; unset: a random one", kind="int"),
-        EnvSetting("EVENTS", "A Python file whose EVENTS lists events at set times, as TOPS does; none when unset", kind="path"),
+        EnvSetting("EVENTS", "A Python file whose EVENTS lists events at set times, as TOPS does, and LOOP, when they repeat; none when unset", kind="path"),
     )
 
     def __init__(

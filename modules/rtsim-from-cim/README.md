@@ -49,6 +49,7 @@ table with a header row (`kwargs` may be left out):
         [10.1, "buses", "", "Beta CN B1", "clear_short_circuit", None],
         [20.0, "loads", "Load", "Gamma load LC", "set_power", {"P": 900.0}],
     ]
+    LOOP = 60.0  # optional: reset, and run the scenario again, every 60 s
 
 - `t` is seconds on the simulation's clock from its start; a **reset starts the scenario over**, its
   times from the reset. A model built again for a change in the graph keeps the scenario's times: what
@@ -65,6 +66,14 @@ table with a header row (`kwargs` may be left out):
   before the same step, so **a fault shorter than `DT` has no effect at all**: lower `DT` for one. The
   controller applies it to `LiveTops`'s shadow, and announces it, at its next look after
   (`scenario.py`, `Controller._scenario`).
+
+- **`LOOP`** runs the scenario over and over: `LOOP` seconds after it started, the simulation is reset,
+  as by `ResetSimulationCommand` (the model built again from the graph, at steady state, every
+  disturbance gone), and the scenario starts over from there. It must come after the last event. The
+  controller resets at its first look once the round is over, so a round lasts up to `POLL` (0.2 s)
+  longer than `LOOP`, more when the engine runs late; the events keep their times from each reset. The
+  reset is announced as a `SimEvent` (`reset`, cause `scenario`). A reset by command starts the round
+  over too. What was done to the graph meanwhile (a switch operated) stays: a reset starts from it.
 
 `examples/scenario_sample_grid.py` is one for the sample grid.
 
@@ -218,8 +227,8 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
 - `LOAD_NOISE`: `off` (the default) or `on`, whether the loads wander (see "Load variations"), and
   `LOAD_NOISE_ZONE`, `LOAD_NOISE_SLOW`, `LOAD_NOISE_FAST` (`tau:sigma`), `LOAD_NOISE_EVERY` (s) and
   `LOAD_NOISE_SEED` (unset: a random one), how;
-- `EVENTS`: a Python file whose `EVENTS` lists events at set times (above, "A scenario"); none when
-  unset.
+- `EVENTS`: a Python file whose `EVENTS` lists events at set times, and whose `LOOP`, if any, repeats
+  them (above, "A scenario"); none when unset.
 
 **The simulation runs in real time in a process of its own** (`process.py`, `EngineProcess`): it is
 built from the model `LiveTops` exported, stepped and paced there, and each frame's values are sent

@@ -18,6 +18,9 @@ A Python file (the source's ``EVENTS`` setting) holds ``EVENTS``, a table as TOP
 name, which LazyCIM's export takes from the CIM object's name. ``kwargs`` is optional. The events are
 disturbances, as the commands that do the same are (``KINDS``): the graph never hears of them. Each is
 announced as a ``SimEvent`` of cause ``scenario``.
+
+``LOOP``, optional, runs the scenario over and over: that many seconds after it started, the simulation
+is reset (as by ``ResetSimulationCommand``) and the scenario starts over. Every event comes before it.
 """
 
 from __future__ import annotations
@@ -56,15 +59,18 @@ QUOTES = "'\""
 
 @dataclass(frozen=True)
 class Scenario:
-    """Events at set times from the start."""
+    """Events at set times from the start, and how long a round of them lasts, when they loop."""
 
     #: In time order.
     events: list[Event] = field(default_factory=list)
+    #: Seconds from the start to the reset that starts the scenario over; ``None``: it runs once.
+    loop: float | None = None
 
 
 def read_scenario(path: Path) -> Scenario:
-    """The scenario in the file at ``path``: its ``EVENTS``, in time order. Raises ``ValueError`` when
-    there are none, or they are not a table of ``t, category, model, unit, action`` (and ``kwargs``)."""
+    """The scenario in the file at ``path``: its ``EVENTS``, in time order, and its ``LOOP``. Raises
+    ``ValueError`` when there are no events, they are not a table of ``t, category, model, unit,
+    action`` (and ``kwargs``), or ``LOOP`` is not a time after every event."""
     path = Path(path)
     if not path.is_file():
         raise ValueError(f"the events file {path} is not a file")
@@ -78,7 +84,14 @@ def read_scenario(path: Path) -> Scenario:
     if any(len(event) != 5 for event in schedule.events):
         raise ValueError(f"the events in {path} name each event by category, model, unit and action")
     events = [(float(t), c, m, u, a, kwargs) for (t, c, m, u, a), kwargs in zip(schedule.events, schedule.kwargs)]
-    return Scenario(events)
+    loop = getattr(module, "LOOP", None)
+    if loop is not None:
+        if not isinstance(loop, int | float) or isinstance(loop, bool) or loop <= 0:
+            raise ValueError(f"LOOP in {path} is a number of seconds, more than 0, not {loop!r}")
+        if events and events[-1][0] >= loop:
+            raise ValueError(f"LOOP in {path} ({loop:g} s) must come after the last event (t = {events[-1][0]:g} s)")
+        loop = float(loop)
+    return Scenario(events, loop)
 
 
 def check_events(events: list[Event], ps: Any, ids: dict[str, Any]) -> None:
