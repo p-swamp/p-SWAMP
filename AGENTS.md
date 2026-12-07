@@ -779,6 +779,14 @@ around its set-point, each zone (`SubLoadArea`) together, by livegridtwin's Orns
 `Twin.update(sim)`), and never reaches the graph. Nothing pulls the frequency back but the grid's
 governors, so it stays off in compose and k8s until a governed Nordic44 ships: stock Nordic44 and the
 sample grid have none, and with it they drift.
+**A scenario** (`scenario.py`, `RTSIM_EVENTS`: a Python file whose `EVENTS` is TOPS's
+`EventSchedule` table) lists disturbances at set times from the start, or from the last reset, which
+starts it over; each is checked against the model at the start. The controller sends them all to the
+engine with `runner.at`, to apply on time to the step (`SimEngine.step` applies what is due before
+each step, not each frame), and applies each to the shadow, announcing it as a
+`SimEvent`, once the engine's clock passed it, as a fault's clearing is: never through
+`LiveTops.events()` (a schedule the engine never sees), nor to the engine alone (the shadow would
+no longer be what runs). A model built again forgot what it was sent, so it gets what is still to come.
 The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running

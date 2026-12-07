@@ -36,6 +36,38 @@ through `LiveTops`:
 A command for an object the running model does not have, or a switch already in that state, is
 refused; so is any command while the simulation does not run.
 
+## A scenario
+
+Events at set times, listed as TOPS lists them (`tops.simulator.EventSchedule`), run from the start of
+the simulation: a Python file, named by the `EVENTS` setting (`RTSIM_EVENTS`), whose `EVENTS` is a
+table with a header row (`kwargs` may be left out):
+
+    EVENTS = [
+        ["t", "category", "model", "unit", "action", "kwargs"],
+        [10.0, "lines", "Line", "Alpha-Beta 400 kV line", "disconnect", None],
+        [10.0, "buses", "", "Beta CN B1", "short_circuit", {"y": 1e6}],
+        [10.1, "buses", "", "Beta CN B1", "clear_short_circuit", None],
+        [20.0, "loads", "Load", "Gamma load LC", "set_power", {"P": 900.0}],
+    ]
+
+- `t` is seconds on the simulation's clock from its start; a **reset starts the scenario over**, its
+  times from the reset. A model built again for a change in the graph keeps the scenario's times: what
+  is still to come is sent to it again, what was done before is gone with the old model.
+- A unit is the model's row name, which the export takes from the CIM object's name.
+- A scenario does what the disturbance commands do: `lines` and `trafos` `disconnect` and `connect`,
+  `buses` `short_circuit` and `clear_short_circuit`, `loads` `set_power`. Each is announced as a
+  `SimEvent` (cause `scenario`) and the graph never hears of it. A switch is an operation, which the
+  graph must hear of, so not a scenario's.
+- Every event is checked against the model when the simulation starts: a unit it does not have, an
+  action it does not do or an argument it does not take ends the stream with the error.
+- The engine applies each event on time, to the integration step (`DT`, 10 ms), also within a frame: it
+  goes in before the first step that starts at or after its time. Two events closer than `DT` go in
+  before the same step, so **a fault shorter than `DT` has no effect at all**: lower `DT` for one. The
+  controller applies it to `LiveTops`'s shadow, and announces it, at its next look after
+  (`scenario.py`, `Controller._scenario`).
+
+`examples/scenario_sample_grid.py` is one for the sample grid.
+
 ## Protection
 
 The controller runs it on the engine's state each time it looks at the graph (`protection.py`):
@@ -174,8 +206,8 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
 
 **Settings** (`{SOURCE}_{SETTING}`, `RTSIM_RATE` for a source named `rtsim`):
 - `RATE`: frames per second (50);
-- `DT`: the integration step in simulated seconds (0.01), and how finely a fault's clearing is timed;
-  `RATE * DT` must make whole steps per frame;
+- `DT`: the integration step in simulated seconds (0.01), and how finely timed events are placed
+  (a scenario's, a fault's clearing); `RATE * DT` must make whole steps per frame;
 - `POLL`: the time between two looks at the graph's version stamp (0.2);
 - `PROTECTION`: `on` (the default) or `off`, whether an overloaded line is tripped;
 - `OVERLOAD_PICKUP` (1.0) and `OVERLOAD_TMS` (0.5): the overload relay's pickup, as a multiple of a
@@ -185,7 +217,9 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
   never faster than real time);
 - `LOAD_NOISE`: `off` (the default) or `on`, whether the loads wander (see "Load variations"), and
   `LOAD_NOISE_ZONE`, `LOAD_NOISE_SLOW`, `LOAD_NOISE_FAST` (`tau:sigma`), `LOAD_NOISE_EVERY` (s) and
-  `LOAD_NOISE_SEED` (unset: a random one), how.
+  `LOAD_NOISE_SEED` (unset: a random one), how;
+- `EVENTS`: a Python file whose `EVENTS` lists events at set times (above, "A scenario"); none when
+  unset.
 
 **The simulation runs in real time in a process of its own** (`process.py`, `EngineProcess`): it is
 built from the model `LiveTops` exported, stepped and paced there, and each frame's values are sent
@@ -252,6 +286,7 @@ Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CI
 | `protection.py` | the overload relay's curve, and what has spent its time |
 | `loads.py` | `NoisyLoads`: the loads wandering (a driver of the engine), and their zones |
 | `noise.py` | the Ornstein-Uhlenbeck processes they wander by (livegridtwin's) |
+| `scenario.py` | a scenario: its events read from a file, and checked against the model |
 | `engine.py` | `SimEngine`, the TOPS system the engine steps, what it is sent, and its drivers |
 | `process.py` | `EngineProcess`: the engine, paced in real time, in a process of its own |
 | `pmu.py` | the PMU layout, from the graph's Analogs |

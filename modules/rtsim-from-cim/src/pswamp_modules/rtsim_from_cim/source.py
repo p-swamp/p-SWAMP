@@ -82,6 +82,7 @@ from .loads import LoadNoiseSettings, parse_component
 from .pmu import read_measurements
 from .process import EngineProcess
 from .protection import ProtectionSettings
+from .scenario import Scenario, read_scenario
 
 __all__ = ["RtsimFromCimSource", "follows_apart"]
 
@@ -112,6 +113,7 @@ class RtsimFromCimSource(SourceModule):
         EnvSetting("LOAD_NOISE_FAST", "The load noise's fast part of each load: tau s:sigma", default="10:0.003"),
         EnvSetting("LOAD_NOISE_EVERY", "Seconds of simulated time between two settings of the loads", default="1", kind="float"),
         EnvSetting("LOAD_NOISE_SEED", "The load noise's random seed; unset: a random one", kind="int"),
+        EnvSetting("EVENTS", "A Python file whose EVENTS lists events at set times, as TOPS does; none when unset", kind="path"),
     )
 
     def __init__(
@@ -152,6 +154,8 @@ class RtsimFromCimSource(SourceModule):
             pickup=self.settings.overload_pickup,
             tms=self.settings.overload_tms,
         )
+        #: The scenario the ``EVENTS`` file holds, checked against the model when the simulation starts.
+        self.scenario = read_scenario(self.settings.events) if self.settings.events else Scenario()
         self._graph = graph
         self._repo = repo
         #: The running simulation, as commands reach it; ``None`` while it does not run.
@@ -197,7 +201,9 @@ class RtsimFromCimSource(SourceModule):
             # Starting takes seconds (the graph is read and exported, the load flow solved), and a
             # window may close before it is done: then the stream ends, and the start is left to finish.
             if apart:
-                controller = ControllerProcess(settings, poll=self.settings.poll, dt=self.settings.dt, protection=self.protection)
+                controller = ControllerProcess(
+                    settings, poll=self.settings.poll, dt=self.settings.dt, protection=self.protection, scenario=self.scenario
+                )
                 starting = loop.run_in_executor(graph, controller.ready)
             else:
                 ours, theirs = multiprocessing.get_context("spawn").Pipe()  # the controller's end, the engine's
@@ -296,7 +302,7 @@ class RtsimFromCimSource(SourceModule):
         store = Store.of(self._repo) if self._repo is not None else open_store(self._graph)
         version = GraphVersion(store)  # watched from before the export
         repo = self._connect()
-        self._controller = Controller(repo, version, dt=self.settings.dt, protection=self.protection)
+        self._controller = Controller(repo, version, dt=self.settings.dt, protection=self.protection, scenario=self.scenario)
         self._controller.attach(link.send)
         built = self._controller.live.built  # the model less what is left out, and what to apply after
         return built.model, self._controller.sim.ids, read_measurements(repo), built.events, self._controller.zones
