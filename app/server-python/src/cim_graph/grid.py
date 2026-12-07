@@ -124,25 +124,13 @@ def _operating_breaker(ends: list[list[str]]) -> str | None:
 class Writer:
     """The one writer of the CIM graph: it fills the store, and edits it. For one thread.
 
-    PATCH, pending a redesign (see the team's CIM-store-role discussion): when the store is not
-    ``managed`` (RNDP's shared Jena), this never fills, never stages a local grid (no network
-    dependency), and reads its layout the same way ``connect_reader`` does (``graphs="discover"``).
-    Operational writes (switches, lines) still work; ``reset`` does not (see ``Store.reset``)."""
+    What "ready" means, and whether a fresh grid may be written at all, is the store's own mode
+    to decide (``Store.ensure_ready``, ``Store.writer_graphs``) — not this class's concern."""
 
     def __init__(self, settings: CimSettings | None = None) -> None:
         self.store: Store = open_store(settings)
-        self.managed = self.store.managed
-        if self.managed:
-            self.store.fill()
-            self.writable = self.store.grid.writable
-            graphs = self.store.layout if self.writable else "discover"
-        else:
-            self.store.wait_loaded()
-            # Toggling an existing switch is a write to a known predicate on an already-typed
-            # object, not a new object needing the locally-staged CGMES vocabulary to validate —
-            # unverified against a live shared store beyond this, see the redesign discussion.
-            self.writable = True
-            graphs = "discover"
+        self.store.ensure_ready()
+        self.writable, graphs = self.store.writer_graphs()
         self.repo = CIMRepository(
             self.store.writer_backend(),  # every commit also moves the version stamp
             default_namespace=CIM100,
@@ -224,7 +212,7 @@ class Writer:
         read once, from the Operation profile, which nothing edits."""
         if self._measured is None:
             op = model_graph("OP")
-            found = self.store.backend.execute(
+            found = self.store.query(
                 f"SELECT ?m ?id ?kind ?source WHERE {{ GRAPH <{op}> {{ "
                 f"?source <{CIM}IdentifiedObject.name> \"SCADA\" . "
                 f"?value <{CIM}MeasurementValue.MeasurementValueSource> ?source . "
