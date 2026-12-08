@@ -60,6 +60,16 @@ _GROUPS = (
 )
 
 
+def _steps_per_frame(dt: float, rate: float) -> int:
+    """The integration steps in one frame period, as the live source has them: a whole number, at least one."""
+    if dt <= 0 or rate <= 0:
+        raise ValueError(f"dt ({dt}) and rate ({rate}) must be positive")
+    steps = round(1.0 / (rate * dt))
+    if steps < 1 or abs(steps * rate * dt - 1.0) > 1e-6:
+        raise ValueError(f"rate ({rate}) and dt ({dt}) must make a whole number of steps per frame period")
+    return steps
+
+
 class Operable(NamedTuple):
     """A line, transformer or switch an event can act on (``OfflineSim.operable``)."""
 
@@ -77,6 +87,9 @@ class OfflineSim:
     def __init__(
         self, repo, *, dt: float = DT, rate: int = RATE, scada_period: float = 2.0, start: datetime | None = None
     ) -> None:
+        self._steps = _steps_per_frame(dt, rate)
+        if scada_period < 0:
+            raise ValueError(f"scada_period ({scada_period}) is 0 (no scans) or positive")
         self.repo = repo
         self.dt, self.rate, self.scada_period = dt, rate, scada_period
         self.start = start or utcnow()
@@ -89,7 +102,6 @@ class OfflineSim:
         ids = self.live.sim.ids
         self._pmu = pmu_layout(measurements, self.engine, ids, rate)
         self._scada = scada_layout(measurements, self.engine, ids) if scada_period > 0 else None
-        self._steps = round(1 / (rate * dt))
         try:
             self.reference = model_id(Store.of(repo))
         except Exception:  # noqa: BLE001 (a scan says which grid it is of when it can)

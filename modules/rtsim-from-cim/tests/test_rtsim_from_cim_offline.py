@@ -65,6 +65,22 @@ def test_operable_names_every_branch_and_switch_by_name_and_mrid(sim):
         sim.trip("no such line")
 
 
+@pytest.mark.parametrize(
+    ("settings", "error"),
+    [
+        ({"dt": 0.1}, "whole number of steps"),  # 0.2 steps a frame: no time would pass
+        ({"rate": 60}, "whole number of steps"),  # 1.67 steps: frames 0.02 s apart, said to be 60/s
+        ({"dt": 0.03}, "whole number of steps"),
+        ({"dt": 0}, "must be positive"),
+        ({"rate": -50}, "must be positive"),
+        ({"scada_period": -1.0}, "scada_period"),
+    ],
+)
+def test_settings_the_live_source_refuses_are_refused_before_the_grid_is_read(settings, error):
+    with pytest.raises(ValueError, match=error):
+        OfflineSim(None, **settings)
+
+
 def test_a_run_goes_on_from_where_the_last_stopped(sim):
     list(sim.run(1.0))
     frames = [m for m in sim.run(1.0) if isinstance(m, PmuFrame)]
