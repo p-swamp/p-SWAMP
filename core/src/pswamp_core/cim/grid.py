@@ -4,8 +4,9 @@
 """The grid as it is loaded: every CGMES profile in a named graph of its own.
 
 ``stage`` reads the grid (the CGMES ``*_<PROFILE>.xml`` files of a folder, or
-Nordic44, which LazyCIM downloads on first use: CC BY-NC-SA, never committed or
-shipped) and the CGMES vocabularies, then completes it in a private, in-process
+Nordic44, which LazyCIM downloads on first use; both it and the modified copy in the
+repository's ``grids/nordic44`` are CC BY-NC-SA 4.0, never in the image) and the CGMES
+vocabularies, then completes it in a private, in-process
 copy, before any store sees it:
 
 - every synchronous machine without dynamics gets those of the nearest Nordic44

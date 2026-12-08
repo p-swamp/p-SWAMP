@@ -42,9 +42,11 @@ complete`; the first build is slow. Check that nothing else on your computer
 already uses port 8000.
 
 **The monitor stays empty, or the CIM graph page says the grid is loading.**
-When it starts, p-SWAMP downloads the Nordic 44 grid model from the internet,
-and both pages wait for it. Give it a minute. Without internet access the grid
-is not available; start p-SWAMP on the small sample grid it ships with instead:
+When it starts, p-SWAMP loads the Nordic 44 grid model that comes with the
+code (`grids/nordic44/`, a modified copy of Statnett's model; see
+[data licensing](../project/data-licensing.md)), and both pages wait for it.
+Give it a minute. If it still does not come, try the small sample grid p-SWAMP
+ships with, which loads in seconds:
 
 === "Windows (PowerShell)"
 

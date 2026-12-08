@@ -3,12 +3,24 @@
 p-SWAMP's code is **Apache-2.0**. Some of the data it uses is not, and the
 difference matters if you reuse it.
 
-## The Nordic44 grid model is downloaded, never shipped
+## The Nordic44 grid model
 
 The live grid simulation and the CIM graph page use, by default, the
 [Nordic44 test model](https://github.com/statnett/Nordic44) published by
-Statnett. p-SWAMP does not ship it: [LazyCIM](https://github.com/p-swamp/LazyCIM)
-downloads it on first use, into a cache on your machine.
+Statnett. It comes in two versions:
+
+- **p-SWAMP's modified copy**, in the repository at `grids/nordic44/`, with
+  measurements, machine dynamics and a geographic layout added. Its
+  [README](../../grids/nordic44/README.md) gives the attribution and lists every
+  change made to the original. `uv run pswamp dev server` runs on it unless
+  `PSWAMP_CIM_PATH` says otherwise. It is in the repository but never in the
+  container image, so a deployment of the image mounts it, or another grid.
+- **Statnett's original.** p-SWAMP does not ship it:
+  [LazyCIM](https://github.com/p-swamp/LazyCIM) downloads it on first use, into
+  a cache on your machine. The image runs on it when `PSWAMP_CIM_PATH` is unset,
+  and so does the development stack when it is set but empty.
+
+Both are under the same licence, not Apache-2.0:
 
 !!! warning "CC BY-NC-SA 4.0"
 

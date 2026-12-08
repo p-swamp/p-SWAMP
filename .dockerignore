@@ -49,3 +49,6 @@ modules/*/docs/
 modules/remote-history/examples/remote_data_stub/__pycache__/
 # pipelines/ (the pipeline files, pipelines/<app>.toml) is deliberately NOT
 # ignored: the server and the workers load them inside the image.
+# The grids (grids/nordic44 is CC BY-NC-SA 4.0, not Apache-2.0): never in the
+# image. A deployment that wants one mounts it and points PSWAMP_CIM_PATH at it.
+grids/
