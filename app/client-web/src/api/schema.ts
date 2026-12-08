@@ -930,7 +930,30 @@ export interface components {
              */
             in_band: boolean;
         };
-        /** ExcursionResult */
+        /**
+         * ExcursionResult
+         * @example {
+         *       "app": {
+         *         "name": "excursion",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {
+         *         "band_hz": 0.1,
+         *         "nominal_hz": 50
+         *       },
+         *       "request_id": null,
+         *       "result": {
+         *         "auto_pause": true,
+         *         "band_hz": 0.1,
+         *         "deviation_hz": -0.132,
+         *         "excursions": 2,
+         *         "in_band": false
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
+         */
         ExcursionResult: {
             /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
@@ -1070,7 +1093,28 @@ export interface components {
              */
             n_stations: number;
         };
-        /** FrameStatsResult */
+        /**
+         * FrameStatsResult
+         * @example {
+         *       "app": {
+         *         "name": "frame-stats",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {},
+         *       "request_id": null,
+         *       "result": {
+         *         "angle_spread_deg": 12.4,
+         *         "max_frequency_hz": 50.001,
+         *         "mean_frequency_hz": 49.998,
+         *         "mean_voltage_kv": 402.3,
+         *         "min_frequency_hz": 49.996,
+         *         "n_stations": 4
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
+         */
         FrameStatsResult: {
             /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
@@ -1279,7 +1323,37 @@ export interface components {
              */
             unassigned: string[];
         };
-        /** IslandingDetectionResult */
+        /**
+         * IslandingDetectionResult
+         * @example {
+         *       "app": {
+         *         "name": "islanding-detection",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {
+         *         "window_s": 10
+         *       },
+         *       "request_id": null,
+         *       "result": {
+         *         "header_id": "fa3f8ff01947",
+         *         "islands": [
+         *           {
+         *             "mean_freq": 50.214,
+         *             "stations": [
+         *               "Gamma_400",
+         *               "Gamma_132"
+         *             ]
+         *           }
+         *         ],
+         *         "main_mean_freq": 49.873,
+         *         "status": "Emergency",
+         *         "unassigned": []
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v2"
+         *     }
+         */
         IslandingDetectionResult: {
             /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
@@ -2061,6 +2135,28 @@ export interface components {
          * PlayerStatus
          * @description Where a run's player is and what it can do. A page renders its controls
          *     from this, so it never shows a button that would be refused.
+         * @example {
+         *       "can_seek": true,
+         *       "coverage_end": "2026-03-14T09:26:55Z",
+         *       "coverage_start": "2026-03-14T09:26:40Z",
+         *       "cursor": "2026-03-14T09:26:52.980000Z",
+         *       "ended": false,
+         *       "error": null,
+         *       "loop": true,
+         *       "mRID": null,
+         *       "mode": "replay",
+         *       "paused": false,
+         *       "range_end": null,
+         *       "source": "sample",
+         *       "sources": [
+         *         "sample",
+         *         "remote",
+         *         "live"
+         *       ],
+         *       "speed": 1,
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
          */
         PlayerStatus: {
             /**
@@ -2168,6 +2264,88 @@ export interface components {
         /**
          * PmuFrame
          * @description One instant of every channel in a stream.
+         * @example {
+         *       "header": {
+         *         "analog": [
+         *           "3f5e0000-0000-4000-8000-000000000101",
+         *           "3f5e0000-0000-4000-8000-000000000101",
+         *           "3f5e0000-0000-4000-8000-000000000102",
+         *           "3f5e0000-0000-4000-8000-000000000103",
+         *           "3f5e0000-0000-4000-8000-000000000111",
+         *           "3f5e0000-0000-4000-8000-000000000111",
+         *           "3f5e0000-0000-4000-8000-000000000112",
+         *           "3f5e0000-0000-4000-8000-000000000113",
+         *           "3f5e0000-0000-4000-8000-000000000121",
+         *           "3f5e0000-0000-4000-8000-000000000121"
+         *         ],
+         *         "channel": [
+         *           "V",
+         *           "V",
+         *           "f",
+         *           "f",
+         *           "V",
+         *           "V",
+         *           "f",
+         *           "f",
+         *           "I_Alpha-Beta_400_kV_line",
+         *           "I_Alpha-Beta_400_kV_line"
+         *         ],
+         *         "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+         *         "data_rate": 50,
+         *         "header_id": "fa3f8ff01947",
+         *         "measurement": [
+         *           "V_Magnitude",
+         *           "V_Angle",
+         *           "f",
+         *           "df",
+         *           "V_Magnitude",
+         *           "V_Angle",
+         *           "f",
+         *           "df",
+         *           "I_Magnitude",
+         *           "I_Angle"
+         *         ],
+         *         "station": [
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Alpha_400",
+         *           "Alpha_400"
+         *         ],
+         *         "units": [
+         *           "kV",
+         *           "deg",
+         *           "Hz",
+         *           "Hz/s",
+         *           "kV",
+         *           "deg",
+         *           "Hz",
+         *           "Hz/s",
+         *           "A",
+         *           "deg"
+         *         ]
+         *       },
+         *       "mRID": "live.rtsim",
+         *       "timestamp": "2026-03-14T09:26:53.020000Z",
+         *       "values": [
+         *         401.7,
+         *         -3.42,
+         *         49.998,
+         *         -0.002,
+         *         403.1,
+         *         0,
+         *         49.999,
+         *         -0.001,
+         *         812.4,
+         *         -31.6
+         *       ],
+         *       "version": "v1"
+         *     }
          */
         PmuFrame: {
             /** @description The channel layout; `values` follows its column order. */
@@ -2415,7 +2593,29 @@ export interface components {
              */
             start: string;
         };
-        /** RangeSummaryResult */
+        /**
+         * RangeSummaryResult
+         * @example {
+         *       "app": {
+         *         "name": "range-summary",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {},
+         *       "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+         *       "result": {
+         *         "end": "2026-03-14T09:26:50Z",
+         *         "frames": 200,
+         *         "max_frequency_hz": 50.004,
+         *         "mean_frequency_hz": 49.981,
+         *         "min_frequency_hz": 49.912,
+         *         "source": "sample",
+         *         "start": "2026-03-14T09:26:40Z"
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v2"
+         *     }
+         */
         RangeSummaryResult: {
             /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
@@ -2507,6 +2707,16 @@ export interface components {
          * SimEvent
          * @description A disturbance injected, a protection operating, or a scenario's event: announced, never written
          *     to CIM.
+         * @example {
+         *       "cause": "protection",
+         *       "detail": "fault cleared in 100 ms",
+         *       "kind": "trip",
+         *       "mRID": "3f5e0000-0000-4000-8000-000000000021",
+         *       "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+         *       "sim_time": 128.34,
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
          */
         SimEvent: {
             /**
@@ -2679,6 +2889,22 @@ export interface components {
         /**
          * AlarmEvent
          * @description One step in an alarm's life, as the module that raised it sees it.
+         * @example {
+         *       "alarm_uuid": "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+         *       "app": {
+         *         "name": "mode-bank",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "message": "Mode 3 at 0.62 Hz damped 4.1 %",
+         *       "status": "Alert",
+         *       "subject": {
+         *         "mode_id": 3
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "type": "init",
+         *       "version": "v1"
+         *     }
          */
         pswamp_models__common__alarms__AlarmEvent: {
             /**
