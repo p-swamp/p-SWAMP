@@ -14,7 +14,7 @@
 """
 
 from .alarms import AlarmEvent, AppStatus
-from .command import Command
+from .command import ACTS_ON, ActsOn, Command
 from .control import ModuleStarted, PipelineClosed
 from .data_model import DataModel, sent_at, stamp_sent_at, topic_from_name
 from .errors import ErrorEvent
@@ -23,6 +23,8 @@ from .recordable import recordable_models
 from .results import AppIdentity, ResultEnvelope
 
 __all__ = [
+    "ACTS_ON",
+    "ActsOn",
     "AlarmEvent",
     "AppStatus",
     "AppIdentity",

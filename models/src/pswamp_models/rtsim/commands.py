@@ -47,6 +47,8 @@ class _OnObject(RtsimCommand):
 class OperateSwitchCommand(_OnObject):
     """Open or close a breaker (any switch)."""
 
+    acts_on = "grid"
+
     __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000031"}
 
     open: bool = Field(description="True opens the switch, false closes it.", example=True)
@@ -55,6 +57,8 @@ class OperateSwitchCommand(_OnObject):
 class OperateLineCommand(_OnObject):
     """Take a line or a transformer that has no breaker out of service, or bring it back, by its
     terminal."""
+
+    acts_on = "grid"
 
     in_service: bool = Field(description="False takes it out of service, true brings it back.", example=False)
 
@@ -65,13 +69,19 @@ class OperateLineCommand(_OnObject):
 class TripBranchCommand(_OnObject):
     """A line or transformer trips, as no one commanded it."""
 
+    acts_on = "simulation"
+
 
 class ReconnectBranchCommand(_OnObject):
     """A tripped line or transformer comes back."""
 
+    acts_on = "simulation"
+
 
 class ShortCircuitCommand(_OnObject):
     """A short circuit at a connectivity node, through an admittance to ground."""
+
+    acts_on = "simulation"
 
     __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000012"}
 
@@ -80,6 +90,8 @@ class ShortCircuitCommand(_OnObject):
 
 class ClearShortCircuitCommand(_OnObject):
     """The short circuit at a connectivity node goes."""
+
+    acts_on = "simulation"
 
     __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000012"}
 
@@ -91,6 +103,8 @@ class FaultAndClearCommand(_OnObject):
     isolate the line open at both ends, and the fault goes. The breakers' new
     state is reported to the CIM graph, the fault is not.
     """
+
+    acts_on = "simulation"
 
     end: Literal[1, 2] = Field(default=1, description="The line end the fault is at.", example=2)
     clear_ms: float = Field(
@@ -104,6 +118,8 @@ class FaultAndClearCommand(_OnObject):
 
 class LoadStepCommand(_OnObject):
     """A load draws other power, as no one told the CIM graph."""
+
+    acts_on = "simulation"
 
     __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000051"}
 
@@ -124,6 +140,8 @@ class LoadStepCommand(_OnObject):
 
 class ResetSimulationCommand(RtsimCommand):
     """Start the simulation over from the CIM graph, clearing every disturbance."""
+
+    acts_on = "simulation"
 
 
 OPERATIONS: tuple[type[RtsimCommand], ...] = (OperateSwitchCommand, OperateLineCommand)

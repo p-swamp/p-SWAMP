@@ -32,6 +32,8 @@ __all__ = [
 class PlayerCommand(Command):
     """Base of the commands the player handles."""
 
+    acts_on = "replay"
+
 
 class PlayCommand(PlayerCommand):
     """Start or resume the replay."""

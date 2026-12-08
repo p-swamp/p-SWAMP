@@ -20,6 +20,8 @@ __all__ = ["SummarizeRangeCommand"]
 class SummarizeRangeCommand(Command):
     """Summarize ``[start, end)`` of a recording. An instant without a zone is UTC."""
 
+    acts_on = "module"
+
     version: Literal["v2"] = "v2"
     source: str = Field(description="The recording: a history source of the pipeline.", example="sample")
     start: datetime = Field(description="Inclusive start, UTC.", example="2026-03-14T09:26:40Z")

@@ -16,6 +16,8 @@ __all__ = ["AutoPauseCommand"]
 class AutoPauseCommand(Command):
     """Pause the player when the frequency leaves the band, or stop doing so."""
 
+    acts_on = "module"
+
     sticky = True
 
     version: Literal["v1"] = "v1"
