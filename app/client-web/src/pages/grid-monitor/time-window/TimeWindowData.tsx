@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo } from 'react'
 
+import { useMonitorTime } from '../monitorTime'
 import { TimeWindowContext } from './timeWindowContext'
 import { useChannelCatalogue } from './useChannelCatalogue'
 import { useTimeWindowSocket } from './useTimeWindowSocket'
@@ -48,6 +49,7 @@ export function TimeWindowData({
     }
   }, [connected, channels, wanted, ready, selectChannels])
 
+  const time = useMonitorTime()
   const value = useMemo(
     () => ({
       buffer,
@@ -58,8 +60,9 @@ export function TimeWindowData({
       connected,
       selectChannels,
       ready,
+      time,
     }),
-    [buffer, subscribe, channels, samplingRate, status, connected, selectChannels, ready],
+    [buffer, subscribe, channels, samplingRate, status, connected, selectChannels, ready, time],
   )
   return <TimeWindowContext value={value}>{children}</TimeWindowContext>
 }

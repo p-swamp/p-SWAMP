@@ -1,10 +1,13 @@
 import { createContext, use } from 'react'
 
+import type { MonitorTime } from '../monitorTime'
 import type { useTimeWindowSocket } from './useTimeWindowSocket'
 
 export type TimeWindowValue = ReturnType<typeof useTimeWindowSocket> & {
   /** Connected, and showing the channels the provider was asked for. */
   ready: boolean
+  /** The time this data shows the grid at: the shell's (`useMonitorTime`). */
+  time: MonitorTime
 }
 
 /**

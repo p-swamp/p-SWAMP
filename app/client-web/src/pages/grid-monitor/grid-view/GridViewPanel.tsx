@@ -1,4 +1,4 @@
-import { lazy, Suspense, use, useMemo, useState } from 'react'
+import { lazy, Suspense, use, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -21,6 +21,7 @@ import type { PanelVariant } from '../variant'
 import { type FieldKind, FIELDS } from './field'
 import { createLiveValues, type LiveValues } from './liveValues'
 import type { GridLayers, GridViewData, GridViewMode } from './renderer'
+import { loadMode, saveMode } from './savedView'
 import { buildScene } from './scene'
 import { useGridModel } from './useGridModel'
 import { VoltageFeed } from './VoltageFeed'
@@ -126,7 +127,9 @@ export function GridViewPanel({
   // each island at the mean frequency the detector last reported for it.
   const timeWindow = use(TimeWindowContext)
 
-  const [mode, setMode] = useState<GridViewMode>('3d')
+  // Kept across reloads with the camera (`savedView.ts`).
+  const [mode, setMode] = useState<GridViewMode>(loadMode)
+  useEffect(() => saveMode(mode), [mode])
   const [layers, setLayers] = useState<GridLayers>(ALL_LAYERS)
   const [layersOpen, setLayersOpen] = useState(false)
   const [resetSignal, setResetSignal] = useState(0)
@@ -203,7 +206,6 @@ export function GridViewPanel({
       // The topology is static and fetched over HTTP, independently of the
       // sockets that colour it — so the grid is drawn as soon as it loads.
       drawsWithoutData
-      focusHref="/islanding"
       variant={variant}
       fill
       contentClassName="overflow-hidden p-0"

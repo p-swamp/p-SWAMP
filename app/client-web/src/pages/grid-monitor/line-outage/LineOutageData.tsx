@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from 'react'
 
+import { useMonitorTime } from '../monitorTime'
 import { LineOutageContext } from './lineOutageContext'
 import { useLineOutageSocket } from './useLineOutageSocket'
 
@@ -7,9 +8,10 @@ import { useLineOutageSocket } from './useLineOutageSocket'
  *  `IslandingData` for why this is a provider rather than a hook in the page. */
 export function LineOutageData({ children }: { children: ReactNode }) {
   const { state, status, connected } = useLineOutageSocket()
+  const time = useMonitorTime()
   const value = useMemo(
-    () => ({ state, status, connected }),
-    [state, status, connected],
+    () => ({ state, status, connected, time }),
+    [state, status, connected, time],
   )
   return <LineOutageContext value={value}>{children}</LineOutageContext>
 }

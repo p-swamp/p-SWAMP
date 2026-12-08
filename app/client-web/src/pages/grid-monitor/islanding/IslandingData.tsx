@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 
-
+import { useMonitorTime } from '../monitorTime'
 import { IslandingContext } from './islandingContext'
 import { useIslandingSocket } from './useIslandingSocket'
 
@@ -16,9 +16,12 @@ import { useIslandingSocket } from './useIslandingSocket'
  */
 export function IslandingData({ children }: { children: ReactNode }) {
   const { state, status, connected, acknowledge, silence, annotate } = useIslandingSocket()
+  // Only live is implemented: the socket is the source. Another time picks
+  // another source here, and the panels beneath read it the same way.
+  const time = useMonitorTime()
   const value = useMemo(
-    () => ({ state, status, connected, acknowledge, silence, annotate }),
-    [state, status, connected, acknowledge, silence, annotate],
+    () => ({ state, status, connected, acknowledge, silence, annotate, time }),
+    [state, status, connected, acknowledge, silence, annotate, time],
   )
 
   return <IslandingContext value={value}>{children}</IslandingContext>

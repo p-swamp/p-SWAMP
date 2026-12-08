@@ -10,6 +10,7 @@ import {
 } from './camera'
 import { buildFieldMesh, type FieldKind, FIELDS } from './field'
 import { type BranchStyle, createGlPainter } from './glPainter'
+import type { SavedView } from './savedView'
 import type { Scene, SceneBranch } from './scene'
 
 /** The Qt grid view's layers. The first four are its "Base layers", on by
@@ -41,6 +42,16 @@ export type GridViewData = {
 }
 
 export type Hover = { station: string; x: number; y: number } | null
+
+/** Where the cameras start, and who is told when the user moves them. */
+export type ViewMemory = {
+  /** Cameras to open at instead of the fitted ones: a view saved earlier. */
+  initial?: SavedView
+  /** Called when the user has finished moving a camera (a drag ends, a burst
+   *  of scrolling stops) and when the view is reset, with only the cameras the
+   *  user has moved. Not on every pointer move. */
+  onChange?: (view: SavedView) => void
+}
 
 export type GridRenderer = {
   setData(data: GridViewData): void
@@ -113,6 +124,8 @@ const DISTANCE_RANGE: [number, number] = [4, 300]
 /** Never below the map: nothing is drawn on its underside. */
 const ELEVATION_RANGE: [number, number] = [4, 90]
 const HOVER_RADIUS_PX = 14
+/** How long scrolling has to stop before a zoom counts as finished. */
+const WHEEL_SETTLE_MS = 300
 /** Share of the remaining height difference closed per frame. */
 const EASING = 0.14
 
@@ -142,6 +155,7 @@ export function createGridRenderer(
   container: HTMLElement,
   scene: Scene,
   onHover: (hover: Hover) => void,
+  memory: ViewMemory = {},
 ): GridRenderer {
   const painter = createGlPainter(scene, buildFieldMesh(scene))
 
@@ -177,13 +191,29 @@ export function createGridRenderer(
     assessed: false,
   }
 
-  // Cameras are created on the first draw, once the canvas has a size to fit.
-  let camera3D: Camera3D | null = null
-  let camera2D: Camera2D | null = null
+  // Cameras are created on the first draw, once the canvas has a size to fit,
+  // unless a saved view says where they were left.
+  let camera3D: Camera3D | null = memory.initial?.camera3D
+    ? structuredClone(memory.initial.camera3D)
+    : null
+  let camera2D: Camera2D | null = memory.initial?.camera2D
+    ? structuredClone(memory.initial.camera2D)
+    : null
   // Until the pointer has moved a camera it is still the opening view, and is
-  // refitted when the canvas changes size; after that it is the user's.
-  let moved3D = false
-  let moved2D = false
+  // refitted when the canvas changes size; after that it is the user's. A
+  // restored camera was the user's.
+  let moved3D = camera3D !== null
+  let moved2D = camera2D !== null
+  let wheelTimer = 0
+  let dragMoved = false
+
+  /** Tell `memory.onChange` where the cameras the user has moved are now. */
+  function remember(): void {
+    memory.onChange?.({
+      camera3D: moved3D && camera3D ? structuredClone(camera3D) : null,
+      camera2D: moved2D && camera2D ? structuredClone(camera2D) : null,
+    })
+  }
 
   const nBuses = scene.buses.length
   const islandOfBus = new Int16Array(nBuses)
@@ -534,6 +564,7 @@ export function createGridRenderer(
     // claims Ctrl-click for itself on some platforms.
     panning = event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey
     ;[lastX, lastY] = local(event)
+    dragMoved = false
     canvas.setPointerCapture(event.pointerId)
     canvas.style.cursor = 'grabbing'
     setHover(-1)
@@ -549,6 +580,7 @@ export function createGridRenderer(
     const dy = y - lastY
     lastX = x
     lastY = y
+    dragMoved = true
 
     if (mode === '2d') {
       if (!camera2D) return
@@ -582,6 +614,7 @@ export function createGridRenderer(
   }
 
   function onPointerUp(event: PointerEvent): void {
+    if (dragging && dragMoved) remember()
     dragging = false
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId)
@@ -608,6 +641,8 @@ export function createGridRenderer(
       moved3D = true
       camera3D.distance = clamp(camera3D.distance * factor, DISTANCE_RANGE)
     }
+    window.clearTimeout(wheelTimer)
+    wheelTimer = window.setTimeout(remember, WHEEL_SETTLE_MS)
     schedule()
   }
 
@@ -651,6 +686,7 @@ export function createGridRenderer(
       camera3D = null
       moved3D = false
     }
+    remember()
     schedule()
   }
 
@@ -749,6 +785,7 @@ export function createGridRenderer(
     destroy() {
       observer.disconnect()
       cancelAnimationFrame(frame)
+      window.clearTimeout(wheelTimer)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)
