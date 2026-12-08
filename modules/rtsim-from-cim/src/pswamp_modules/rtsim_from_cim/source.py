@@ -78,6 +78,7 @@ from pswamp_models.rtsim import (
 from pswamp_models.scada import AnalogReading, DiscreteReading, ScadaScan
 
 from .follow import COMMANDS, Controller, ControllerProcess
+from .loads import LoadNoiseSettings, parse_component
 from .pmu import read_measurements
 from .process import EngineProcess
 from .protection import ProtectionSettings
@@ -105,6 +106,12 @@ class RtsimFromCimSource(SourceModule):
         EnvSetting("OVERLOAD_TMS", "The overload curve's time multiplier (IEC standard inverse)", default="0.5", kind="float"),
         EnvSetting("SCADA_PERIOD", "Seconds of simulated time between two SCADA scans; 0: none", default="2", kind="float"),
         EnvSetting("CATCH_UP", "How many times real time a simulation behind its schedule runs to catch up", default="1.5", kind="float"),
+        EnvSetting("LOAD_NOISE", "Whether the loads wander randomly around their set-points: on or off", default="off"),
+        EnvSetting("LOAD_NOISE_ZONE", "The load noise's slow part shared by a zone (SubLoadArea): tau s:sigma", default="600:0.01"),
+        EnvSetting("LOAD_NOISE_SLOW", "The load noise's slow part of each load: tau s:sigma", default="600:0.01"),
+        EnvSetting("LOAD_NOISE_FAST", "The load noise's fast part of each load: tau s:sigma", default="10:0.003"),
+        EnvSetting("LOAD_NOISE_EVERY", "Seconds of simulated time between two settings of the loads", default="1", kind="float"),
+        EnvSetting("LOAD_NOISE_SEED", "The load noise's random seed; unset: a random one", kind="int"),
     )
 
     def __init__(
@@ -129,6 +136,17 @@ class RtsimFromCimSource(SourceModule):
             raise ValueError(f"SCADA_PERIOD ({self.settings.scada_period}) is 0 (no scans) or positive")
         if self.settings.catch_up < 1:
             raise ValueError(f"CATCH_UP ({self.settings.catch_up}) is 1 (never faster than real time) or more")
+        if self.settings.load_noise not in ("on", "off"):
+            raise ValueError(f"LOAD_NOISE is on or off, not {self.settings.load_noise!r}")
+        #: How the loads wander (``loads``).
+        self.load_noise = LoadNoiseSettings(
+            enabled=self.settings.load_noise == "on",
+            zone=parse_component("LOAD_NOISE_ZONE", self.settings.load_noise_zone),
+            slow=parse_component("LOAD_NOISE_SLOW", self.settings.load_noise_slow),
+            fast=parse_component("LOAD_NOISE_FAST", self.settings.load_noise_fast),
+            every=self.settings.load_noise_every,
+            seed=self.settings.load_noise_seed,
+        )
         self.protection = ProtectionSettings(
             enabled=self.settings.protection == "on",
             pickup=self.settings.overload_pickup,
@@ -188,7 +206,7 @@ class RtsimFromCimSource(SourceModule):
                 await asyncio.wait({starting}, timeout=max(0.0, (end - utcnow()).total_seconds()))
                 if not starting.done():
                     return
-            model, ids, measurements, events = await starting
+            model, ids, measurements, events, zones = await starting
             # The engine stamps its frames from when it is built: none can fall in a window closed by now.
             if end is not None and utcnow() >= end:
                 return
@@ -206,6 +224,8 @@ class RtsimFromCimSource(SourceModule):
                 scada_period=self.settings.scada_period,
                 events=events,
                 catch_up=self.settings.catch_up,
+                load_noise=self.load_noise,
+                zones=zones,
             )
             theirs = None  # the engine's process took it over
             steering = self._steering = _Steering(controller, graph, ids)
@@ -279,7 +299,7 @@ class RtsimFromCimSource(SourceModule):
         self._controller = Controller(repo, version, dt=self.settings.dt, protection=self.protection)
         self._controller.attach(link.send)
         built = self._controller.live.built  # the model less what is left out, and what to apply after
-        return built.model, self._controller.sim.ids, read_measurements(repo), built.events
+        return built.model, self._controller.sim.ids, read_measurements(repo), built.events, self._controller.zones
 
     async def _follow(self, steering: _Steering, link) -> None:
         """The graph followed, and the simulation's reports taken, from a thread of the server's process

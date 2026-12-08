@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = ["lazycim[tops]>=0.2.2", "pswamp-islanding-detection"]
 #
 # [tool.uv.sources]
@@ -17,9 +17,8 @@ goes through ``IslandingDetectionModule`` with a plain synchronous call.
 
     uv run modules/islanding-detection/examples/n44_line_trip_tops.py
 
-The script carries its own environment (the block at the top): LazyCIM needs
-Python 3.12, and the workspace is locked for 3.11, so it cannot be an extra of
-the module. The first run downloads the Nordic 44 files into LazyCIM's cache.
+The script carries its own environment (the block at the top), so it runs with
+``uv run`` alone. The first run downloads the Nordic 44 files into LazyCIM's cache.
 Nordic 44 is licensed CC BY-NC-SA 4.0 by Statnett SF.
 """
 

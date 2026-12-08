@@ -60,9 +60,9 @@ def test_a_year_is_read_from_any_instant_at_once():
     frames = source.read(target)
     first, second = next(frames), next(frames)
     assert time.perf_counter() - began < 0.1
-    assert first.timestamp == datetime(2026, 3, 14, 13, 5, 0, 50_000, tzinfo=UTC)
-    assert second.timestamp - first.timestamp == timedelta(milliseconds=50)
-    assert len(first.values) == 15 and first.header.data_rate == 20.0
+    assert first.timestamp == datetime(2026, 3, 14, 13, 5, 0, 40_000, tzinfo=UTC)
+    assert second.timestamp - first.timestamp == timedelta(milliseconds=20)
+    assert len(first.values) == 15 and first.header.data_rate == 50.0
 
 
 def test_the_default_outages_are_holes():

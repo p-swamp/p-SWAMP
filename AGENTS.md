@@ -778,6 +778,13 @@ permanent limit trips on an IEC standard inverse curve (`RTSIM_PROTECTION`, `_OV
 `_OVERLOAD_TMS`); each operation is a `SimEvent`, and its breakers `CimEdits`. The sample grid's
 machines have no governors, so after a disturbance its frequency is not brought back (ADR-014);
 a reset is.
+**Random load variations** (`RTSIM_LOAD_NOISE`, off by default, `loads.py`): every load wanders
+around its set-point, each zone (`SubLoadArea`) together, by livegridtwin's Ornstein-Uhlenbeck noise
+(`noise.py`, ported from that prototype; change both together). It runs in the engine's process as a
+**driver** (`bind(ps)` after each build, `update(sim)` before each frame: livegridtwin's
+`Twin.update(sim)`), and never reaches the graph. Nothing pulls the frequency back but the grid's
+governors, so it stays off in compose and k8s until a governed Nordic44 ships: stock Nordic44 and the
+sample grid have none, and with it they drift.
 The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running
@@ -946,8 +953,8 @@ raised, and the line-outage log names the two lines. The sample grid has no
 governors, so the two halves' frequencies then drift apart for as long as they are
 split.
 
-**Nothing happens on its own.** The live grid is steady until someone operates
-it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
+**Nothing happens on its own**, unless `RTSIM_LOAD_NOISE` is on (off by default, and in CI). The live
+grid is steady until someone operates it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
 a disturbance makes one and puts the grid back (`POST /api/cim-graph/reset`).
 
 ## Adding a p-SWAMP view
@@ -1497,6 +1504,18 @@ things worth knowing before extending it:
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
 
+The browser suite uses one worker locally as well as in CI: the grid-monitor
+and CIM graph specs operate and reset the same shared simulation, so running
+those files concurrently makes their results depend on each other's commands.
+
+On systems without apt, where Playwright cannot install its browser dependencies,
+pass `--chromium-path /absolute/path/to/chromium` to `pswamp test playwright` (or set
+`E2E_CHROMIUM_EXECUTABLE_PATH`). It uses that executable and skips browser and system
+dependency installation; npm dependencies are still installed when missing. Combine
+it with `--url` for a stack started separately with Podman. The default remains
+Playwright's bundled Chromium; an externally supplied version may not be compatible
+with the installed Playwright.
+
 **`uv run pswamp test load`** puts the PMU test streamer under load: levels of N
 concurrent clients, each with its own client id and so its own run, on the remote
 history, each checked against thresholds (every frame, no stalls, commands within
@@ -1645,7 +1664,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   built and `src/` is a plain source folder, not a packaging layout — `server.py`
   imports each app package by name because the working directory *is* `src/`, and
   a new backend api is just a new folder there (no new manifest, no new lockfile).
-  The root `.python-version` (and `app/server-python/.python-version`) pins local dev to Python 3.12, matching the
+  The root `.python-version` (and `app/server-python/.python-version`) pins local dev to Python 3.15, matching the
   image; without it `uv` would build the venv on whatever system Python is newest.
   Deliberately **no `[tool.ruff]` section** in `pyproject.toml`: ruff only treats
   the file as config when that section exists, so omitting it keeps the explicit
@@ -1854,14 +1873,14 @@ What has to hold in the `static-errorcheck` job:
   otherwise; Python itself comes from uv. Node must be **24**, matching the
   Dockerfile's `web-build` stage. `uv` (not `uvx`) is required since ruff comes
   from the locked `dev` dependency group.
-- **A real Python 3.12 must be on the runner *before* the check runs.** Passing
+- **A real Python 3.15 must be on the runner *before* the check runs.** Passing
   the preflight isn't enough: `uv lock --check` resolves against the project's
-  `requires-python` and wants 3.12 (per the root `.python-version`), and
+  `requires-python` and wants 3.15 (per the root `.python-version`), and
   it runs `--offline` so uv may not download one on demand. A runner with only a
-  newer python3 fails with *"No interpreter found for Python 3.12 … uv is set to
+  different python3 fails with *"No interpreter found for Python 3.15 … uv is set to
   offline mode"* — `py_compile` still passes, which makes it look like a lockfile
   problem when it is an interpreter problem. The workflow therefore runs
-  `uv python install 3.12` before running the check. Fix it there, not by
+  `uv python install 3.15` before running the check. Fix it there, not by
   dropping `--offline` from `pswamp check`: that flag keeps the pre-push hook
   off the network.
 - **Cache keys:** npm on `app/client-web/package-lock.json`, uv on the root

@@ -99,6 +99,11 @@ spec:
               value: http://$(PSWAMP_OXIGRAPH_HOST):7878
             - name: LAZYCIM_DATA_DIR
               value: /tmp/lazycim
+            # Random load variations in the live grid simulation (modules/rtsim-from-cim). Off: stock
+            # Nordic44 has no governors, and with none the frequency drifts away from 50 Hz. Overlays:
+            # set "on" with a grid (PSWAMP_CIM_PATH) whose machines have governors.
+            - name: RTSIM_LOAD_NOISE
+              value: "off"
           volumeMounts:
             - name: pmu-data
               mountPath: /etc/p-swamp/pmu
@@ -321,12 +326,28 @@ spec:
           ports:
             - name: http
               containerPort: 8100
-          readinessProbe:
-            httpGet:
-              path: /healthz
-              port: 8100
-            initialDelaySeconds: 2
+          startupProbe:
             periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 12
+            httpGet:
+              path: /health/live
+              port: 8100
+          livenessProbe:
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 3
+            httpGet:
+              path: /health/live
+              port: 8100
+          readinessProbe:
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+            successThreshold: 1
+            httpGet:
+              path: /health/ready
+              port: 8100
           resources:
             requests:
               cpu: "50m"
