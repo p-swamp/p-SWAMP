@@ -314,7 +314,7 @@ def test_a_case_edits_each_value_in_the_profile_that_held_it(grid, tmp_path):
 
 
 def test_a_store_filled_with_a_case_is_read_as_edited(grid, tmp_path):
-    store = Store(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
+    store = DevStore(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
     store.fill()
     loads = connect_reader(store=store).query(L.EnergyConsumers).to_dataframe(p=F.p)
     assert len(loads) > 0 and set(loads.p) == {123.0}
