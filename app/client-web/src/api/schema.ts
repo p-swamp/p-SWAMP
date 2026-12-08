@@ -2261,13 +2261,25 @@ export interface components {
              * @description Frames in the range.
              */
             frames: number;
-            /** Max Frequency Hz */
+            /**
+             * Max Frequency Hz
+             * @description Highest frequency of any station in the range.
+             */
             max_frequency_hz: number;
-            /** Mean Frequency Hz */
+            /**
+             * Mean Frequency Hz
+             * @description Mean frequency over the stations and the range.
+             */
             mean_frequency_hz: number;
-            /** Min Frequency Hz */
+            /**
+             * Min Frequency Hz
+             * @description Lowest frequency of any station in the range.
+             */
             min_frequency_hz: number;
-            /** Source */
+            /**
+             * Source
+             * @description The recording summarized: a history source of the pipeline.
+             */
             source: string;
             /**
              * Start

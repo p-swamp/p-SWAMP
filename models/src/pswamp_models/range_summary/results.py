@@ -16,13 +16,13 @@ __all__ = ["RangeSummary", "RangeSummaryResult"]
 
 
 class RangeSummary(BaseModel):
-    source: str
+    source: str = Field(description="The recording summarized: a history source of the pipeline.")
     start: datetime = Field(description="The range summarized: inclusive start, UTC.")
     end: datetime = Field(description="Exclusive end, UTC.")
     frames: int = Field(description="Frames in the range.")
-    min_frequency_hz: float
-    max_frequency_hz: float
-    mean_frequency_hz: float
+    min_frequency_hz: float = Field(description="Lowest frequency of any station in the range.")
+    max_frequency_hz: float = Field(description="Highest frequency of any station in the range.")
+    mean_frequency_hz: float = Field(description="Mean frequency over the stations and the range.")
 
 
 class RangeSummaryResult(ResultEnvelope[RangeSummary]):
