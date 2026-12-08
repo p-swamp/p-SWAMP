@@ -659,11 +659,13 @@ export interface components {
             /**
              * Name
              * @description The module's name.
+             * @example frame-stats
              */
             name: string;
             /**
              * Uuid
              * @description This instance's id.
+             * @example b1946ac92492d2347c6235b4d2611184
              */
             uuid: string;
         };
@@ -936,6 +938,7 @@ export interface components {
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -1069,6 +1072,7 @@ export interface components {
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -1264,6 +1268,7 @@ export interface components {
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -2301,6 +2306,7 @@ export interface components {
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;

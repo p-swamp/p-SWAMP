@@ -9,6 +9,8 @@
 - ``ErrorEvent``: something in a pipeline failed.
 - ``AlarmEvent`` and ``AppStatus``: a module's alarms, and the status behind them.
 - ``PipelineClosed``: a run stopped.
+- ``Field``: pydantic's, plus ``example=``; ``example_of`` assembles a message's example
+  from its fields' (``examples.py``).
 """
 
 from .alarms import AlarmEvent, AppStatus
@@ -16,6 +18,7 @@ from .command import Command
 from .control import ModuleStarted, PipelineClosed
 from .data_model import DataModel, sent_at, stamp_sent_at, topic_from_name
 from .errors import ErrorEvent
+from .examples import Field, MissingExample, example_of
 from .recordable import recordable_models
 from .results import AppIdentity, ResultEnvelope
 
@@ -26,9 +29,12 @@ __all__ = [
     "Command",
     "DataModel",
     "ErrorEvent",
+    "Field",
+    "MissingExample",
     "ModuleStarted",
     "PipelineClosed",
     "ResultEnvelope",
+    "example_of",
     "recordable_models",
     "sent_at",
     "stamp_sent_at",

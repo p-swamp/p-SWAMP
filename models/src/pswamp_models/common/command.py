@@ -26,9 +26,8 @@ from datetime import datetime
 from typing import ClassVar, Literal
 from uuid import uuid4
 
-from pydantic import Field
-
 from .data_model import DataModel, topic_from_name
+from .examples import Field
 from .utc import UTC
 
 __all__ = ["Command"]
@@ -49,12 +48,13 @@ class Command(DataModel):
     request_id: str = Field(
         default_factory=lambda: uuid4().hex,
         description="Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+        example="5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
     )
     timestamp: datetime | None = Field(
         default_factory=lambda: datetime.now(UTC),
         description="When it was issued. A receiver does not apply one that reaches it too long after.",
     )
-    client_id: str | None = Field(default=None, description="The client that issued it, if any.")
+    client_id: str | None = Field(default=None, description="The client that issued it, if any.", example="4812937")
 
     name: ClassVar[_Name] = _Name()
     #: A setting, not an action: a run sends the last one it saw again to a

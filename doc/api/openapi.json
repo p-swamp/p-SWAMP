@@ -142,11 +142,17 @@
         "properties": {
           "name": {
             "description": "The module's name.",
+            "examples": [
+              "frame-stats"
+            ],
             "title": "Name",
             "type": "string"
           },
           "uuid": {
             "description": "This instance's id.",
+            "examples": [
+              "b1946ac92492d2347c6235b4d2611184"
+            ],
             "title": "Uuid",
             "type": "string"
           }
@@ -603,6 +609,9 @@
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -828,6 +837,9 @@
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -1276,6 +1288,9 @@
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -3279,6 +3294,9 @@
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },

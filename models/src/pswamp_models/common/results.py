@@ -18,9 +18,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, ClassVar, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from .data_model import DataModel
+from .examples import Field
 
 __all__ = ["AppIdentity", "ResultEnvelope"]
 
@@ -28,8 +29,8 @@ __all__ = ["AppIdentity", "ResultEnvelope"]
 class AppIdentity(BaseModel):
     """Which module instance produced a result."""
 
-    name: str = Field(description="The module's name.")
-    uuid: str = Field(description="This instance's id.")
+    name: str = Field(description="The module's name.", example="frame-stats")
+    uuid: str = Field(description="This instance's id.", example="b1946ac92492d2347c6235b4d2611184")
 
 
 T = TypeVar("T", bound=BaseModel)
@@ -42,6 +43,6 @@ class ResultEnvelope(DataModel, Generic[T]):
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="The instant the result is about.")
     app: AppIdentity = Field(description="The module instance that produced the result.")
-    parameters: dict[str, Any] = Field(default_factory=dict, description="The module's settings.")
+    parameters: dict[str, Any] = Field(default_factory=dict, description="The module's settings.", example={})
     request_id: str | None = Field(default=None, description="Set when this result answers a command.")
     result: T = Field(description="The result body: what the module found.")
