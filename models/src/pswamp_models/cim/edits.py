@@ -45,4 +45,4 @@ class CimEdits(DataModel):
     cause: str = Field(description="Why, in the producer's words: 'command', 'protection', ...")
     sim_time: float | None = Field(default=None, description="When it happened on a simulation's clock, s.")
     request_id: str | None = Field(default=None, description="The command they answer, if any.")
-    edits: list[CimEdit] = Field(min_length=1)
+    edits: list[CimEdit] = Field(min_length=1, description="The edits, at least one; applied all or none.")
