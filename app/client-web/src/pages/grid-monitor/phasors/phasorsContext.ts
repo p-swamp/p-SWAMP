@@ -15,9 +15,9 @@ export type PhasorsValue = {
 }
 
 /**
- * The phasor socket, shared by the two views that read it: the phasor dock, and
- * the islanding alarm view, which draws the same phasors beside the frequencies
- * of the islands they belong to.
+ * The phasor socket, shared by the views that read it: the phasor dock (on
+ * Overview, and coloured by island on the islanding dashboard), and the grid
+ * view's voltage heat map.
  *
  * Split from the provider component so this module exports no component:
  * `react-refresh/only-export-components` is an error in this repo.

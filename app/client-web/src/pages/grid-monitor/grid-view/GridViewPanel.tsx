@@ -1,6 +1,7 @@
-import { lazy, Suspense, use, useEffect, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, use, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangleIcon,
+  ArrowLeftIcon,
   CheckCircle2Icon,
   LayersIcon,
   RotateCcwIcon,
@@ -14,12 +15,13 @@ import { cn } from '@/lib/utils'
 import { Panel } from '../Panel'
 import { useIslandingData } from '../islanding/islandingContext'
 import { useLineOutageData } from '../line-outage/lineOutageContext'
-import { islandColor, islandName, PLOT_BACKGROUND } from '../palette'
+import { PLOT_BACKGROUND } from '../palette'
 import { PhasorsContext } from '../phasors/phasorsContext'
 import { TimeWindowContext } from '../time-window/timeWindowContext'
 import type { PanelVariant } from '../variant'
 import { type FieldKind, FIELDS } from './field'
 import { createLiveValues, type LiveValues } from './liveValues'
+import { useMapOverlay } from './mapOverlay'
 import type { GridLayers, GridViewData, GridViewMode } from './renderer'
 import { loadMode, saveMode } from './savedView'
 import { buildScene } from './scene'
@@ -33,20 +35,15 @@ const GridView = lazy(() =>
   import('./GridView').then((module) => ({ default: module.GridView })),
 )
 
-/** The Qt view's layer names, in the order its layer dialog lists them. */
-const LAYER_LABELS: [keyof GridLayers, string][] = [
+/** The Qt view's layer names, in the order its layer dialog lists them. The
+ *  overlay's entry is named after the overlay, when there is one. */
+const LAYER_LABELS: [Exclude<keyof GridLayers, 'overlay'>, string][] = [
   ['busNames', 'Bus names'],
   ['buses', 'Buses'],
   ['lines', 'Lines'],
   ['countries', 'Countries'],
-  ['islanding', 'Islanding'],
   ['outages', 'Line outages'],
 ]
-
-/** How many of an island's stations the legend names before trailing off. A
- *  genuine island is a handful of stations; the detector can also briefly
- *  report half the grid as one, and that list would cover the map. */
-const MAX_STATIONS_NAMED = 6
 
 /** The colour scale under a field: red below the reference, blue above it,
  *  nothing at it — the Qt heat map's colour bar, laid on its side. */
@@ -93,7 +90,7 @@ const ALL_LAYERS: GridLayers = {
   lines: true,
   buses: true,
   busNames: true,
-  islanding: true,
+  overlay: true,
   outages: true,
 }
 
@@ -101,28 +98,35 @@ const ALL_LAYERS: GridLayers = {
  * The grid view — the central widget of p-SWAMP's Qt main window, and of this
  * one.
  *
- * It is the Qt view's base layers (countries, lines, buses, bus names) with the
- * two things its islanding alarm view and its line-outage layer paint over them
- * left permanently on: branches take the colour of the island they belong to,
- * each island floats above the map by how far its frequency is off nominal, and
- * a branch carrying no current is red. In Qt those appear when an operator opens
- * an alarm; here the grid is the first thing on screen, so it shows the split as
- * it happens rather than once someone has gone looking for it.
+ * It is the Qt view's base layers (countries, lines, buses, bus names) with two
+ * things left permanently on: each island floats above the map by how far its
+ * frequency is off nominal, and a branch carrying no current is red. In Qt those
+ * appear when an operator opens an alarm; here the grid is the first thing on
+ * screen, so it shows the split as it happens rather than once someone has gone
+ * looking for it.
+ *
+ * Colours are the active dashboard's business: it publishes a `MapOverlay`
+ * (branch colours, labels, a legend), and with none, as on Overview, the map is
+ * neutral. The islanding dashboard's overlay colours the islands.
  *
  * Three sockets meet here and none of them is this panel's own: islanding
- * decides the colours, line outage the red branches, and the measurement window
- * — when a provider for it is mounted — how high each island rides. It reports
- * the islanding socket's state as its own, since that is the one without which
- * the view says nothing an operator needs.
+ * decides how the islands ride (and the badge), line outage the red branches,
+ * and the measurement window — when a provider for it is mounted — the
+ * frequencies they ride at. It reports the islanding socket's state as its own,
+ * since that is the one without which the view says nothing an operator needs.
  */
 export function GridViewPanel({
   variant = 'dashboard',
+  toolbar,
 }: {
   variant?: PanelVariant
+  /** Controls of the window around the view, shown first in its title bar. */
+  toolbar?: ReactNode
 }) {
   const { model, failed } = useGridModel()
   const { state, status, connected } = useIslandingData()
   const outages = useLineOutageData()
+  const overlay = useMapOverlay()
   // Optional: a view mounted without the measurement window still draws, with
   // each island at the mean frequency the detector last reported for it.
   const timeWindow = use(TimeWindowContext)
@@ -133,6 +137,9 @@ export function GridViewPanel({
   const [layers, setLayers] = useState<GridLayers>(ALL_LAYERS)
   const [layersOpen, setLayersOpen] = useState(false)
   const [resetSignal, setResetSignal] = useState(0)
+  // A focus the dashboard asked for is on, and can be flown back from.
+  const [focused, setFocused] = useState(false)
+  const [backSignal, setBackSignal] = useState(0)
   // Off to begin with, as Qt's "Other layers" are.
   const [field, setField] = useState<FieldKind | null>(null)
   const [relief, setRelief] = useState(1)
@@ -152,7 +159,6 @@ export function GridViewPanel({
       islandOf,
       islandFreq,
       disconnected: new Set(disconnected ?? []),
-      assessed: islands !== undefined,
     }
   }, [islands, disconnected])
 
@@ -200,7 +206,7 @@ export function GridViewPanel({
   return (
     <Panel
       title="Grid view"
-      subtitle="The grid in the CIM graph, coloured by island and lifted by frequency"
+      subtitle="The grid in the CIM graph, lifted by frequency, with the dashboard's overlay"
       status={status}
       ready={ready}
       // The topology is static and fetched over HTTP, independently of the
@@ -211,6 +217,18 @@ export function GridViewPanel({
       contentClassName="overflow-hidden p-0"
       actions={
         <div className="flex items-center gap-1">
+          {toolbar}
+          {focused && (
+            <Button
+              size="xs"
+              variant="outline"
+              title="Back to the view before the dashboard's focus"
+              onClick={() => setBackSignal((n) => n + 1)}
+            >
+              <ArrowLeftIcon />
+              Back
+            </Button>
+          )}
           <div className="flex overflow-hidden rounded-md border">
             {(['3d', '2d'] as const).map((option) => (
               <button
@@ -288,9 +306,12 @@ export function GridViewPanel({
             <GridView
               scene={scene}
               data={data}
+              overlay={overlay}
               layers={layers}
               mode={mode}
               resetSignal={resetSignal}
+              backSignal={backSignal}
+              onFocusChange={setFocused}
               field={field}
               relief={relief}
               frequencies={frequencies}
@@ -325,6 +346,20 @@ export function GridViewPanel({
                   {label}
                 </label>
               ))}
+              {/* Named after what the dashboard draws; offered only while a
+                  dashboard draws something. */}
+              {overlay && (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={layers.overlay}
+                    onChange={(event) =>
+                      setLayers((current) => ({ ...current, overlay: event.target.checked }))
+                    }
+                  />
+                  {overlay.name}
+                </label>
+              )}
             </fieldset>
 
             {/* One at a time: two quantities spread over the same map are two
@@ -377,28 +412,28 @@ export function GridViewPanel({
           </div>
         )}
 
-        {/* The legend of the Qt alarm view's plots — "System", "Island 1" —
-            moved onto the grid, where the colours are. */}
-        <div className="pointer-events-none absolute bottom-2 left-3 space-y-0.5 text-xs">
-          {(islands ?? []).map((island) => (
-            <div key={island.index} className="flex items-center gap-2">
-              <span
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ background: islandColor(island.index) }}
-              />
-              <span className="font-medium">{islandName(island.index)}</span>
-              <span className="text-white/65 tabular-nums">
-                {island.stations.length} stations
-                {island.mean_freq !== null && ` · ${island.mean_freq.toFixed(3)} Hz`}
-              </span>
-              {island.index > 0 && (
-                <span className="font-mono text-white/65">
-                  {island.stations.slice(0, MAX_STATIONS_NAMED).join(', ')}
-                  {island.stations.length > MAX_STATIONS_NAMED && ', …'}
-                </span>
-              )}
-            </div>
-          ))}
+        {/* The overlay's legend, where its colours are: for the islanding
+            dashboard, the Qt alarm view's "System", "Island 1". */}
+        <div
+          className="pointer-events-none absolute bottom-2 left-3 space-y-0.5 text-xs"
+          aria-label="Map legend"
+        >
+          {layers.overlay &&
+            (overlay?.legend ?? []).map((item) => (
+              <div key={item.label} className="flex items-center gap-2">
+                <span
+                  className="size-2.5 shrink-0 rounded-full"
+                  style={{ background: item.color }}
+                />
+                <span className="font-medium">{item.label}</span>
+                {item.detail && (
+                  <span className="text-white/65 tabular-nums">{item.detail}</span>
+                )}
+                {item.names && (
+                  <span className="font-mono text-white/65">{item.names}</span>
+                )}
+              </div>
+            ))}
           {deadBranches > 0 && (
             <div className="flex items-center gap-2">
               <span className="h-0.5 w-2.5 shrink-0 bg-[#ff3f40]" />
@@ -408,12 +443,8 @@ export function GridViewPanel({
               </span>
             </div>
           )}
-          {islands === undefined && scene && (
-            <div className="text-white/60">
-              {ready
-                ? 'Waiting for the first assessment…'
-                : 'Grid shown uncoloured until the detector reports.'}
-            </div>
+          {islands === undefined && scene && ready && (
+            <div className="text-white/60">Waiting for the first assessment…</div>
           )}
         </div>
 

@@ -42,17 +42,16 @@ async function resetGrid(page: Page) {
     await page.request.post(`/api/cim-graph/reset?client_id=${SPEC_CLIENT}`)
 }
 
+/** The shell's docks, on every dashboard. */
 const DOCKS = [
     'Grid view',
     'Frequency',
     'Status',
     'Alarms',
-    'Voltage phasors',
-    'Line outages',
 ]
 
 const gridCanvas = (page: Page) =>
-    page.getByRole('img', { name: /grid, coloured by detected island/ })
+    page.getByRole('img', { name: 'The grid in the CIM graph' })
 
 /**
  * What the grid view is showing, as counts of its pixels. What a canvas shows
@@ -99,6 +98,9 @@ test.describe('Grid monitor', () => {
         for (const dock of DOCKS) {
             await expect(page.getByRole('region', { name: dock })).toBeVisible()
         }
+        // With no dashboard and no alarm open, the map has the window.
+        await expect(page.getByRole('region', { name: 'Line outages' })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Dashboard beside the map' })).toHaveCount(0)
         // A window, not a document: nothing on it is reached by scrolling the page.
         const overflow = await page.evaluate(
             () => document.documentElement.scrollHeight - window.innerHeight,
@@ -106,7 +108,7 @@ test.describe('Grid monitor', () => {
         expect(overflow).toBeLessThanOrEqual(0)
     })
 
-    test('opens six sockets, one per stream, however many views read them', async ({ page }) => {
+    test('opens five sockets, one per stream, however many views read them', async ({ page }) => {
         // Only the monitor's: under the Vite dev server the page also holds a
         // hot-reload socket, and every page holds the error tray's.
         const sockets: string[] = []
@@ -120,7 +122,6 @@ test.describe('Grid monitor', () => {
             '/api/app-status/ws',
             '/api/islanding/ws',
             '/api/line-outage/ws',
-            '/api/oscillations/ws',
             '/api/phasors/ws',
             '/api/time-window/ws',
         ])
@@ -210,10 +211,6 @@ test.describe('Grid monitor', () => {
     test('the frequency heat map colours an island as it splits off', async ({ page }) => {
         // The detector needs its 10 s window after the split, so this waits for real time to pass.
         test.setTimeout(120_000)
-        // The tinted area is the sample grid's four buses, a small patch of the
-        // fitted map, and the map shares the window's height with the
-        // dashboard under it: a taller window gives the count room.
-        await page.setViewportSize({ width: 1280, height: 1100 })
         await page.goto('/')
         const view = page.getByRole('region', { name: 'Grid view' })
 
@@ -269,6 +266,12 @@ test.describe('Grid monitor', () => {
         await expect(details.getByText('Detected by')).toBeVisible()
         await expect(details.getByRole('cell', { name: 'init', exact: true })).toBeVisible()
 
+        // The map flew to the island, and offers the way back.
+        const back = page.getByRole('region', { name: 'Grid view' }).getByRole('button', { name: 'Back' })
+        await expect(back).toBeVisible()
+        await back.click()
+        await expect(back).toBeHidden()
+
         // Operator actions land in the alarm's event log, pushed back down the socket.
         await details.getByRole('button', { name: 'Acknowledge' }).click()
         await expect(details.getByRole('cell', { name: 'acknowledge', exact: true })).toBeVisible()
@@ -282,6 +285,14 @@ test.describe('Grid monitor', () => {
         await expect(details).toBeHidden()
         await expect(page).toHaveURL(/\/islanding$/)
         await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
+
+        // The island colours and legend are the islanding dashboard's overlay:
+        // on the map here, and gone once Overview is showing.
+        const legend = page.getByRole('region', { name: 'Grid view' }).getByLabel('Map legend')
+        await expect(legend.getByText('Island 1', { exact: true })).toBeVisible()
+        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
+        await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
     })
 
     test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {
@@ -301,9 +312,28 @@ test.describe('Grid monitor', () => {
         await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
 
         await page.getByRole('link', { name: 'Monitor', exact: true }).click()
-        await expect(page.getByRole('region', { name: 'Line outages' })).toBeVisible()
+        await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
         await expect(gridCanvas(page)).toHaveCount(1)
         await expect(gridCanvas(page)).toHaveAttribute('data-e2e-mount', 'first')
+    })
+
+    test('the dashboard goes under the map or beside it, and the choice is kept', async ({ page }) => {
+        await page.goto('/islanding')
+        const map = page.getByRole('region', { name: 'Grid view' })
+        const islands = page.getByRole('region', { name: 'Islands' })
+        await expect(islands).toBeVisible()
+        const under = (await islands.boundingBox())!
+        expect(under.y).toBeGreaterThan((await map.boundingBox())!.y + 100)
+
+        await page.getByRole('button', { name: 'Dashboard beside the map' }).click()
+        await expect(islands).toBeVisible()
+        const mapBox = (await map.boundingBox())!
+        await expect.poll(async () => (await islands.boundingBox())!.x).toBeGreaterThanOrEqual(mapBox.x + mapBox.width)
+
+        await page.reload()
+        await expect(page.getByRole('button', { name: 'Dashboard beside the map' })).toHaveAttribute('aria-pressed', 'true')
+        await page.getByRole('button', { name: 'Dashboard under the map' }).click()
+        await expect(page.getByRole('button', { name: 'Dashboard under the map' })).toHaveAttribute('aria-pressed', 'true')
     })
 
     test('a panel that is not a dashboard opens full size from its expand icon', async ({ page }) => {
