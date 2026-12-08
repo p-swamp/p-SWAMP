@@ -11,6 +11,19 @@
             "title": "App Uuid",
             "type": "string"
           },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none.",
+            "title": "Dashboard"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/pswamp_web__wire__AlarmEvent"
@@ -27,6 +40,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing.",
+            "title": "Subject"
           },
           "t_end": {
             "anyOf": [
@@ -124,6 +163,19 @@
           "app_name": {
             "title": "App Name",
             "type": "string"
+          },
+          "dashboard": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The slug of the dashboard that shows this module (`/<slug>`); null if none.",
+            "title": "Dashboard"
           },
           "received_at": {
             "title": "Received At",
@@ -2343,6 +2395,284 @@
         "title": "LoadStepBody",
         "type": "object"
       },
+      "OscillationEstimates": {
+        "description": "The N4SID estimates of the latest horizon: electromechanical, positive frequency only, one\nentry per eigenvalue, oldest first. Columns rather than rows, since there are hundreds.",
+        "properties": {
+          "amplitude": {
+            "description": "Amplitude at the end of its window [Hz]; null when unknown.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Amplitude",
+            "type": "array"
+          },
+          "damping": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Damping",
+            "type": "array"
+          },
+          "frequency_hz": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Frequency Hz",
+            "type": "array"
+          },
+          "t": {
+            "description": "End of the window each was identified from [epoch s].",
+            "items": {
+              "type": "number"
+            },
+            "title": "T",
+            "type": "array"
+          }
+        },
+        "required": [
+          "t",
+          "frequency_hz",
+          "damping",
+          "amplitude"
+        ],
+        "title": "OscillationEstimates",
+        "type": "object"
+      },
+      "OscillationMode": {
+        "description": "One mode of the mode bank, as the oscillations panel draws it.",
+        "properties": {
+          "active": {
+            "description": "Found at the bank's latest update; false: dormant, its latest values kept.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "damping": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Damping ratio (0.05 is 5 %).",
+            "title": "Damping"
+          },
+          "excitation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "|z|: the mode's oscillation amplitude now [Hz].",
+            "title": "Excitation"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "number"
+          },
+          "frequency_hz": {
+            "title": "Frequency Hz",
+            "type": "number"
+          },
+          "id": {
+            "description": "The mode's id: kept while the bank follows the mode, never reused.",
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_seen": {
+            "title": "Last Seen",
+            "type": "number"
+          },
+          "level": {
+            "enum": [
+              "OK",
+              "Alert",
+              "Emergency"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "shape_angle_deg": {
+            "description": "Per channel of `stations` [deg]; null where never estimated.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Shape Angle Deg",
+            "type": "array"
+          },
+          "shape_magnitude": {
+            "description": "Per channel of `stations`, largest 1; null where never estimated.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Shape Magnitude",
+            "type": "array"
+          },
+          "tentative": {
+            "description": "Found from the latest seconds of estimates only; at most an Alert.",
+            "title": "Tentative",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "frequency_hz",
+          "damping",
+          "excitation",
+          "level",
+          "active",
+          "tentative",
+          "first_seen",
+          "last_seen",
+          "shape_magnitude",
+          "shape_angle_deg"
+        ],
+        "title": "OscillationMode",
+        "type": "object"
+      },
+      "OscillationState": {
+        "description": "The mode bank and the N4SID estimates it clusters. Sent whole: it changes about once a second,\nand the estimates are a few hundred numbers, not a measurement window.",
+        "properties": {
+          "app_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "App Name"
+          },
+          "app_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The mode bank's instance.",
+            "title": "App Uuid"
+          },
+          "damping_alert": {
+            "default": 0.05,
+            "description": "An excited mode damped below this is an Alert.",
+            "title": "Damping Alert",
+            "type": "number"
+          },
+          "damping_emergency": {
+            "default": 0.03,
+            "description": "An excited mode damped below this is an Emergency.",
+            "title": "Damping Emergency",
+            "type": "number"
+          },
+          "estimates": {
+            "$ref": "#/components/schemas/OscillationEstimates",
+            "default": {
+              "amplitude": [],
+              "damping": [],
+              "frequency_hz": [],
+              "t": []
+            }
+          },
+          "horizon": {
+            "default": 120.0,
+            "description": "Seconds of estimates the bank clusters, and the panel keeps.",
+            "title": "Horizon",
+            "type": "number"
+          },
+          "modes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OscillationMode"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "stations": {
+            "default": [],
+            "description": "The station of each mode shape entry.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stations",
+            "type": "array"
+          },
+          "status": {
+            "default": "OK",
+            "enum": [
+              "OK",
+              "Alert",
+              "Emergency"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "t": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The bank's latest result [epoch s].",
+            "title": "T"
+          },
+          "type": {
+            "const": "state",
+            "default": "state",
+            "title": "Type",
+            "type": "string"
+          },
+          "window_length": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The N4SID window [s].",
+            "title": "Window Length"
+          }
+        },
+        "title": "OscillationState",
+        "type": "object"
+      },
       "Phasor": {
         "properties": {
           "ang": {
@@ -3037,14 +3367,15 @@
         "type": "object"
       },
       "SimEvent": {
-        "description": "A disturbance injected, or a protection operating: announced, never written to CIM.",
+        "description": "A disturbance injected, a protection operating, or a scenario's event: announced, never written\nto CIM.",
         "properties": {
           "cause": {
-            "description": "Why.",
+            "description": "Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.",
             "enum": [
               "command",
               "disturbance",
-              "protection"
+              "protection",
+              "scenario"
             ],
             "title": "Cause",
             "type": "string"
@@ -3388,6 +3719,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "title": "Subject"
           },
           "timestamp": {
             "description": "The assessment the event comes from, in message time.",
@@ -4978,6 +5335,10 @@
       "name": "line-outage"
     },
     {
+      "description": "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
+      "name": "oscillations"
+    },
+    {
       "description": "Voltage phasors, referred to a rotating reference. Only downstream snapshots, no upstream commands to it yet.",
       "name": "phasors"
     },
@@ -5042,6 +5403,14 @@
         "$ref": "#/components/schemas/LineOutageLog"
       },
       "path": "/api/line-outage/ws"
+    },
+    {
+      "app": "oscillations",
+      "direction": "server-to-client",
+      "message": {
+        "$ref": "#/components/schemas/OscillationState"
+      },
+      "path": "/api/oscillations/ws"
     },
     {
       "app": "phasors",

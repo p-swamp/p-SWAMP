@@ -5,7 +5,7 @@ edit here. For each one:
 
 * importing its package (every submodule of it) in a fresh interpreter, started
   from a neutral directory with no ``PYTHONPATH`` as a worker is, loads nothing
-  from the web backend or the desktop package, and nothing outside the stdlib,
+  from the web backend, and nothing outside the stdlib,
   the core, the models, its own package and its declared dependencies;
 * its folder holds only module code and its documentation: ``src/``,
   ``tests/``, ``examples/``, ``README.md``, ``pyproject.toml``, and optionally
@@ -39,8 +39,9 @@ FORBIDDEN = {"fastapi", "starlette", "uvicorn", "server", "shared", "pswamp_web"
 # Every module may use these: the core and the models are its declared base.
 BASE = {"pswamp_core", "pswamp_models"}
 # What a declared dependency imports when it happens to be installed, though it
-# does not require it: httpx loads its command line (click, rich, pygments) if present.
-OPTIONAL_IMPORTS = {"httpx": {"click", "pygments", "rich"}}
+# does not require it: httpx loads its command line (click, rich, pygments) if present,
+# and numpy's f2py, which scipy.linalg imports, loads charset_normalizer if present.
+OPTIONAL_IMPORTS = {"httpx": {"click", "pygments", "rich"}, "numpy": {"charset_normalizer"}}
 
 # Run in the fresh interpreter: import the package and every submodule of it,
 # then report the top-level names that the import added to sys.modules.

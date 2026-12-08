@@ -1,4 +1,3 @@
-import { ISLAND_COLORS } from '../palette'
 import {
   type Camera2D,
   type Camera3D,
@@ -10,17 +9,19 @@ import {
 } from './camera'
 import { buildFieldMesh, type FieldKind, FIELDS } from './field'
 import { type BranchStyle, createGlPainter } from './glPainter'
+import type { MapOverlay, OverlayArrow } from './mapOverlay'
+import type { SavedView } from './savedView'
 import type { Scene, SceneBranch } from './scene'
 
 /** The Qt grid view's layers. The first four are its "Base layers", on by
- *  default there too; the last two are what its islanding alarm view and its
- *  "Line outages" layer paint over them. */
+ *  default there too; `overlay` is what the active dashboard paints over them
+ *  (`MapOverlay`), and `outages` the Qt "Line outages" layer. */
 export type GridLayers = {
   countries: boolean
   lines: boolean
   buses: boolean
   busNames: boolean
-  islanding: boolean
+  overlay: boolean
   outages: boolean
 }
 
@@ -35,15 +36,27 @@ export type GridViewData = {
   /** Names of the branches carrying no current: the ones that have tripped,
    *  and the ones a trip has left with nothing to carry. */
   disconnected: Set<string>
-  /** False until the detector has reported, so a view can tell "one system"
-   *  from "not assessed yet" — the maps above are empty in both cases. */
-  assessed: boolean
 }
 
 export type Hover = { station: string; x: number; y: number } | null
 
+/** Where the cameras start, and who is told when the user moves them. */
+export type ViewMemory = {
+  /** Cameras to open at instead of the fitted ones: a view saved earlier. */
+  initial?: SavedView
+  /** Called when the user has finished moving a camera (a drag ends, a burst
+   *  of scrolling stops) and when the view is reset, with only the cameras the
+   *  user has moved. Not on every pointer move. */
+  onChange?: (view: SavedView) => void
+  /** Called when a focus starts or ends: the view shows a way back while one
+   *  is on. */
+  onFocusChange?: (focused: boolean) => void
+}
+
 export type GridRenderer = {
   setData(data: GridViewData): void
+  /** The active dashboard's overlay, or null for the base grid alone. */
+  setOverlay(overlay: MapOverlay | null): void
   /** Each station's present frequency in Hz, or null when no stream supplies
    *  one. Cheap to call at the stream's rate: it redraws only if a bus moves. */
   setFrequencies(frequencies: Map<string, number> | null): void
@@ -58,8 +71,12 @@ export type GridRenderer = {
   setField(field: FieldKind | null, relief: number): void
   setLayers(layers: GridLayers): void
   setMode(mode: GridViewMode): void
-  /** Back to the opening view of the current mode. */
+  /** Back to the opening view of the current mode. Ends a focus. */
   resetView(): void
+  /** Fly the camera to fit these stations, once per `key`. */
+  focus(key: string, stations: string[]): void
+  /** Fly back to where the camera was before the focus. */
+  unfocus(): void
   destroy(): void
 }
 
@@ -104,6 +121,12 @@ const DISCONNECTED = '#ff0000'
 const NAME_3D = '#ffffff'
 const NAME_2D = '#7f7f7f'
 const FONT = '12px "Geist Variable", ui-sans-serif, system-ui, sans-serif'
+/** The longest overlay arrow, as a share of the map's diagonal: long enough to
+ *  read an angle from, short enough that neighbours' arrows rarely cross. */
+const ARROW_SHARE = 0.06
+/** The arrowhead's barbs, in pixels and degrees off the shaft. */
+const ARROW_HEAD_PX = 7
+const ARROW_HEAD_DEG = 28
 
 // --- interaction, after GLViewWidget ----------------------------------------
 
@@ -113,8 +136,15 @@ const DISTANCE_RANGE: [number, number] = [4, 300]
 /** Never below the map: nothing is drawn on its underside. */
 const ELEVATION_RANGE: [number, number] = [4, 90]
 const HOVER_RADIUS_PX = 14
+/** How long scrolling has to stop before a zoom counts as finished. */
+const WHEEL_SETTLE_MS = 300
 /** Share of the remaining height difference closed per frame. */
 const EASING = 0.14
+/** How long the camera takes to fly to a focus and back. */
+const FLIGHT_MS = 700
+/** A focus shows at least this share of the map's diagonal around its buses,
+ *  so that one bus, or two close together, are not filled to the edges. */
+const FOCUS_MIN_SHARE = 0.12
 
 function clamp(value: number, [low, high]: [number, number]): number {
   return Math.min(high, Math.max(low, value))
@@ -142,6 +172,7 @@ export function createGridRenderer(
   container: HTMLElement,
   scene: Scene,
   onHover: (hover: Hover) => void,
+  memory: ViewMemory = {},
 ): GridRenderer {
   const painter = createGlPainter(scene, buildFieldMesh(scene))
 
@@ -152,7 +183,7 @@ export function createGridRenderer(
     container.append(layer)
   }
   canvas.setAttribute('role', 'img')
-  canvas.setAttribute('aria-label', 'The grid, coloured by detected island')
+  canvas.setAttribute('aria-label', 'The grid in the CIM graph')
   overlay.style.pointerEvents = 'none'
   overlay.setAttribute('aria-hidden', 'true')
   const context = overlay.getContext('2d')
@@ -167,23 +198,38 @@ export function createGridRenderer(
     lines: true,
     buses: true,
     busNames: true,
-    islanding: true,
+    overlay: true,
     outages: true,
   }
   let data: GridViewData = {
     islandOf: new Map(),
     islandFreq: new Map(),
     disconnected: new Set(),
-    assessed: false,
   }
 
-  // Cameras are created on the first draw, once the canvas has a size to fit.
-  let camera3D: Camera3D | null = null
-  let camera2D: Camera2D | null = null
+  // Cameras are created on the first draw, once the canvas has a size to fit,
+  // unless a saved view says where they were left.
+  let camera3D: Camera3D | null = memory.initial?.camera3D
+    ? structuredClone(memory.initial.camera3D)
+    : null
+  let camera2D: Camera2D | null = memory.initial?.camera2D
+    ? structuredClone(memory.initial.camera2D)
+    : null
   // Until the pointer has moved a camera it is still the opening view, and is
-  // refitted when the canvas changes size; after that it is the user's.
-  let moved3D = false
-  let moved2D = false
+  // refitted when the canvas changes size; after that it is the user's. A
+  // restored camera was the user's.
+  let moved3D = camera3D !== null
+  let moved2D = camera2D !== null
+  let wheelTimer = 0
+  let dragMoved = false
+
+  /** Tell `memory.onChange` where the cameras the user has moved are now. */
+  function remember(): void {
+    memory.onChange?.({
+      camera3D: moved3D && camera3D ? structuredClone(camera3D) : null,
+      camera2D: moved2D && camera2D ? structuredClone(camera2D) : null,
+    })
+  }
 
   const nBuses = scene.buses.length
   const islandOfBus = new Int16Array(nBuses)
@@ -207,8 +253,12 @@ export function createGridRenderer(
   let stylesStale = true
   // Where the surface's corner anchors ride: at "no deviation".
   let anchorHeight = NETWORK_Z
-  // True while the detector reports anything besides the main system.
-  let split = false
+  // The overlay, per bus and per branch: what colours a branch.
+  const busColor: (string | null)[] = new Array<string | null>(scene.buses.length).fill(null)
+  const busEmphasis = new Float32Array(scene.buses.length)
+  let branchColors = new Map<string, string>()
+  const busArrow: (OverlayArrow | null)[] = new Array<OverlayArrow | null>(scene.buses.length).fill(null)
+  const tip: [number, number] = [0, 0]
   let frame = 0
   let hovered = -1
   const point: [number, number] = [0, 0]
@@ -226,12 +276,30 @@ export function createGridRenderer(
     ].flat(),
   )
 
-  /** Screen bounds of everything to be shown, `[left, top, right, bottom]`, or
-   *  null if any of it is behind the camera. */
-  function projectedBounds(project: Projector): [number, number, number, number] | null {
-    const bounds: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
+  // The diagonal of what the opening view fits, in world units: the map, not
+  // only the buses, which on a small grid are a few kilometres apart. Overlay
+  // arrows and a focus's least extent are sized by it.
+  const mapDiagonal = (() => {
+    let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
     for (let i = 0; i < fitPoints.length; i += 3) {
-      if (!project(fitPoints[i], fitPoints[i + 1], fitPoints[i + 2], point)) return null
+      minX = Math.min(minX, fitPoints[i])
+      maxX = Math.max(maxX, fitPoints[i])
+      minY = Math.min(minY, fitPoints[i + 1])
+      maxY = Math.max(maxY, fitPoints[i + 1])
+    }
+    return Math.hypot(maxX - minX, maxY - minY)
+  })()
+  const arrowLength = ARROW_SHARE * mapDiagonal
+
+  /** Screen bounds of `points` (flat `[x, y, z, …]`), `[left, top, right,
+   *  bottom]`, or null if any of them is behind the camera. */
+  function projectedBounds(
+    project: Projector,
+    points: Float32Array = fitPoints,
+  ): [number, number, number, number] | null {
+    const bounds: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < points.length; i += 3) {
+      if (!project(points[i], points[i + 1], points[i + 2], point)) return null
       bounds[0] = Math.min(bounds[0], point[0])
       bounds[1] = Math.min(bounds[1], point[1])
       bounds[2] = Math.max(bounds[2], point[0])
@@ -242,11 +310,17 @@ export function createGridRenderer(
 
   function openingCamera3D(): Camera3D {
     const { minX, maxX, minY, maxY } = scene.bounds
-    const camera: Camera3D = {
+    return fitCamera3D(fitPoints, {
       ...OPENING_VIEW,
       center: [(minX + maxX) / 2, (minY + maxY) / 2, 0],
       distance: DISTANCE_RANGE[1],
-    }
+    })
+  }
+
+  /** `start`, moved and aimed so that `points` fill the view inside the
+   *  margins, its angles kept. */
+  function fitCamera3D(points: Float32Array, start: Camera3D): Camera3D {
+    const camera: Camera3D = { ...start, center: [...start.center] }
     const inner = {
       left: FIT_MARGIN.left,
       top: FIT_MARGIN.top,
@@ -255,7 +329,7 @@ export function createGridRenderer(
     }
     const fitsFrom = (distance: number): boolean => {
       camera.distance = distance
-      const bounds = projectedBounds(projector3D(camera, width, height))
+      const bounds = projectedBounds(projector3D(camera, width, height), points)
       return (
         bounds !== null &&
         bounds[0] >= inner.left &&
@@ -281,7 +355,7 @@ export function createGridRenderer(
     const tilt = Math.sin((camera.elevation * Math.PI) / 180)
     for (let round = 0; round < 6; round++) {
       camera.distance = closestThatFits()
-      const bounds = projectedBounds(projector3D(camera, width, height))
+      const bounds = projectedBounds(projector3D(camera, width, height), points)
       if (!bounds) break
       const perPixel = camera.distance / focalLength(camera, width)
       const offCentreX = (bounds[0] + bounds[2]) / 2 - (inner.left + inner.right) / 2
@@ -296,18 +370,23 @@ export function createGridRenderer(
   }
 
   function openingCamera2D(): Camera2D {
+    return fitCamera2D(fitPoints)
+  }
+
+  /** The 2D camera that fits `points` inside the margins. */
+  function fitCamera2D(points: Float32Array): Camera2D {
     let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
-    for (let i = 0; i < fitPoints.length; i += 3) {
-      minX = Math.min(minX, fitPoints[i])
-      maxX = Math.max(maxX, fitPoints[i])
-      minY = Math.min(minY, fitPoints[i + 1])
-      maxY = Math.max(maxY, fitPoints[i + 1])
+    for (let i = 0; i < points.length; i += 3) {
+      minX = Math.min(minX, points[i])
+      maxX = Math.max(maxX, points[i])
+      minY = Math.min(minY, points[i + 1])
+      maxY = Math.max(maxY, points[i + 1])
     }
     const innerWidth = width - FIT_MARGIN.left - FIT_MARGIN.right
     const innerHeight = height - FIT_MARGIN.top - FIT_MARGIN.bottom
     const scale = Math.max(
       1,
-      Math.min(innerWidth / (maxX - minX), innerHeight / (maxY - minY)),
+      Math.min(2000, innerWidth / (maxX - minX), innerHeight / (maxY - minY)),
     )
     // The map's centre goes to the centre of what the margins leave, which is
     // not the centre of the canvas.
@@ -318,6 +397,125 @@ export function createGridRenderer(
       ],
       scale,
     }
+  }
+
+  // --- focus ----------------------------------------------------------------
+
+  // The cameras from before the focus, while one is on; null otherwise.
+  let beforeFocus: {
+    camera3D: Camera3D | null
+    camera2D: Camera2D | null
+    moved3D: boolean
+    moved2D: boolean
+  } | null = null
+  let focusKey: string | null = null
+  // Asked for before the canvas had a size to fit to: applied on first draw.
+  let pendingFocus: string[] | null = null
+  let flight: {
+    start: number
+    from3D: Camera3D | null
+    to3D: Camera3D | null
+    from2D: Camera2D | null
+    to2D: Camera2D | null
+  } | null = null
+
+  /** Points framing `stations`, padded to a minimum extent around them, and
+   *  the middle of them on the network plane. */
+  function focusPoints(
+    stations: string[],
+  ): { points: Float32Array; center: [number, number, number] } | null {
+    const indices = stations
+      .map((station) => scene.busIndex.get(station.trim()))
+      .filter((index): index is number => index !== undefined)
+    if (indices.length === 0) return null
+    const xs = indices.map((i) => scene.buses[i].x)
+    const ys = indices.map((i) => scene.buses[i].y)
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2
+    const half = Math.max(
+      (Math.max(...xs) - Math.min(...xs)) / 2,
+      (Math.max(...ys) - Math.min(...ys)) / 2,
+      (FOCUS_MIN_SHARE * mapDiagonal) / 2,
+    )
+    const points: number[] = []
+    for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      points.push(cx + dx * half, cy + dy * half, NETWORK_Z)
+    }
+    indices.forEach((i) => points.push(scene.buses[i].x, scene.buses[i].y, height3D[i]))
+    return { points: new Float32Array(points), center: [cx, cy, NETWORK_Z] }
+  }
+
+  function startFocus(stations: string[]): void {
+    const framed = focusPoints(stations)
+    if (!framed) return
+    camera3D ??= openingCamera3D()
+    camera2D ??= openingCamera2D()
+    if (!beforeFocus) {
+      beforeFocus = {
+        camera3D: moved3D ? structuredClone(camera3D) : null,
+        camera2D: moved2D ? structuredClone(camera2D) : null,
+        moved3D,
+        moved2D,
+      }
+      memory.onFocusChange?.(true)
+    }
+    // Aimed at the focus to begin with: from the whole map's centre, close in,
+    // the buses would be behind the camera and the fit would not find them.
+    const { points, center } = framed
+    fly(fitCamera3D(points, { ...camera3D, center }), fitCamera2D(points))
+  }
+
+  /** Animate both cameras to these; marks them the user's, so that a resize
+   *  does not refit them. */
+  function fly(to3D: Camera3D, to2D: Camera2D): void {
+    flight = {
+      start: performance.now(),
+      from3D: camera3D ? structuredClone(camera3D) : null,
+      to3D,
+      from2D: camera2D ? structuredClone(camera2D) : null,
+      to2D,
+    }
+    moved3D = true
+    moved2D = true
+    schedule()
+  }
+
+  /** Move the cameras along the flight. True while it is not over. */
+  function stepFlight(now: number): boolean {
+    if (!flight) return false
+    const t = Math.min(1, (now - flight.start) / FLIGHT_MS)
+    const k = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+    const lerp = (a: number, b: number) => a + (b - a) * k
+    const { from3D, to3D, from2D, to2D } = flight
+    if (from3D && to3D) {
+      // The short way round.
+      const turn = ((((to3D.azimuth - from3D.azimuth) % 360) + 540) % 360) - 180
+      camera3D = {
+        ...to3D,
+        center: [
+          lerp(from3D.center[0], to3D.center[0]),
+          lerp(from3D.center[1], to3D.center[1]),
+          lerp(from3D.center[2], to3D.center[2]),
+        ],
+        distance: Math.exp(lerp(Math.log(from3D.distance), Math.log(to3D.distance))),
+        elevation: lerp(from3D.elevation, to3D.elevation),
+        azimuth: from3D.azimuth + turn * k,
+      }
+    } else if (to3D) camera3D = to3D
+    if (from2D && to2D) {
+      camera2D = {
+        center: [lerp(from2D.center[0], to2D.center[0]), lerp(from2D.center[1], to2D.center[1])],
+        scale: Math.exp(lerp(Math.log(from2D.scale), Math.log(to2D.scale))),
+      }
+    } else if (to2D) camera2D = to2D
+    if (t >= 1) flight = null
+    return flight !== null
+  }
+
+  function endFocus(): void {
+    if (!beforeFocus) return
+    beforeFocus = null
+    memory.onFocusChange?.(false)
   }
 
   // --- drawing --------------------------------------------------------------
@@ -357,15 +555,14 @@ export function createGridRenderer(
 
   function branchColor(from: number, to: number, name: string): string {
     if (layers.outages && data.disconnected.has(name)) return DISCONNECTED
-    // Island colours only while there is an island to tell apart. An intact
-    // grid is drawn as the Qt base layer draws it; the palette comes in when
-    // the grid splits, as it does there when an islanding alarm is opened.
-    if (layers.islanding && split) {
-      // A branch between two islands takes the later one's colour, which is the
-      // order the Qt view paints them in.
-      return ISLAND_COLORS[
-        Math.max(islandOfBus[from], islandOfBus[to]) % ISLAND_COLORS.length
-      ]
+    if (layers.overlay) {
+      // The branch's own colour first; otherwise its buses', and between two
+      // coloured buses the one with the higher emphasis.
+      const own = branchColors.get(name.trim())
+      if (own) return own
+      const [a, b] = [busColor[from], busColor[to]]
+      if (a && b) return busEmphasis[to] > busEmphasis[from] ? b : a
+      if (a || b) return (a ?? b)!
     }
     return mode === '3d' ? LINE_3D : LINE_2D
   }
@@ -380,6 +577,12 @@ export function createGridRenderer(
     const flat = mode === '2d'
     camera3D ??= openingCamera3D()
     camera2D ??= openingCamera2D()
+    if (pendingFocus) {
+      const stations = pendingFocus
+      pendingFocus = null
+      startFocus(stations)
+      return
+    }
     const project = flat
       ? projector2D(camera2D, width, height)
       : projector3D(camera3D, width, height)
@@ -423,6 +626,8 @@ export function createGridRenderer(
       })
     }
 
+    if (layers.overlay) drawArrows(project)
+
     if (hovered >= 0 && !Number.isNaN(busScreen[2 * hovered])) {
       ctx.beginPath()
       ctx.arc(busScreen[2 * hovered], busScreen[2 * hovered + 1], 5, 0, 2 * Math.PI)
@@ -430,6 +635,45 @@ export function createGridRenderer(
       ctx.lineWidth = 1.5
       ctx.stroke()
     }
+  }
+
+  /**
+   * The overlay's arrows. On the 2D canvas rather than in GL: each is a line
+   * between two projected points of the map plane at the bus's height, so in
+   * 3D it lies flat and is foreshortened with the map, and its head is drawn
+   * in screen space, the same size at any zoom.
+   */
+  function drawArrows(project: Projector): void {
+    ctx.lineWidth = 2
+    ctx.lineCap = 'round'
+    scene.buses.forEach((bus, i) => {
+      const arrow = busArrow[i]
+      if (!arrow || Number.isNaN(busScreen[2 * i])) return
+      const length = Math.min(1, Math.max(0, arrow.magnitude)) * arrowLength
+      const angle = (arrow.angleDeg * Math.PI) / 180
+      const x = bus.x + length * Math.cos(angle)
+      const y = bus.y + length * Math.sin(angle)
+      if (!project(x, y, height3D[i], tip)) return
+      const [x0, y0] = [busScreen[2 * i], busScreen[2 * i + 1]]
+      const shaft = Math.hypot(tip[0] - x0, tip[1] - y0)
+      if (shaft < 1) return
+      // The barbs point back along the shaft as it appears on screen.
+      const back = Math.atan2(y0 - tip[1], x0 - tip[0])
+      const barb = Math.min(ARROW_HEAD_PX, shaft * 0.4)
+      const spread = (ARROW_HEAD_DEG * Math.PI) / 180
+      ctx.strokeStyle = arrow.color
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(tip[0], tip[1])
+      for (const side of [-1, 1]) {
+        ctx.moveTo(tip[0], tip[1])
+        ctx.lineTo(
+          tip[0] + barb * Math.cos(back + side * spread),
+          tip[1] + barb * Math.sin(back + side * spread),
+        )
+      }
+      ctx.stroke()
+    })
   }
 
   /** Move every bus part of the way to its target height. True while any of
@@ -450,11 +694,12 @@ export function createGridRenderer(
 
   function schedule(): void {
     if (frame) return
-    frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame((now) => {
       frame = 0
+      const flying = stepFlight(now)
       const moving = mode === '3d' && ease()
       draw()
-      if (moving) schedule()
+      if (moving || flying) schedule()
     })
   }
 
@@ -480,10 +725,8 @@ export function createGridRenderer(
 
   /** Work out where every bus should be. True if any of them has to move. */
   function retarget(): boolean {
-    split = false
     scene.buses.forEach((bus, i) => {
       islandOfBus[i] = data.islandOf.get(bus.name) ?? 0
-      if (islandOfBus[i] > 0) split = true
     })
     const frequencies = islandFrequencies()
     // With a field on, a bus rides at its own value, so that the surface
@@ -506,7 +749,7 @@ export function createGridRenderer(
       } else {
         const frequency = frequencies.get(islandOfBus[i])
         targetHeight[i] =
-          layers.islanding && frequency !== undefined
+          frequency !== undefined
             ? NETWORK_Z + (frequency - NOMINAL_HZ) * LIFT_PER_HZ
             : NETWORK_Z
       }
@@ -534,6 +777,9 @@ export function createGridRenderer(
     // claims Ctrl-click for itself on some platforms.
     panning = event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey
     ;[lastX, lastY] = local(event)
+    dragMoved = false
+    // Taking hold of the view stops a flight where it is.
+    flight = null
     canvas.setPointerCapture(event.pointerId)
     canvas.style.cursor = 'grabbing'
     setHover(-1)
@@ -549,6 +795,7 @@ export function createGridRenderer(
     const dy = y - lastY
     lastX = x
     lastY = y
+    dragMoved = true
 
     if (mode === '2d') {
       if (!camera2D) return
@@ -582,6 +829,7 @@ export function createGridRenderer(
   }
 
   function onPointerUp(event: PointerEvent): void {
+    if (dragging && dragMoved) remember()
     dragging = false
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId)
@@ -592,6 +840,7 @@ export function createGridRenderer(
   function onWheel(event: WheelEvent): void {
     // Without this the page scrolls under a view that is being zoomed.
     event.preventDefault()
+    flight = null
     const factor = Math.exp(event.deltaY * ZOOM_PER_WHEEL_UNIT)
     if (mode === '2d') {
       if (!camera2D) return
@@ -608,6 +857,8 @@ export function createGridRenderer(
       moved3D = true
       camera3D.distance = clamp(camera3D.distance * factor, DISTANCE_RANGE)
     }
+    window.clearTimeout(wheelTimer)
+    wheelTimer = window.setTimeout(remember, WHEEL_SETTLE_MS)
     schedule()
   }
 
@@ -644,6 +895,8 @@ export function createGridRenderer(
   }
 
   function resetView(): void {
+    flight = null
+    endFocus()
     if (mode === '2d') {
       camera2D = null
       moved2D = false
@@ -651,6 +904,7 @@ export function createGridRenderer(
       camera3D = null
       moved3D = false
     }
+    remember()
     schedule()
   }
 
@@ -701,6 +955,21 @@ export function createGridRenderer(
       retarget()
       schedule()
     },
+    setOverlay(next) {
+      scene.buses.forEach((bus, i) => {
+        const entry = next?.buses?.[bus.name.trim()]
+        busColor[i] = entry?.color ?? null
+        busEmphasis[i] = entry?.emphasis ?? 0
+        busArrow[i] = entry?.arrow ?? null
+      })
+      branchColors = new Map(
+        Object.entries(next?.branches ?? {}).flatMap(([name, branch]) =>
+          branch.color ? [[name.trim(), branch.color] as const] : [],
+        ),
+      )
+      stylesStale = true
+      schedule()
+    },
     setFrequencies(next) {
       scene.buses.forEach((bus, i) => {
         liveFrequency[i] = next?.get(bus.name) ?? NaN
@@ -746,9 +1015,30 @@ export function createGridRenderer(
       schedule()
     },
     resetView,
+    focus(key, stations) {
+      if (key === focusKey) return
+      focusKey = key
+      if (width === 0 || height === 0) {
+        pendingFocus = stations
+        schedule()
+      } else startFocus(stations)
+    },
+    unfocus() {
+      if (!beforeFocus) return
+      const back = beforeFocus
+      endFocus()
+      const to3D = back.camera3D ?? openingCamera3D()
+      const to2D = back.camera2D ?? openingCamera2D()
+      fly(to3D, to2D)
+      // Back where it was: a camera that was the opening view is again.
+      moved3D = back.moved3D
+      moved2D = back.moved2D
+      remember()
+    },
     destroy() {
       observer.disconnect()
       cancelAnimationFrame(frame)
+      window.clearTimeout(wheelTimer)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)

@@ -6,21 +6,22 @@ are thin pointers to this file; put new guidance **here**, never in those.
 
 ## What this is
 
-The p-SWAMP repository. It holds **two implementations side by side**:
+The p-SWAMP repository: a **client-server stack** — a FastAPI server plus a
+React web client under `app/`, the server data architecture behind it
+(`models/`, `core/`, `modules/`, `pipelines/`), and its tooling and deploy path
+(`tools/` — the `pswamp` CLI —, `Dockerfile`, `docker-compose.yml`, `k8s/`,
+`.github/`, `doc/`).
 
-- the original **Python + Qt single-process application** — the research/desktop
-  code in `desktop/` (`desktop/src/pswamp/`, `desktop/examples/`,
-  `desktop/tests/`, and `desktop/pyproject.toml` + `desktop/uv.lock`), and
-- the **client-server stack** — a FastAPI server plus a React web client under
-  `app/`, the server data architecture behind it (`models/`, `core/`,
-  `modules/`, `pipelines/`), and its tooling and deploy path (`tools/` — the
-  `pswamp` CLI —, `Dockerfile`, `docker-compose.yml`, `k8s/`, `.github/`, `doc/`).
+The original **Python + Qt single-process desktop application** (the `p-swamp`
+package, imported as `pswamp`) used to live beside it in `desktop/`. It has been
+removed; it is in the git history, last at commit `7fde789`. Mentions of "the
+desktop package" or "the Qt view" below, and in the docstrings, name where code
+was ported from. Don't bring it back as a dependency.
 
 Where things are:
 
 | Path | What it is |
 |---|---|
-| `desktop/` | The desktop `p-swamp` package (PySide6, pyqtgraph, Kafka). Own manifest and lock, outside the uv workspace. |
 | `app/server-python/` | The web backend, `pswamp-server`. `src/server.py` is the one entrypoint; `src/grid_monitor/` is the grid monitor's backend, over the live grid. |
 | `app/client-web/` | The React/TS/Vite web client. |
 | `models/` | `pswamp-models`: every message of the server data architecture, one package per producer. |
@@ -31,26 +32,18 @@ Where things are:
 | `e2e/` | The Playwright browser specs. |
 | `doc/` | The documentation, and the source of the documentation site (`mkdocs.yml`, `tools/docs_site/`); `doc/adr/` holds the decision records. |
 
-The second started life as a separate proof-of-concept repo for working out the
+The stack started life as a separate proof-of-concept repo for working out the
 client-server shape of P-SWAMP — tech stack, repo structure, local dev
-experience, deploy path — and has since been **merged back into this repo**. It is
-no longer a PoC of its own: it is the web half of this project, living *alongside*
-the Qt implementation rather than replacing it. `doc/client-server-rig.md` holds
-the driving goals and constraints behind it; `desktop/README.md` is the desktop
-package's, and the root `README.md` is a short map of the repository.
+experience, deploy path — and was then **merged into this repo**, beside the Qt
+implementation it has since replaced. `doc/client-server-rig.md` holds the
+driving goals and constraints behind it, and the root `README.md` is a short map
+of the repository.
 
-The two are related by their analysis: the web stack's **grid monitor** runs
-ports of the desktop package's monitoring algorithms (islanding, line outage) as
-modules (`modules/islanding-detection/`, `modules/line-outage/`) over a live
-simulation of the grid, rather than the desktop applications themselves. The web
-backend still declares the desktop package as an editable path dependency, but
-since the grid monitor moved onto the live grid nothing in the server imports
-`pswamp.*`; see "The Python projects in one repo". "The grid monitor's backend"
-describes the code.
-
-**Everything below is about the client-server stack**, except where it says
-otherwise. The desktop package in `desktop/` has its own manifest and is
-covered by neither these conventions nor `pswamp check` — see the next section.
+The web stack's **grid monitor** runs ports of the desktop package's monitoring
+algorithms (islanding, line outage, N4SID mode estimation) as modules
+(`modules/islanding-detection/`, `modules/line-outage/`, `modules/n4sid/`), and the
+oscillation experiments' online mode bank (`modules/mode-bank/`), over a live
+simulation of the grid. "The grid monitor's backend" describes the code.
 
 The web stack ships two things. The **grid monitor** at `/` is the real one: a
 main window laid out as the Qt one is — the grid view in the middle, docks for
@@ -90,6 +83,12 @@ volume anywhere under `app/` or `k8s/`. Don't reintroduce one without an explici
 ask. (The sample recordings are committed files, but read-only sample data the
 server opens, not storage it writes to.) Kafka, in compose and k8s, is a transport between
 processes, not a store: its topics keep about a minute and have no volume.
+**The one exception is opt-in: the recorder** (`modules/recorder/`, ADR-018) keeps
+a live feed's messages (`PmuFrame` by default; any message whose class is
+`recordable`, chosen by `MESSAGES`) as DuckDB files under its `DIR`, which a deployment
+asks for by naming it in `<APP>_SOURCES` and mounting a volume
+(`docker-compose.recording.yml`; `k8s/base` still has none). Nothing else may
+write there, and nothing depends on the volume being present.
 
 **The one database is the CIM graph's.** Every module can read the grid, held in
 one **Oxigraph** store (`oxigraph` in compose, `p-swamp-oxigraph` in k8s,
@@ -108,18 +107,11 @@ store of its own (`LocalStore`), which is what tests and scripts use.
 The root `pyproject.toml` is a **virtual uv workspace root** (no package of its
 own); its members are `models/`, `core/`, `modules/*`, `tools/` and
 `app/server-python/`, and they share **one lockfile, the root `uv.lock`**, and
-one `.venv` at the root (`uv sync` there installs all of them). The **desktop
-`p-swamp` package** lives in `desktop/` (`desktop/src/pswamp/`, imported as
-`pswamp`; PySide6, pyqtgraph, Kafka) with its own `desktop/pyproject.toml` +
-`desktop/uv.lock`, and is deliberately **not** a member: the two resolve
-**separately** — which is the point, since Qt + Kafka and FastAPI + uvicorn have
-no business being solved as one dependency problem. Don't make the desktop
-package a member.
+one `.venv` at the root (`uv sync` there installs all of them).
 
 ```
 models/ ← core/ ← modules/<name>/ ← app/server-python/    (each depends only on those to its left)
 tools/                                                     (imports none of them; runs them as subprocesses)
-desktop/ ← app/server-python/                              (declared, not imported: see below; outside the workspace)
 ```
 
 | Member | Distribution | Holds | Depends on |
@@ -128,35 +120,14 @@ desktop/ ← app/server-python/                              (declared, not impo
 | `core/` | `pswamp-core` | transport, `Module`, `SourceModule`, `ActiveSource`, pipelines, the CIM graph (`[cim]`) | pydantic, `pswamp-models`; LazyCIM with `[cim]` |
 | `modules/<name>/` | `pswamp-<name>` | one analysis module, or one source | `pswamp-core`, `pswamp-models`, and what it declares |
 | `tools/` | `pswamp-tools` | the `pswamp` CLI | Typer, rich |
-| `app/server-python/` | `pswamp-server` | the web backend (non-packaged) | everything above, and `p-swamp` |
-
-**The web → desktop seam is one stanza, and nothing uses it now.** The grid
-monitor used to run the desktop package's applications in the server
-(`pswamp_web/` imported `pswamp.*`); it now runs their ports as modules over the
-live grid, and nothing in `app/` imports `pswamp.*`. The dependency, the image's
-install of `desktop/src/` and its compose watch are kept until it is decided
-whether to drop them. Nothing under `desktop/src/pswamp/` imports anything from
-`app/`, and nothing may start:
-
-```toml
-# app/server-python/pyproject.toml
-dependencies = ["fastapi…", "uvicorn…", "p-swamp", "pswamp-core[kafka]", "pswamp-frame-stats", …]
-
-[tool.uv.sources]
-p-swamp = { path = "../../desktop", editable = true }   # outside the workspace
-pswamp-core = { workspace = true }
-```
-
-Editable, so an edit to `desktop/src/pswamp/` is live in the server with no
-reinstall — locally through the venv, and in the container through the compose
-watch that syncs `desktop/src/` into it.
+| `app/server-python/` | `pswamp-server` | the web backend (non-packaged) | everything above |
 
 **Models, modules, sources, pipelines — the rules** (the architecture itself is
 under "The server data architecture"):
 
 - **`models/` holds every message, one package per producer**
   (`pswamp_models.common`, `.player`, `.pmu`, `.remote_data`, and one per module:
-  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`). A message's class lives with
+  `.frame_stats`, `.excursion`, `.range_summary`, `.islanding_detection`, `.line_outage`, `.n4sid`, `.mode_bank`). A message's class lives with
   whoever publishes it, and **never in a module**: the core, other modules, the
   web backend and the api contract all import it from here, so nobody imports a
   module to get at its data. `models/tests/test_models_layering.py` checks that
@@ -175,9 +146,11 @@ under "The server data architecture"):
   `module-name = "pswamp_modules.<pkg>"`. A library only an example needs
   (matplotlib) is an `examples` extra, never a dependency.
 - **A module depends on `pswamp-core` and `pswamp-models`** (plus any third-party
-  library it declares) **and imports nothing from `app/`, the desktop package
-  or another module**; `core/` imports no module. Why: a worker hosting modules
-  then loads core and modules alone, no FastAPI and no `pswamp_web`.
+  library it declares) **and imports nothing from `app/` or another module**; `core/` imports no module. Why: a worker hosting modules
+  then loads core and modules alone, no FastAPI and no `pswamp_web`. Its *tests* may run it over
+  the live grid offline (`pswamp_modules.rtsim_from_cim.OfflineSim`, over
+  `pswamp_core.cim.open_grid`), with `pswamp-rtsim-from-cim` in the project's dev group; its
+  package never imports it.
   `tools/tests/test_tools_layering.py` checks every `modules/*/pyproject.toml`
   for that, for the folder's contents and for the entry point.
 - **Sources are modules too**, in the code as well as on disk: `sample-replay`,
@@ -186,7 +159,10 @@ under "The server data architecture"):
   that mixes in `Playable` can be replayed paced and sought). They have no
   inputs and produce `PmuFrame`, and are found by their entry point like any
   module. What sets them apart is where they run: in their run's process,
-  never in a `ModuleHost` (ADR-006).
+  never in a `ModuleHost` (ADR-006). **One source has an input: `recorder`**
+  (ADR-018). A history source may declare `inputs` and a `FEED` setting naming
+  a live source; that live source's shared run feeds it each frame it publishes
+  (`PipelineRun._tapes`), and no client's run does.
 - **`pipelines/<app>.toml` is one file per app**: data, not code, and not a
   project. It names the app's modules and sources by their `pswamp.modules`
   entry points, and its enrichment. `uv run pswamp pipelines validate` checks
@@ -199,53 +175,44 @@ under "The server data architecture"):
   `test_<pkg>_source.py`. Run one module's alone with
   `uv run pswamp test module <name>`; `pswamp test server` runs them all.
 
-**Locking.** After editing any member's manifest, `uv lock` at the repo root.
-After editing `desktop/pyproject.toml`, **both**: `(cd desktop && uv lock)` for
-its own lock, then `uv lock --upgrade-package p-swamp` at the repo root, which
-refreshes the workspace's view of it (a plain `uv lock` reports "Resolved N
-packages" without re-reading that path dependency). A dependency for the web
-backend goes in `app/server-python/pyproject.toml`, never the desktop one — and
-vice versa. The dev tooling (ruff, pytest, pytest-asyncio) is the dev group of
+**Locking.** After editing any member's manifest, `uv lock` at the repo root. A
+dependency for the web backend goes in `app/server-python/pyproject.toml`. The dev tooling (ruff, pytest, pytest-asyncio) is the dev group of
 `app/server-python/pyproject.toml`, not of the root: the root is virtual, so
 `uv sync`/`uv run` there install every member with its dev group, and from
 `app/server-python` they install that member with its own; a group on the
 virtual root would be dropped by the latter.
 
-**The image.** The Dockerfile mirrors the *repo root* at `/workspace/p-SWAMP` —
-the depth is what makes `../../desktop` mean the same thing on a laptop and in
-the image (uv refuses to normalise a relative path above its base directory). It
-exports the server's locked third-party dependencies (`uv export --locked
---package pswamp-server --no-emit-workspace --no-dev --no-emit-package p-swamp
---no-emit-package synchrophasor`) into one cached layer, then installs
+**The image.** The Dockerfile mirrors the *repo root* at `/workspace/p-SWAMP`,
+so each workspace member sits at its own path below the root manifest and lock,
+and the server finds `pipelines/` as it does in a checkout. It exports the
+server's locked third-party dependencies (`uv export --locked --package
+pswamp-server --no-emit-workspace --no-dev`) into one cached layer, then installs
 `models/`, `core/`, every `modules/*/` (one loop over their manifests, so a new
-module needs no Dockerfile edit), `desktop/src/` (editable, no extras) and
-`pipelines/` from their own layers. A `module-manifests` stage copies each
-module's `pyproject.toml` and README alone, because `uv export --locked` needs
-every member's manifest to validate the lock. Two consequences:
+module needs no Dockerfile edit) and `pipelines/` from their own layers. A
+`module-manifests` stage copies each module's `pyproject.toml` and README alone,
+because `uv export --locked` needs every member's manifest to validate the lock.
+The Dockerfile's `import server` step proves the dependency set is sufficient.
+Two consequences:
 
 - **`.dockerignore` has to earn its keep**: the build context is the repo root,
-  so `desktop/build/` (~1.6 GB), `desktop/examples/`, `desktop/tests/` and every
-  `tests/` and `examples/` folder are kept out by hand.
-- **The web backend takes p-swamp with no extras.** `[full]` is what carries
-  PySide6, pyqtgraph, kafka-python, nqkafka and tops-rt; none of that belongs in
-  a headless server image. `synchrophasor` is a *base* desktop dependency but is
-  excluded from the image too: only the live-PMU and playback paths import it,
-  and it is the one dependency fetched from git rather than an index. The
-  Dockerfile's `import server` smoke test makes both exclusions checked
-  decisions rather than hopeful ones.
+  so every `tests/` and `examples/` folder, and any leftover `desktop/` in an old
+  checkout, are kept out by hand.
+- **The `extra-modules` stage is empty, and is a dev hook.** A named build
+  context of that name (`pswamp dev server --extra-modules PATH`) replaces it,
+  and the projects in it, from outside the repo, are installed into
+  `/workspace/extra-modules` with `--no-sources` and every installed package
+  held at its version (`--constraint`). They are not from the lock, which is why
+  nothing but the dev loop passes that context: CI, minikube and a deployment
+  build the image without it. See "Trying a module from outside the repo" in
+  `doc/module-cookbook.md`.
 
 **What `pswamp check` gates.** `app/`, `models/`, `core/`, `modules/` and
-`tools/` fully (ruff `--select F`, `tsc`, the lockfile check, the pipeline files,
-the api contract); `desktop/src/` only for syntax. `desktop/src/` gets a
-**syntax-only** `py_compile` gate (it ships in the image, so it must at least
-parse) but is *not* lint-gated: `ruff check` deliberately leaves it out, with a
-`TODO` beside the step in `tools/src/pswamp_tools/commands/check.py`. Widening
-ruff to it means first dealing with the desktop code's lint state (~334 pyflakes
-findings), a real piece of work and not a one-line scope change.
+`tools/` (ruff `--select F`, `tsc`, the lockfile check, the pipeline files, the
+api contract).
 
-**`src/` is ambiguous — always qualify it.** `desktop/src/` is the desktop
-package; `app/server-python/src/` is the server. This file means the latter
-unless it says otherwise.
+**`src/` is ambiguous — always qualify it.** Each project has one;
+`app/server-python/src/` is the server's. This file means the latter unless it
+says otherwise.
 
 ## Architecture
 
@@ -308,7 +275,8 @@ Two deployables, one wire protocol:
   `src/pages/<app>/`, holding that app's components, its socket hooks and its
   views together — the client-side mirror of the server's `src/<app>/` packages,
   imported relatively within the folder. Most apps own a single route;
-  **`grid-monitor/` owns six** (the main window plus five focused views). The
+  **`grid-monitor/` owns several** (the main window, its dashboards and the
+  focused views). The
   route table is `src/App.tsx` and the nav + centering shell is
   `src/components/AppLayout.tsx`; its `window` prop makes the shell exactly
   viewport-high, which only the monitor's route sets. Only genuinely cross-app code sits outside
@@ -318,12 +286,18 @@ Two deployables, one wire protocol:
   `basePath.ts` (the runtime-discovered mount prefix) and `utils.ts` (shadcn's `cn`).
   Note `src/lib/` was invisible to git until recently; see the `.gitignore` note
   under "Conventions".
-  **`src/pages/grid-monitor/` is the p-SWAMP application**: `/` renders
-  `GridMonitorPage` — the grid view as central widget, a column of docks on its
-  right, an alarm's details in a dock beneath it — over five p-SWAMP sockets, and
-  `/time-window`, `/phasors`, `/islanding`, `/line-outage`, `/app-status` render
-  the *same* panel components full-size (`variant="focused"`) rather than
-  copies of them. Its
+  **`src/pages/grid-monitor/` is the p-SWAMP application**. Its main window is
+  `MonitorShell`, a pathless layout route that owns the grid view (the central
+  widget) and a column of docks on its right — frequency, status, alarms — over
+  five p-SWAMP sockets. Under the map, or in a column beside it (a toggle in the
+  grid view's title bar, kept per browser), is the shell's outlet: each module's
+  **dashboard** renders there at `/<slug>` (`/islanding`, `/oscillations`), so
+  moving between them never remounts the map (see "Dashboards" under "Adding a
+  p-SWAMP view"). On `/` with nothing open the map has the window; with an alarm
+  open there (`/?alarm=`, one whose module has no dashboard yet) `Overview` shows
+  its details above the phasor and line-outage docks. `/time-window`, `/phasors`,
+  `/line-outage` and `/app-status` render the *same* panel components
+  full-size (`variant="focused"`) rather than copies of them. Its
   subfolders are named after those routes, so the client↔server mirror holds one
   level down: `grid-monitor/time-window/` ↔ `/api/time-window` ↔
   `grid_monitor/time_window/`. `grid-view/` is the one that is not a route: the
@@ -618,6 +592,11 @@ The rules to keep:
   `uv run pswamp new module <slug> <label> --source [--playable]`.
   `<APP>_MAX_RUNS` (default 8, `run_registry` in `shared.py`) caps the app's
   runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` through from the shell.
+  `<APP>_EXTRA_MODULES` (`name,...`) **adds** installed analysis modules to the
+  file's list (never a source, never a name already there). It exists so that a
+  module developed outside the repo can be tried in the stack
+  (`pswamp dev server --extra-modules`); don't use it to configure a module of
+  this repo, which belongs in the file.
 - **A module lives in `modules/<name>/`, its web API in the server.** The module
   and its tests go in its own project and import the core and the models only;
   the app's `api.py` and its page stay under `app/`. A worker runs outside the
@@ -670,6 +649,14 @@ The rules to keep:
   `PSWAMP_CIM_PATH` (a folder of `*_<PROFILE>.xml` files; the core ships
   `cim/sample_grid/`), or Nordic44, which LazyCIM downloads on first use (CC BY-NC-SA,
   never committed or shipped). A reset puts the SSH profile back, in one update.
+- **A case is a variant of the grid, applied as it loads.** `PSWAMP_CIM_CASE` (`CimSettings.cim_case`)
+  names a Python file whose `apply(repo)` edits the completed copy with LazyCIM (a PSS's gain, an
+  exciter's time constant, a load), before any store sees it; `grid._apply_case` commits it and files
+  each changed value in the profile that held it. The store, a reset and every reader then see the
+  variant: the simulation runs it from the start. A case that changes nothing, has no `apply` or is
+  missing is an error, not a warning (a query of a misspelt class matches nothing). It is code the
+  server runs: the operator's, as the grid folder is. Switching cases needs an empty store, as
+  switching grids does.
 - **Measurements come from the grid's Operation profile.** An `Analog` or a `Discrete` is
   p-SWAMP's when a value of it comes from the `MeasurementValueSource` `PMU` or `SCADA`; a grid
   that has any gets nothing added, and its mRIDs are what frames and scans point at. A grid with
@@ -800,12 +787,29 @@ fault, a load step) stays in the simulation, announced as a `SimEvent` and seen 
 A live source's commands go to its shared run (`pswamp_core`: `Pipeline.source_commands`); what it
 says beside its frames (`outputs[1:]`) its shared run publishes, also for a source the environment
 added after the pipeline was read. **Protection** (`protection.py`) is the controller's: a fault is
-cleared by the breakers that isolate its line, on time to the frame, and a line end over its
+cleared by the breakers that isolate its line, on time to the integration step, and a line end over its
 permanent limit trips on an IEC standard inverse curve (`RTSIM_PROTECTION`, `_OVERLOAD_PICKUP`,
 `_OVERLOAD_TMS`); each operation is a `SimEvent`, and its breakers `CimEdits`. The sample grid's
 machines have no governors, so after a disturbance its frequency is not brought back (ADR-014);
 a reset is.
-The simulation is LazyCIM's **`LiveTops`** (TOPS 0.6, LazyCIM 0.3.1) over the export `engine.EXPORT`:
+**Random load variations** (`RTSIM_LOAD_NOISE`, off by default, `loads.py`): every load wanders
+around its set-point, each zone (`SubLoadArea`) together, by livegridtwin's Ornstein-Uhlenbeck noise
+(`noise.py`, ported from that prototype; change both together). It runs in the engine's process as a
+**driver** (`bind(ps)` after each build, `update(sim)` before each frame: livegridtwin's
+`Twin.update(sim)`), and never reaches the graph. Nothing pulls the frequency back but the grid's
+governors, so it stays off in compose and k8s until a governed Nordic44 ships: stock Nordic44 and the
+sample grid have none, and with it they drift.
+**A scenario** (`scenario.py`, `RTSIM_EVENTS`: a Python file whose `EVENTS` is TOPS's
+`EventSchedule` table) lists disturbances at set times from the start, or from the last reset, which
+starts it over; each is checked against the model at the start. The controller sends them all to the
+engine with `runner.at`, to apply on time to the step (`SimEngine.step` applies what is due before
+each step, not each frame), and applies each to the shadow, announcing it as a
+`SimEvent`, once the engine's clock passed it, as a fault's clearing is: never through
+`LiveTops.events()` (a schedule the engine never sees), nor to the engine alone (the shadow would
+no longer be what runs). A model built again forgot what it was sent, so it gets what is still to come.
+The file's optional `LOOP` (s) has the controller reset the simulation itself once a round is over
+(`Controller._reset`, shared with `ResetSimulationCommand`), and the scenario runs again.
+The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10, LazyCIM 0.3.1) over the export `engine.EXPORT`:
 every node a bus and every switch a TOPS `Switch`, the parts the slack bus cannot reach kept, a PLL on
 every bus, the graph's controllers. `LiveTops` decides what a change of the graph means for a running
 simulation: a switch opened or closed, a line or transformer disconnected or connected (TOPS
@@ -845,7 +849,7 @@ up the frames to the pages for ~2.5 s at each edit. So:
 
 **There is one simulation, and every client sees it.** It is the one source of
 `pipelines/grid-monitor.toml`, named `rtsim` (settings `RTSIM_RATE`, `RTSIM_DT`, `RTSIM_POLL`),
-beside every module that analyses the live grid (`islanding-detection` and `line-outage`), which the grid monitor's panels show. A live source gets
+beside every module that analyses the live grid (`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`), which the grid monitor's panels show. A live source gets
 one shared run **per pipeline that lists it** (`start_live_runs`), and each is a TOPS engine
 process of its own, so **no other pipeline names `rtsim-from-cim`**, in its file or in an
 `<APP>_SOURCES` of compose or k8s: that would be a second simulation, unsynchronised with the
@@ -861,7 +865,10 @@ nothing else may `serve_pipeline` it.
 the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
-`islanding-detection` and `line-outage`; see "The live grid simulation").
+`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation").
+`n4sid` and `mode-bank` share one dashboard, oscillations: the follower folds the bank's modes and
+the N4SID estimates of its horizon (electromechanical, positive frequency) into one
+`OscillationState`, sent whole about once a second, and the mode bank's alarms join the alarm list.
 
 - **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
   run. `server.py` enters its `lifespan` as a service, before the apps, so it hears
@@ -871,7 +878,11 @@ simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
   the oldest when the loop is busy (a 10 s backlog), the results on one that drops
   nothing. From them it keeps the measurement window, the latest islanding
   assessment, the alarm list (`pswamp_web.stores.AlarmStore`), the outage log,
-  each module's status (from its results) and the feed's. The panels read that
+  each module's status and the feed's. **A module shows in the Status panel by
+  saying its status**: any result of the pipeline whose body has a
+  `status: AppStatus` (`pswamp_models.common`: `OK`, `Alert`, `Emergency`) is
+  recorded, with no edit here, so a new module (an extra module too) appears by
+  adding that field. One that says none stays off the panel. The panels read that
   state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`, and an
   operator action on an alarm wakes every view (`LIVE.nudge()`). `accept(ws)` is
   how every panel's socket opens: it checks `?client_id=` (1008 without one) and
@@ -897,7 +908,7 @@ simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
   them (Nordic44, and the sample grid, which is in southern Norway).
 - Page packages, at the slugs the web client has always used: **`app_status/`**,
   **`grid/`** (HTTP only), **`time_window/`**, **`phasors/`**, **`islanding/`**,
-  **`line_outage/`**.
+  **`line_outage/`**, **`oscillations/`**.
 
 `app/server-python/src/pswamp_web/` is what is left of the layer the grid monitor
 used to run on (the desktop package's applications in threads, over a recording):
@@ -956,7 +967,7 @@ Sanity values, over the sample grid (`PSWAMP_CIM_PATH` = `core/src/pswamp_core/c
 what CI and the tests use): the grid view draws **4** buses (`Alpha_400`,
 `Beta_400`, `Gamma_400`, `Gamma_132`) and **4** branches (three lines and the Gamma
 transformer); the time window lists **28** channels; the main window opens exactly
-**5** WebSockets of its own — however many views read them — plus the error
+**5** WebSockets of its own on `/` — however many views read them — plus the error
 tray's, which every page holds. Healthy, the islanding assessment is one group of
 all four stations at about **50 Hz**. Taking `Alpha-Gamma 400 kV line` and
 `Beta-Gamma 400 kV line` out on the CIM graph page splits Gamma (which has its own
@@ -966,8 +977,8 @@ raised, and the line-outage log names the two lines. The sample grid has no
 governors, so the two halves' frequencies then drift apart for as long as they are
 split.
 
-**Nothing happens on its own.** The live grid is steady until someone operates
-it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
+**Nothing happens on its own**, unless `RTSIM_LOAD_NOISE` is on (off by default, and in CI). The live
+grid is steady until someone operates it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
 a disturbance makes one and puts the grid back (`POST /api/cim-graph/reset`).
 
 ## Adding a p-SWAMP view
@@ -992,10 +1003,12 @@ Client side, four edits:
    because six panels each writing the ternaries out is six chances to differ.
    Branch on `variant` only for what is genuinely this panel's business, such as
    how tall to draw a canvas.
-2. Place it in the dock column in `GridMonitorPage.tsx`. From `lg` up the page
-   is a window with the viewport's height, so a dock is as tall as its content
-   and the column scrolls; give a dock `fill` to take the height left over
-   instead. Use `tableDensity(variant)` on a table, so it is compact as a dock.
+2. Place it where it belongs: in the shell's dock column (`MonitorShell.tsx`)
+   if every dashboard needs it, in `Overview.tsx` if it is part of the normal
+   mode, or in a dashboard. From `lg` up the page is a window with the
+   viewport's height, so a dock is as tall as its content and the column
+   scrolls; give a dock `fill` to take the height left over instead. Use
+   `tableDensity(variant)` on a table, so it is compact as a dock.
 3. Add the focused `<Route>` in `App.tsx` rendering the same component with
    `variant="focused"`.
 4. Add a `*_WS_PATH` const in `src/lib/servers.ts` — and, if the panel has
@@ -1015,18 +1028,70 @@ only one panel reads is that panel's own hook (`app-status/`). A socket several
 views read is opened once, by a folder-local provider, and read through its
 `use…Data()` hook — `islanding/IslandingData.tsx`,
 `time-window/TimeWindowData.tsx`, `phasors/PhasorsData.tsx`,
-`line-outage/LineOutageData.tsx`. `GridMonitorPage` mounts all four; a focused
+`line-outage/LineOutageData.tsx`. `MonitorShell` mounts all four; a focused
 route must mount the ones its panel reads (see `App.tsx`). The context object
 and its hook live in a separate `.ts` file, because
 `react-refresh/only-export-components` is an error here.
+
+### Dashboards
+
+A module's **dashboard** is its view beside the shared map: a component that
+renders in `MonitorShell`'s outlet at `/<slug>`, listed in `DASHBOARDS`
+(`grid-monitor/dashboards.ts`, `{slug, label, Component}`), which `App.tsx`
+turns into routes. The slug is the one the server puts in `dashboard` on a
+status row and an alarm (`DASHBOARDS` in `grid_monitor/live.py`, from the class
+of the module's results), so:
+
+- **A status row links to its module's dashboard** from the module's name.
+- **An alarm opens on its module's dashboard**, as `/<slug>?alarm=<uuid>`
+  (`islanding/useOpenAlarm.ts`), and the dashboard shows `AlarmDetailsDock`
+  while one is open: the alarm view is a dashboard plus an alarm. A slug the
+  client has no dashboard for yet (`line-outage`) opens on Overview instead,
+  with the frequencies alone. A dashboard whose own docks already show the
+  alarm's data passes `AlarmDetailsDock` a `view` of its own (the oscillation
+  dashboard does).
+- **Lay out its docks with `DashboardGrid`**, which puts them side by side under
+  the map or one above the other beside it, as the viewer chose
+  (`dashboardPlacement.ts`).
+- **A dashboard opens no socket.** It reads the shell's providers through their
+  hooks, and mounts a provider of its own for anything else.
+- **Links keep the time.** The shell reads the time it shows from the URL
+  (`monitorTime.ts`, `MonitorTimeData`; only live exists so far) and the
+  providers pass it on, so a dashboard reads the grid at that time without
+  knowing where the data comes from. Build links within the monitor with
+  `useShellHref`, which keeps every search param but the open alarm.
+
+`/islanding` is the first. `/oscillations` is the second: one mode of the mode
+bank at a time (picked in its table or on its mode map, else the most relevant,
+or the one an alarm names in `subject.mode_id`), its stations split into up to
+three coherent groups (`oscillations/groups.ts`, colours kept still by
+`stableGroups.ts`, both unit tested), drawn as group-coloured arrows on the map
+(its overlay), on a compass, and as every station's frequency in its group's
+colour. It mounts the oscillations socket itself (`OscillationsData`). Routes
+stay one segment deep (`basePath.ts`), so a dashboard is never a nested path. The grid view keeps its camera and its 2D/3D
+choice in `sessionStorage` (`grid-view/savedView.ts`), for a reload or a trip to
+a focused route; between dashboards the map simply stays mounted.
 
 ### The grid view
 
 **What.** `grid-monitor/grid-view/` draws the grid in the CIM graph the way the Qt grid
 view does: country outlines on the map plane, the network above it on bus stems,
-branches coloured by island, each island raised by
-`(mean frequency − 50) × 5`, a branch carrying no current in red. 3D with an
-orbit camera, or 2D top-down.
+each island raised by `(mean frequency − 50) × 5`, a branch carrying no current
+in red. 3D with an orbit camera, or 2D top-down.
+
+**The overlay.** Anything else on the map is the active dashboard's: it
+publishes one `MapOverlay` (`mapOverlay.ts`; `usePublishMapOverlay`, held by
+`MapOverlayData` in the shell) with per-bus colours, emphasis, hover labels
+and arrows, per-branch colours, a legend and an optional focus. The map draws
+the base grid plus that overlay, and with none, as on Overview, it is neutral.
+The islanding dashboard's overlay (`islanding/useIslandsOverlay.ts`) is what
+colours the islands, lists them in the legend, and, opened from an alarm,
+flies the camera to the island (`focus`, once per key, with a Back button to
+undo it). Arrows lie flat on the map, drawn on the 2D canvas over the GL
+picture; nothing publishes them until the oscillation dashboard. Build an
+overlay from what it shows, not from the message it came in (the islanding
+socket also carries the alarm list), so the map is not handed a new one on
+every tick.
 
 Optionally one **field** is spread over the grid — frequency (deviation from
 the grid mean, ±35 mHz) or voltage (per unit, 0.9–1.1): the Qt heat map. In 2D
@@ -1053,7 +1118,8 @@ minified), so `GridViewPanel` loads `GridView` with `lazy()`: a page that shows
 no grid never fetches it. Without WebGL the view says so instead of drawing.
 
 **Where.**
-- `renderer.ts` — state, cameras, pointer, the height animation, the overlay.
+- `renderer.ts` — state, cameras, pointer, the height animation, the overlay
+  (colours, arrows) and the focus flight.
   Not React: it owns its canvases and redraws only when something changed. It
   decides what each frame *is*; it does not draw it.
 - `glPainter.ts` — the three.js scene. Given a frame, puts it on screen. All
@@ -1063,15 +1129,16 @@ no grid never fetches it. Without WebGL the view says so instead of drawing.
   mesh over the buses. Qt's `scipy.griddata(method='linear')` interpolates on
   the same triangles into an image; here the GPU interpolates per pixel.
 - `GridView.tsx` — the React edge: creates the renderer, forwards props.
-- `GridViewPanel.tsx` — reads three contexts (islanding for colours, line
-  outage for red branches, time window for the lift and the frequency field)
-  and owns the toolbar.
+- `GridViewPanel.tsx` — reads the overlay and three contexts (islanding for
+  the lift and the badge, line outage for red branches, time window for the
+  frequencies the islands ride at and the frequency field) and owns the
+  toolbar.
 - `liveValues.ts`, `VoltageFeed.tsx` — samples reach the canvas through a
   subscribe/read store, not props. `VoltageFeed` is mounted only while the
   voltage field shows, so the panel is not subscribed to the phasor socket
   otherwise.
-- `../palette.ts` — Qt's plot background and island colours
-  (`desktop/src/pswamp/styles/colors.py`). Every plot keeps that background in light and
+- `../palette.ts` — Qt's plot background and island colours (the desktop
+  package's `pswamp/styles/colors.py`). Every plot keeps that background in light and
   dark mode, since the palette is chosen against it.
 
 Server side, the backend package under `src/grid_monitor/<app>/` exporting
@@ -1209,10 +1276,12 @@ Notes that matter when touching routing:
   leaving and returning reopens the view sessions with the browser's persistent
   client id. The pipeline survives for its idle grace period, but connection-local
   view state such as the monitor's channel selection starts fresh. The grid
-  monitor holds **five** sockets across its docks, each at its own rate so a
-  slow one degrades alone. Four of them feed more than one view, so they are
-  opened by providers in `GridMonitorPage` rather than once per view; see
-  "Adding a p-SWAMP view".
+  monitor's shell holds **five** sockets across its docks, each at its own rate
+  so a slow one degrades alone; a dashboard can add its own (the oscillation
+  dashboard's is a sixth). Four of the shell's feed more than one view, so they are opened by
+  providers in `MonitorShell` rather than once per view; see "Adding a p-SWAMP
+  view". Moving between the shell's dashboards keeps the shell, and so its
+  sockets, open.
 
 ## Adding a backend api
 
@@ -1306,7 +1375,8 @@ underlying tech). Start the server first, then the client:
 
 ```
 uv run pswamp dev server      # state server on 127.0.0.1:8000 (docker compose up --watch --build; streams logs, Ctrl-C stops it)
-                                                     # also live-syncs desktop/src/, so desktop-package edits hot-reload too
+uv run pswamp dev server --extra-modules ../my-prototype   # the same, plus the modules of a project outside the repo (doc/module-cookbook.md)
+uv run pswamp dev server -f ../my-prototype/compose.override.yml   # plus a compose file kept elsewhere; its relative paths are its own folder's
 uv run pswamp dev client  # Vite/React web client w/ HMR on http://localhost:5173
 ```
 
@@ -1396,15 +1466,7 @@ manifest:
 
 ```
 uv lock                              # at the repo root: re-resolve the workspace after editing any member's pyproject.toml
-uv lock --upgrade-package p-swamp    # at the repo root: ALSO needed after editing desktop/pyproject.toml
-(cd desktop && uv lock)              # the desktop package's own lock, outside the workspace
 ```
-
-The second form is not optional and not interchangeable with the first. A plain
-`uv lock` treats the already-locked path dependency as settled and reports
-"Resolved N packages" without re-reading the desktop manifest — so a desktop
-dependency change, or a change to where the path points, is silently ignored
-until `--upgrade-package p-swamp` forces it.
 
 Modules and sources run from a plain script, with no server (see the data
 architecture rules above); the canonical example replays the sample recording
@@ -1416,13 +1478,13 @@ uv run --package pswamp-sample-replay --extra examples python modules/sample-rep
 uv run python modules/excursion/examples/count_excursions.py     # an example that needs nothing extra
 ```
 
-Quality checks (cover both halves of the codebase):
+Quality checks:
 
 ```
 uv run pswamp check             # READ-ONLY static gate, NO test suites: uv lock --check + py_compile + ruff check F (python), tsc -b + eslint (web), pipeline files (pipelines validate), api contract vs code. Runs all checks even if one fails, exits non-zero on any failure.
 uv run pswamp test server # the server, models, core, modules and tools unit tests (app/server-python/tests/, models/tests/, core/tests/, tools/tests/, each modules/<name>/tests/), fast + hermetic; args pass through to pytest (-k, -v, a node id).
 uv run pswamp test module frame-stats # one module project's tests (modules/<name>/tests/)
-uv run pswamp test desktop   # the desktop package's tests (desktop/tests/) in its `full` env; needs Kafka/NQKafka/MQTT/Qt infra — run deliberately, not in CI.
+uv run pswamp test web    # the web client's unit tests (app/client-web/src/**/*.test.ts), on Node's own runner; no install, no browser
 uv run pswamp test smoke | playwright   # the real container: wire-level smoke test, browser specs (need docker or podman)
 uv run pswamp check-generators        # both generators, in a throwaway worktree: their output passes pswamp check, its tests and the docs build
 uv run pswamp docs serve|build        # the documentation site: live preview on :8001; strict build into site/, as CI does
@@ -1432,14 +1494,23 @@ uv run pswamp modules list            # every installed module (pswamp.modules e
 KAFKA_TEST_BOOTSTRAP_SERVERS=127.0.0.1:19092 uv run pswamp test server -k kafka   # the transport suite against the compose broker (docker compose up -d kafka)
 ```
 
-Note the naming: `pswamp test desktop` runs the *desktop* package's tests. The
-server data architecture's `models/tests/`, `core/tests/`, `tools/tests/` and the
-modules' own `tests/` folders all run with the server's, in `pswamp test server`.
+The server data architecture's `models/tests/`, `core/tests/`, `tools/tests/`
+and the modules' own `tests/` folders all run with the server's, in `pswamp test
+server`.
 
 Test suites are their own step, **not** part of `pswamp check` — that gate is
-strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing. Two
-commands run the two Python projects' tests, kept separate because they live in
-separate envs and are hermetic to very different degrees:
+strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing.
+
+- **`uv run pswamp test web`** — the web client's unit tests: a `*.test.ts`
+  beside the pure TypeScript it tests (`grid-monitor/oscillations/groups.ts`
+  and `groups.test.ts`), written with `node:test` and `node:assert`. Node runs
+  them as they are, stripping the types, so a test imports by path with the
+  `.ts` extension, uses only erasable syntax (no enums, no parameter
+  properties), and imports nothing that needs a browser, Vite or the `@/`
+  alias. `tsc -b` type-checks them through `tsconfig.test.json`;
+  `tsconfig.app.json` leaves them out of the bundle's project. CI runs them in
+  the `unit-tests` job. Test logic that is worth testing by pulling it out of
+  the component into a plain module first, as `groups.ts` is.
 
 - **`uv run pswamp test server`** — the server tests under
   `app/server-python/tests/` (and every other Python test folder of the
@@ -1454,14 +1525,6 @@ separate envs and are hermetic to very different degrees:
   also excluded from the build context by `.dockerignore` and never copied — only
   `src/` is). Add a suite here for any new backend api with non-trivial lifecycle
   logic.
-- **`uv run pswamp test desktop`** — the desktop package's tests
-  (`desktop/tests/`), in the desktop project's own `[full]` env. A **starting point,
-  not a gate**: most need external infrastructure (Kafka / NQKafka / MQTT brokers,
-  a Qt display) with no skip guards, so a bare run fails without it — which is why
-  they are a separate, deliberately-run command and why neither `pswamp check`
-  nor CI touches them (CI only syntax-checks `desktop/src/`). The natural next
-  step is to mark the infra-bound tests so a bare run executes the hermetic
-  subset.
 
 The **runtime** counterpart to those static checks — the manual click-through,
 automated:
@@ -1494,12 +1557,27 @@ things worth knowing before extending it:
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
   `grid-monitor.spec.ts` for the main window — its docks, the five sockets, the
-  grid drawn in 3D and 2D, a layer toggled, an island made on the sample grid
-  (its two lines into Gamma out, through the CIM graph app, and put back after),
-  its alarm opened, acknowledged and annotated, and each focused route. Run them with `uv run pswamp test
+  grid drawn in 3D and 2D, the camera kept across a reload, a layer toggled, an
+  island made on the sample grid (its two lines into Gamma out, through the CIM
+  graph app, and put back after), its alarm opened on the islanding dashboard,
+  acknowledged and annotated, a status row opening a dashboard without
+  remounting the map, the dashboard under or beside the map, the oscillation
+  dashboard and its socket, and each focused route. Run them with `uv run pswamp test
   playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
+
+The browser suite uses one worker locally as well as in CI: the grid-monitor
+and CIM graph specs operate and reset the same shared simulation, so running
+those files concurrently makes their results depend on each other's commands.
+
+On systems without apt, where Playwright cannot install its browser dependencies,
+pass `--chromium-path /absolute/path/to/chromium` to `pswamp test playwright` (or set
+`E2E_CHROMIUM_EXECUTABLE_PATH`). It uses that executable and skips browser and system
+dependency installation; npm dependencies are still installed when missing. Combine
+it with `--url` for a stack started separately with Podman. The default remains
+Playwright's bundled Chromium; an externally supplied version may not be compatible
+with the installed Playwright.
 
 **`uv run pswamp test load`** puts the PMU test streamer under load: levels of N
 concurrent clients, each with its own client id and so its own run, on the remote
@@ -1532,7 +1610,7 @@ per clone with `git config core.hooksPath .githooks`. Bypass with
 runs the same command (see "CI" below), so skipping it locally just moves the
 failure to a slower place.
 
-Dependency upgrades (every manifest and all three lockfiles — the web client's, the workspace's and the desktop's — in one pass):
+Dependency upgrades (every manifest and both lockfiles — the web client's and the workspace's — in one pass):
 
 ```
 uv run pswamp deps update          # --target minor for no major jumps; --no-check skips the pswamp check run; --verbose lists transitive moves
@@ -1541,15 +1619,13 @@ uv run pswamp deps update          # --target minor for no major jumps; --no-che
 It produces a *candidate diff*, never a decision: `npm-check-updates -u --peer`
 plus `npm install` on the web client (falling back to a from-scratch resolve
 when an existing lock anchors npm to a tree it cannot reconcile — seen for
-real), then `uv lock --upgrade` on the desktop package and then on the workspace.
-That order matters: the second re-reads the first through the path dependency,
-which is only true because `--upgrade` implies `--refresh`.
+real), then `uv lock --upgrade` on the workspace.
 
-It reports twice. First "What actually moved" — every version change in all
-three lockfiles, direct dependencies listed and transitive ones counted
+It reports twice. First "What actually moved" — every version change in both
+lockfiles, direct dependencies listed and transitive ones counted
 (`--verbose` lists them). Read that instead of the lockfile diff, which is ~95%
 per-wheel sha256 hashes and a poor summary of an upgrade. Then `uv tree
---outdated --depth 1` for both Python projects, which is the one gap the command
+--outdated --depth 1` for the workspace, which is the one gap the command
 cannot close on its own: uv has no npm-check-updates, so `uv lock --upgrade`
 never widens a range, and a capped dependency (`fastapi>=0.115.6,<0.116`) needs
 a hand edit to `pyproject.toml` before it can move.
@@ -1638,9 +1714,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
 ## Conventions
 
 - **Central Python manifest.** `app/server-python/pyproject.toml` declares the
-  web backend's direct dependencies (its single source of truth — the desktop
-  package's `desktop/pyproject.toml` reaches this one only as the `p-swamp` path
-  dependency declared here) and the workspace's root
+  web backend's direct dependencies (its single source of truth) and the workspace's root
   `uv.lock` pins the whole resolved transitive closure with
   hashes — the Python mirror of `app/client-web/package.json` +
   `package-lock.json`. Both are committed; `.venv/` is derived and is not.
@@ -1653,7 +1727,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   built and `src/` is a plain source folder, not a packaging layout — `server.py`
   imports each app package by name because the working directory *is* `src/`, and
   a new backend api is just a new folder there (no new manifest, no new lockfile).
-  The root `.python-version` (and `app/server-python/.python-version`) pins local dev to Python 3.12, matching the
+  The root `.python-version` (and `app/server-python/.python-version`) pins local dev to Python 3.15, matching the
   image; without it `uv` would build the venv on whatever system Python is newest.
   Deliberately **no `[tool.ruff]` section** in `pyproject.toml`: ruff only treats
   the file as config when that section exists, so omitting it keeps the explicit
@@ -1676,15 +1750,12 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   rules since gitignore is last-match-wins. When adding a folder under `app/`, run
   `git check-ignore -v <path>` before assuming it is tracked, and `git status`
   is not enough — an ignored file simply never shows up.
-- **`.dockerignore` has to earn its keep.** The build context is the repo root
-  and the image installs `desktop/src/` (see "The Python projects in one repo"), so
-  everything else in `desktop/` would otherwise be uploaded to the daemon on every
-  build — `desktop/build/` alone is ~1.6 GB. It is excluded there, along with
-  `desktop/examples/`, `desktop/tests/`, the `tests/` and `examples/` of the
-  other projects and the cache dirs. Entries are deliberately *not* excluded and
-  will break the build if added: `desktop/pyproject.toml` and `desktop/README.md`
-  (uv reads them to generate the desktop package's metadata while resolving) and
-  the root `pyproject.toml` + `uv.lock`; the Dockerfile's `module-manifests`
+- **`.dockerignore` has to earn its keep.** The build context is the repo root,
+  so every `tests/` and `examples/` folder and the cache dirs are excluded, and
+  so is `desktop/`, where an old checkout can still hold untracked leftovers of
+  the removed desktop package (its `build/` was ~1.6 GB). Entries are
+  deliberately *not* excluded and will break the build if added: the root
+  `pyproject.toml` + `uv.lock`; the Dockerfile's `module-manifests`
   stage needs every module's `pyproject.toml` and `README.md`.
 - **Dockerfile base images are digest-pinned**, with the readable tag kept as a
   comment and refresh instructions inline. Those digests are multi-arch indexes,
@@ -1702,7 +1773,7 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   are internal to the image and collide with nothing.)
 - **Automation is the `pswamp` CLI, not shell scripts.** All of it is a subcommand
   of `uv run pswamp` (`tools/`): `check`, `api generate`, `test
-  server|module|desktop|smoke|playwright`, `new subapp|module`, `modules list`,
+  server|module|smoke|playwright`, `new subapp|module`, `modules list`,
   `pipelines validate`, `check-generators`, `dev server|client`, `deploy
   minikube|logs`, `deps update`, `docs serve|build`. **`uv run pswamp --help` and each group's
   `--help` are the reference** — the help text is the documentation, so change it
@@ -1766,15 +1837,12 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   Manual dispatch can compare a selected branch with a configurable base ref
   after the workflow exists on the default branch. It requires **Dependency
   Graph** to be enabled in repository settings: GitHub parses the npm locks and
-  runs its uv graph job for the two `uv.lock` files (the root workspace lock and
-  `desktop/uv.lock`); the action consumes those
+  runs its uv graph job for the root workspace's `uv.lock`; the action consumes those
   snapshots rather than building a graph itself. The documented license inventory
   is in `doc/dependency-license-inventory.md`. `static-errorcheck` also runs
   `pswamp check-generators`. `unit-tests` runs the Python suites through the
   CLI (`pswamp test server`, with a one-node Kafka service
-  container for the transport suite's Kafka half; the desktop
-  `pswamp test desktop` step is commented out with a TODO until its
-  missing-module failure is resolved), so `pswamp check` stays strictly static.
+  container for the transport suite's Kafka half), so `pswamp check` stays strictly static.
 - **`build-container.yml`** builds the image, starts it, checks `/healthz`
   answers, and pushes it to a **private** GHCR package, `ghcr.io/<owner>/p-swamp`.
   It runs on every push to `main`, and on any other branch only when started by
@@ -1868,14 +1936,14 @@ What has to hold in the `static-errorcheck` job:
   otherwise; Python itself comes from uv. Node must be **24**, matching the
   Dockerfile's `web-build` stage. `uv` (not `uvx`) is required since ruff comes
   from the locked `dev` dependency group.
-- **A real Python 3.12 must be on the runner *before* the check runs.** Passing
+- **A real Python 3.15 must be on the runner *before* the check runs.** Passing
   the preflight isn't enough: `uv lock --check` resolves against the project's
-  `requires-python` and wants 3.12 (per the root `.python-version`), and
+  `requires-python` and wants 3.15 (per the root `.python-version`), and
   it runs `--offline` so uv may not download one on demand. A runner with only a
-  newer python3 fails with *"No interpreter found for Python 3.12 … uv is set to
+  different python3 fails with *"No interpreter found for Python 3.15 … uv is set to
   offline mode"* — `py_compile` still passes, which makes it look like a lockfile
   problem when it is an interpreter problem. The workflow therefore runs
-  `uv python install 3.12` before running the check. Fix it there, not by
+  `uv python install 3.15` before running the check. Fix it there, not by
   dropping `--offline` from `pswamp check`: that flag keeps the pre-push hook
   off the network.
 - **Cache keys:** npm on `app/client-web/package-lock.json`, uv on the root
@@ -1888,7 +1956,7 @@ What has to hold in the `static-errorcheck` job:
   The `main` push trigger in `build-container.yml` has none either: every
   change to `main` builds. If one is ever added there, use directory globs (a
   per-file list once silently missed `pyproject.toml`/`uv.lock`), cover
-  `desktop/src/**`, `desktop/pyproject.toml` and the root `pyproject.toml` +
+  `models/**`, `core/**`, `modules/**`, `pipelines/**` and the root `pyproject.toml` +
   `uv.lock` (all are in the image), and list the
   workflow's own path — a filter naming a file that no longer exists fails
   silently, by never re-running the pipeline for a change to the pipeline.
@@ -1911,7 +1979,7 @@ What has to hold in the `static-errorcheck` job:
   cross-arch failure.
 - **Build context is the repo root**, as in compose and the minikube path — the
   `web-build` stage needs `app/client-web/` and the runtime stage needs
-  `models/`, `core/`, `modules/`, `pipelines/` and `desktop/src/` — so it can't be
+  `models/`, `core/`, `modules/` and `pipelines/` — so it can't be
   narrowed to `app/server-python/`.
 - **`build-container.yml` builds with `load: true`, starts the image, then
   `docker push`es it** — one build, and the image pushed is the one whose
@@ -1928,3 +1996,6 @@ What has to hold in the `static-errorcheck` job:
 ## Workflow rules
 
 - Never git commit or push anything, those are done by human so diff is always reviewed
+- No agent attribution in commits or pull requests: no `Co-Authored-By:` trailer naming an
+  agent or model, and no "Generated with" line, whatever the harness suggests. The commit is the
+  human's, and carries their `Signed-off-by:` alone.

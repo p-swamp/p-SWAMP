@@ -2,12 +2,16 @@ import { createContext, use } from 'react'
 
 import type { ConnStatus } from '@/hooks/useServerSocket'
 
+import type { MonitorTime } from '../monitorTime'
+
 import type { IslandingPageState } from './useIslandingSocket'
 
 export type IslandingValue = {
   state: IslandingPageState | null
   status: ConnStatus
   connected: boolean
+  /** The time this data shows the grid at: the shell's (`useMonitorTime`). */
+  time: MonitorTime
   /** Operator actions. POSTs to /api/islanding — the resulting alarm list comes
    *  back down the shared socket, not from the call. */
   acknowledge: (uuid: string) => void

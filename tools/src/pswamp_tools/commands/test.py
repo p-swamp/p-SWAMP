@@ -11,13 +11,13 @@ import typer
 
 from .. import _ui, load as load_test, smoke as smoke_test
 from .._docker import find_engine
-from .._paths import desktop_dir, e2e_dir, repo_root, server_dir
+from .._paths import client_dir, e2e_dir, repo_root, server_dir
 from .._proc import require_tools, run
 
 app = typer.Typer(
     help=(
-        "Run a test suite. `server` is the fast hermetic one (and what CI gates on); "
-        "`smoke`, `playwright` and `load` start the real container; `desktop` needs external infrastructure."
+        "Run a test suite. `server` is the fast hermetic one (and what CI gates on), "
+        "`web` the web client's unit tests; `smoke`, `playwright` and `load` start the real container."
     ),
     no_args_is_help=True,
 )
@@ -51,6 +51,23 @@ def server(ctx: typer.Context) -> None:
     # `-c pyproject.toml` pins the config: otherwise pytest picks it from the
     # common ancestor of the paths it is given and loses pythonpath/asyncio_mode.
     raise typer.Exit(run(["uv", "run", "pytest", "-c", "pyproject.toml", *ctx.args], cwd=server_dir()))
+
+
+@app.command(context_settings=PASS_THROUGH)
+def web(ctx: typer.Context) -> None:
+    """The web client's unit tests: every src/**/*.test.ts under app/client-web.
+
+    Pure functions, tested with Node's own test runner (`node:test`), which runs
+    the TypeScript directly by stripping its types: nothing to install and no
+    browser. `tsc -b` (in `pswamp check`) type-checks the tests, through
+    app/client-web/tsconfig.test.json. Needs Node 22.18 or later.
+
+    Extra arguments go to `node --test` before the files:
+
+      pswamp test web --test-name-pattern groups
+    """
+    require_tools("node", purpose="for the web unit tests")
+    raise typer.Exit(run(["node", "--test", *ctx.args, "src/**/*.test.ts"], cwd=client_dir()))
 
 
 def find_module_project(name: str, root: Path) -> Path | None:
@@ -92,29 +109,6 @@ def module(
     raise typer.Exit(run(["uv", "run", "pytest", "-c", "pyproject.toml", tests, *ctx.args], cwd=server_dir()))
 
 
-@app.command(context_settings=PASS_THROUGH)
-def desktop(ctx: typer.Context) -> None:
-    """The desktop p-swamp package's tests (desktop/tests/), with its `full` extra.
-
-    NOT hermetic: most of them need the `full` extra (PySide6, kafka-python,
-    nqkafka, tops-rt, …) and external infrastructure — a Kafka broker, an
-    NQKafka/MQTT broker, a Qt display — and have no skip guards, so on a bare
-    machine expect errors. A cold run builds that env first (git
-    dependencies). Runs from desktop/ against desktop/uv.lock, not the
-    workspace's. Extra arguments go to pytest (paths relative to desktop/):
-
-      pswamp test desktop -k geo
-
-      pswamp test desktop -- tests/monitoring -v
-    """
-    require_tools("uv", purpose="for the desktop test environment")
-    _ui.section("Desktop core tests (desktop/tests/)")
-    _ui.info("Needs the [full] extra + external infra (Kafka/NQKafka/MQTT brokers, a Qt display).")
-    _ui.info("A cold run builds the [full] env first (git deps: synchrophasor, nqkafka, tops-rt).")
-    # tests/ explicitly: the desktop project sets no testpaths, so pytest would collect examples/ too.
-    raise typer.Exit(run(["uv", "run", "--extra", "full", "pytest", "tests/", *ctx.args], cwd=desktop_dir()))
-
-
 @app.command()
 def playwright(
     url: Optional[str] = typer.Option(
@@ -123,6 +117,15 @@ def playwright(
         envvar="E2E_BASE_URL",
         help="Run against a server already up at this URL and start nothing (sets E2E_BASE_URL).",
     ),
+    chromium_path: Optional[Path] = typer.Option(
+        None,
+        "--chromium-path",
+        envvar="E2E_CHROMIUM_EXECUTABLE_PATH",
+        exists=True,
+        dir_okay=False,
+        resolve_path=True,
+        help="Use an installed Chromium executable and skip browser/system dependency installation on non-apt systems.",
+    ),
 ) -> None:
     """The Playwright browser tests (e2e/*.spec.ts) against the real container.
 
@@ -130,7 +133,8 @@ def playwright(
     --build` (e2e/playwright.config.ts) and takes it down afterwards, so a
     `docker` CLI with compose is required; with only podman, start the server
     yourself and pass --url. Installs e2e/ dependencies on a fresh checkout and
-    the chromium browser (idempotent) before running.
+    the chromium browser (idempotent) before running, unless --chromium-path
+    or E2E_CHROMIUM_EXECUTABLE_PATH selects an existing browser.
     """
     require_tools("npm", "npx", purpose="for the Playwright tests")
     env: dict[str, str] = {}
@@ -153,10 +157,13 @@ def playwright(
         _ui.info("Installing Playwright dependencies (first run)…")
         if run(["npm", "ci"], cwd=cwd) != 0:
             raise typer.Exit(1)
-    # Browsers are cached outside node_modules, so a fresh machine needs this
-    # even with node_modules present. Idempotent.
-    if run(["npx", "playwright", "install", "--with-deps", "chromium"], cwd=cwd) != 0:
-        raise typer.Exit(1)
+    if chromium_path is not None:
+        env["E2E_CHROMIUM_EXECUTABLE_PATH"] = str(chromium_path)
+    else:
+        # Browsers are cached outside node_modules, so a fresh machine needs this
+        # even with node_modules present. Idempotent.
+        if run(["npx", "playwright", "install", "--with-deps", "chromium"], cwd=cwd) != 0:
+            raise typer.Exit(1)
     raise typer.Exit(run(["npx", "playwright", "test"], cwd=cwd, env=env))
 
 

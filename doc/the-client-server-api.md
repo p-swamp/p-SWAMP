@@ -438,8 +438,8 @@ that fails mid-send, so one dead connection cannot break delivery to the rest.
 behind it. Every panel is a view of one thing: `LIVE` (`grid_monitor/live.py`), one
 `LiveGrid` for the whole process, which follows the **shared live run** of the
 `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the `rtsim-from-cim` source,
-a real-time simulation of the grid in the CIM graph, and the `islanding-detection`
-and `line-outage` modules) off the transport, as `cim_live` does. It is entered as a
+a real-time simulation of the grid in the CIM graph, and the `islanding-detection`,
+`line-outage`, `n4sid` and `mode-bank` modules) off the transport, as `cim_live` does. It is entered as a
 *service* (`SERVICES` in `server.py`), before any app, and keeps one measurement
 window (the last 30 s of every column), the latest islanding assessment, one alarm
 list, the line-outage log, the modules' statuses and the feed's. **Everything the
@@ -488,7 +488,7 @@ object the application thread writes into.
 There are no threads in the web layer. `LIVE` is filled and read on the one event
 loop, so nothing it holds needs a lock; a blocking CIM read runs in an executor
 thread (the topology is read once, on a thread of its own). An earlier version ran
-the desktop package's monitoring applications in daemon threads, one set per client,
+the (since removed) desktop package's monitoring applications in daemon threads, one set per client,
 and crossed into the loop at two named seams; that is gone with them.
 
 The delta protocol

@@ -30,11 +30,52 @@ through `LiveTops`:
 | `TripBranchCommand`, `ReconnectBranchCommand` (a line or a transformer) | the branch disconnected or connected | never: a disturbance |
 | `ShortCircuitCommand(mRID, y)`, `ClearShortCircuitCommand` (a connectivity node) | a fault at the node's bus, through `y` | never |
 | `LoadStepCommand(mRID, p_mw, q_mvar)` | the load's power set | never |
-| `FaultAndClearCommand(mRID, end, clear_ms, y)` (a line) | a fault at the bus of that end now; after `clear_ms` the breakers that isolate the line open (the line itself where it has none) and the fault goes, on time to the frame | the breakers, or the terminal, as protection's; never the fault |
+| `FaultAndClearCommand(mRID, end, clear_ms, y)` (a line) | a fault at the bus of that end now; after `clear_ms` the breakers that isolate the line open (the line itself where it has none) and the fault goes, on time to the integration step | the breakers, or the terminal, as protection's; never the fault |
 | `ResetSimulationCommand` | the model built again from the graph: every disturbance gone | nothing changes in the graph |
 
 A command for an object the running model does not have, or a switch already in that state, is
 refused; so is any command while the simulation does not run.
+
+## A scenario
+
+Events at set times, listed as TOPS lists them (`tops.simulator.EventSchedule`), run from the start of
+the simulation: a Python file, named by the `EVENTS` setting (`RTSIM_EVENTS`), whose `EVENTS` is a
+table with a header row (`kwargs` may be left out):
+
+    EVENTS = [
+        ["t", "category", "model", "unit", "action", "kwargs"],
+        [10.0, "lines", "Line", "Alpha-Beta 400 kV line", "disconnect", None],
+        [10.0, "buses", "", "Beta CN B1", "short_circuit", {"y": 1e6}],
+        [10.1, "buses", "", "Beta CN B1", "clear_short_circuit", None],
+        [20.0, "loads", "Load", "Gamma load LC", "set_power", {"P": 900.0}],
+    ]
+    LOOP = 60.0  # optional: reset, and run the scenario again, every 60 s
+
+- `t` is seconds on the simulation's clock from its start; a **reset starts the scenario over**, its
+  times from the reset. A model built again for a change in the graph keeps the scenario's times: what
+  is still to come is sent to it again, what was done before is gone with the old model.
+- A unit is the model's row name, which the export takes from the CIM object's name.
+- A scenario does what the disturbance commands do: `lines` and `trafos` `disconnect` and `connect`,
+  `buses` `short_circuit` and `clear_short_circuit`, `loads` `set_power`. Each is announced as a
+  `SimEvent` (cause `scenario`) and the graph never hears of it. A switch is an operation, which the
+  graph must hear of, so not a scenario's.
+- Every event is checked against the model when the simulation starts: a unit it does not have, an
+  action it does not do or an argument it does not take ends the stream with the error.
+- The engine applies each event on time, to the integration step (`DT`, 10 ms), also within a frame: it
+  goes in before the first step that starts at or after its time. Two events closer than `DT` go in
+  before the same step, so **a fault shorter than `DT` has no effect at all**: lower `DT` for one. The
+  controller applies it to `LiveTops`'s shadow, and announces it, at its next look after
+  (`scenario.py`, `Controller._scenario`).
+
+- **`LOOP`** runs the scenario over and over: `LOOP` seconds after it started, the simulation is reset,
+  as by `ResetSimulationCommand` (the model built again from the graph, at steady state, every
+  disturbance gone), and the scenario starts over from there. It must come after the last event. The
+  controller resets at its first look once the round is over, so a round lasts up to `POLL` (0.2 s)
+  longer than `LOOP`, more when the engine runs late; the events keep their times from each reset. The
+  reset is announced as a `SimEvent` (`reset`, cause `scenario`). A reset by command starts the round
+  over too. What was done to the graph meanwhile (a switch operated) stays: a reset starts from it.
+
+`examples/scenario_sample_grid.py` is one for the sample grid.
 
 ## Protection
 
@@ -48,6 +89,34 @@ The controller runs it on the engine's state each time it looks at the graph (`p
 - **Tripping** is by the breakers that isolate the line at both ends (`LiveTops.breakers_isolating`:
   an end shared with other equipment has none), or by the line's terminal where there are none.
   Each breaker opened is a `SimEvent` and, once applied, `CimEdits` with cause `protection`.
+
+## Load variations
+
+With `LOAD_NOISE` on, every load wanders randomly around its set-point, so that the grid moves on its
+own as a real one does: the frequency, the flows and the voltages wander, and the frames and the SCADA
+scans show it. It is off by default.
+
+- **Every `LOAD_NOISE_EVERY` seconds of the simulation's clock** (1) each load's power is set to its
+  set-point times `1 + e`, at constant power factor (TOPS `set_power`).
+- **`e` is the sum of three Ornstein-Uhlenbeck processes** (`noise.py`), each a `tau:sigma` (sigma a
+  fraction of the set-point): a slow part shared by the loads of a zone (`LOAD_NOISE_ZONE`, `600:0.01`),
+  a slow part of each load (`LOAD_NOISE_SLOW`, `600:0.01`) and a fast part of each load
+  (`LOAD_NOISE_FAST`, `10:0.003`). A zone is the load's `SubLoadArea` in the graph (`loads.load_zones`:
+  the bidding zones NO1 to FI1 in Nordic44); the loads in none share one zone.
+- **The set-point** is the load's power in the model as built, moved by a `LoadStepCommand` or an edit
+  of the graph: the load then wanders around the new one.
+- **The deviations start from 0** at each build, so a reset starts at the load flow; the random numbers
+  run on (`LOAD_NOISE_SEED` makes a whole run repeatable).
+- **Nothing of it reaches the graph**, as a load step does not: no `SimEvent`, no `CimEdits`.
+- **Nothing pulls the frequency back but the grid's own governors.** A grid with none (the sample grid,
+  stock Nordic44) drifts away from 50 Hz with it, and the engine warns so at each build.
+
+It runs in the engine's process as a **driver** (`loads.NoisyLoads`): `bind(ps)` after each build and
+`update(sim)` before each frame's steps, `sim` the TOPS simulator. The noise and that interface are
+livegridtwin's (`noise.py` is its `noise.py`; `update(sim)` its `Twin.update(sim)`), the prototype of a
+simulation that follows the real grid's schedules, so that it can drive the engine the same way later.
+Its governor references would then have to be squared with `LiveTops`, which moves the same machines'
+set-points through their bias.
 
 ## What it measures
 
@@ -87,7 +156,7 @@ latest, in a graph of their own that does not move the version stamp (ADR-017).
 
 ## How it follows the graph
 
-The simulation is LazyCIM's **`LiveTops`** (TOPS 0.6), in a **controller** (`follow.py`), which steers
+The simulation is LazyCIM's **`LiveTops`** (TOPS 0.10), in a **controller** (`follow.py`), which steers
 the TOPS system the **engine** steps in a process of its own (`process.py`, `engine.py`).
 
 - `LiveTops` exports the graph as a TOPS model once (`engine.EXPORT`), and builds a shadow of the
@@ -146,14 +215,20 @@ is installed, how a rebuild goes while one "runs", and that a machine's set-poin
 
 **Settings** (`{SOURCE}_{SETTING}`, `RTSIM_RATE` for a source named `rtsim`):
 - `RATE`: frames per second (50);
-- `DT`: the integration step in simulated seconds (0.01); `RATE * DT` must make whole steps per frame;
+- `DT`: the integration step in simulated seconds (0.01), and how finely timed events are placed
+  (a scenario's, a fault's clearing); `RATE * DT` must make whole steps per frame;
 - `POLL`: the time between two looks at the graph's version stamp (0.2);
 - `PROTECTION`: `on` (the default) or `off`, whether an overloaded line is tripped;
 - `OVERLOAD_PICKUP` (1.0) and `OVERLOAD_TMS` (0.5): the overload relay's pickup, as a multiple of a
   line's permanent limit, and its curve's time multiplier;
 - `SCADA_PERIOD`: seconds of simulated time between two SCADA scans (2); 0 scans nothing;
 - `CATCH_UP`: how many times real time a simulation behind its schedule runs to catch up (1.5; 1:
-  never faster than real time).
+  never faster than real time);
+- `LOAD_NOISE`: `off` (the default) or `on`, whether the loads wander (see "Load variations"), and
+  `LOAD_NOISE_ZONE`, `LOAD_NOISE_SLOW`, `LOAD_NOISE_FAST` (`tau:sigma`), `LOAD_NOISE_EVERY` (s) and
+  `LOAD_NOISE_SEED` (unset: a random one), how;
+- `EVENTS`: a Python file whose `EVENTS` lists events at set times, and whose `LOOP`, if any, repeats
+  them (above, "A scenario"); none when unset.
 
 **The simulation runs in real time in a process of its own** (`process.py`, `EngineProcess`): it is
 built from the model `LiveTops` exported, stepped and paced there, and each frame's values are sent
@@ -201,6 +276,13 @@ On Nordic44 in memory:
 Before the pacing moved into the engine's process, the same run gave 9.4 frames/s next to the busy
 thread; with every frame received on its own, 28.5.
 
+**Load variations** (2026-12, the upgraded Nordic44 with a governor on each of its 80 machines,
+48 loads in 10 zones, 10 minutes of simulated time offline, the default noise, seed 0): 5.4 ms a frame
+against 4.6 ms without; the frequency within 50 ± 0.003 Hz, a standard deviation of 1.1 mHz over the
+last five minutes. The slow parts start from 0 and take their 600 s to grow, and the grid's governors
+are stiff: livegridtwin saw 13 mHz on the Nordic 135 km grid with its droops scaled to 6000 MW/Hz, and
+the real Nordic grid's is a few tens of mHz.
+
 Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CIM_URL`).
 
 ## Layout
@@ -211,9 +293,13 @@ Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CI
 | `follow.py` | `Controller`: `LiveTops` over the graph; `ControllerProcess`, the same in a process of its own |
 | `runner.py` | `RemoteRunner`: the stand-in through which `LiveTops` steers the engine |
 | `protection.py` | the overload relay's curve, and what has spent its time |
-| `engine.py` | `SimEngine`, the TOPS system the engine steps, and what it is sent |
+| `loads.py` | `NoisyLoads`: the loads wandering (a driver of the engine), and their zones |
+| `noise.py` | the Ornstein-Uhlenbeck processes they wander by (livegridtwin's) |
+| `scenario.py` | a scenario: its events read from a file, and checked against the model |
+| `engine.py` | `SimEngine`, the TOPS system the engine steps, what it is sent, and its drivers |
 | `process.py` | `EngineProcess`: the engine, paced in real time, in a process of its own |
 | `pmu.py` | the PMU layout, from the graph's Analogs |
+| `offline.py` | `OfflineSim`: the same simulation and the same frames and scans, with no clock, process or transport |
 
 ## From a script
 
@@ -234,6 +320,36 @@ process can open too, and is followed from a process of its own, as Oxigraph is.
 `modules/frame-stats/examples/rtsim_frame_stats.py` is the worked example, and names this source
 by its entry point rather than importing it.
 
+**Offline, as fast as it computes.** `OfflineSim` builds the model as the source does (`LiveTops`,
+`engine.EXPORT`), steps the same `SimEngine` and yields the `PmuFrame`s and `ScadaScan`s the source
+would publish, with no clock, no process and no transport: a minute of the sample grid takes
+seconds, and a run is repeatable. It is what a script, a notebook or a module's tests run a module
+over:
+
+    from pswamp_core.cim import open_grid
+    from pswamp_modules.rtsim_from_cim import OfflineSim
+
+    repo = open_grid("sample")              # or "nordic44", a folder of CGMES files, an Oxigraph url
+    sim = OfflineSim(repo, scada_period=2.0)
+    sim.operable()                          # every line, transformer and switch: name, kind, mRID
+    for message in sim.run(20.0, at={2.0: sim.trip("Alpha-Gamma 400 kV line"),
+                                     10.0: sim.reclose("Alpha-Gamma 400 kV line")}):
+        ...                                 # a PmuFrame (50/s) or a ScadaScan (every 2 s)
+
+`at`'s times count from the start of the simulation, not of the call: an event past a call's end
+is applied in the next one. `dt`, `rate` and `scada_period` are checked as the source's settings
+are. `open_grid(..., case="tuned.py")` runs a variant of the grid (as `PSWAMP_CIM_CASE`), and
+`OfflineSim(repo, load_noise=LoadNoiseSettings(enabled=True, seed=1))` lets the loads wander (as
+`RTSIM_LOAD_NOISE`; off when omitted).
+
+It leaves out **protection** (nothing trips unless you trip it), the graph edits the source
+reports (`CimEdits`, `SimEvent`) and rebuilding the model mid-run. Set `OPENBLAS_NUM_THREADS=1`
+before numpy is imported, as the image does, or the load flow of a large grid takes minutes. A
+module's tests that use it declare `pswamp-rtsim-from-cim` in their project's dev group, and, in
+this repo, `pswamp-rtsim-from-cim = { workspace = true }` under `[tool.uv.sources]` (as
+`modules/frame-stats/pyproject.toml` has it), then `uv lock`; the module's own code still imports
+no other module.
+
 ## Tests
 
 `uv run pswamp test module rtsim-from-cim` (also part of `uv run pswamp test server`), over the
@@ -242,5 +358,5 @@ the CGMES vocabularies.
 
 ## Dependency
 
-`pswamp-core[cim]` and LazyCIM (`LiveTops`, `0.3.0`), TOPS 0.6
+`pswamp-core[cim]` and LazyCIM (`LiveTops`, `0.3.0`), TOPS 0.10
 for the simulation, numpy and scipy.

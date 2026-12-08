@@ -23,6 +23,7 @@ it, and an API reference generated from its code.
 | [live-synthetic](live-synthetic/index.md) | Pretends to be a live measurement feed, by looping that same recording with the current time on every frame. For testing what reacts to live data. |
 | [synthetic-history](synthetic-history/index.md) | Pretends to be a year-long measurement archive, with gaps, computed on the fly so it takes no disk space. For testing what browses history. |
 | [remote-history](remote-history/index.md) | Reads the measurement archive of a real installation, through a small web service that installation provides. How p-SWAMP reaches real historical data without storing any itself. |
+| [recorder](recorder/index.md) | Records a live feed to disk as it arrives, and plays it back later like any recording. Off unless an installation asks for it and gives it somewhere to keep the files. |
 | [rtsim-from-cim](rtsim-from-cim/index.md) | Simulates the grid in real time and measures it as PMUs would. You can open breakers, trip lines and cause faults, and watch the grid respond. |
 
 ## Analysis modules
@@ -34,6 +35,8 @@ it, and an API reference generated from its code.
 | [range-summary](range-summary/index.md) | Answers a question about a period of time: how many snapshots it holds, and the lowest, highest and average frequency over it. |
 | [islanding-detection](islanding-detection/index.md) | Finds islands: parts of the grid that have been cut off from the rest and drift to a frequency of their own. It groups the stations whose frequencies move together, and raises an alarm while any part is separated. |
 | [line-outage](line-outage/index.md) | Notices a line or transformer that has stopped carrying current, from the PMUs' current measurements, and says when it went out and when it came back. |
+| [n4sid](n4sid/index.md) | Finds the grid's oscillation modes, the ways its generators swing against each other, from the last 20 seconds of frequency measurements. Once a second it reports each mode's frequency, how quickly it dies out (its damping), and which stations swing against which. |
+| [mode-bank](mode-bank/index.md) | Follows the modes n4sid finds over the last two minutes, so each keeps its identity from one second to the next, and tracks how strongly each one is oscillating right now. It raises an alarm while a poorly damped mode is oscillating. |
 
 ## Writing a module
 

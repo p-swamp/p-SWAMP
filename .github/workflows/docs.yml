@@ -42,7 +42,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv python install 3.12
+      - run: uv python install 3.15
 
       # The `docs` dependency group of pswamp-tools is installed by the command.
       # The token only lifts the GitHub API's rate limit for the Contributors

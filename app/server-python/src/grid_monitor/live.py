@@ -21,6 +21,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import get_args
 
 from fastapi import WebSocket
 from shared import app_pipeline, get_logger, read_client_id, refuse_socket, transport
@@ -28,23 +29,19 @@ from shared import app_pipeline, get_logger, read_client_id, refuse_socket, tran
 from pswamp_core.pipeline import live_key
 from pswamp_core.subscription import Overflow
 from pswamp_models.common import AlarmEvent as AlarmMessage
+from pswamp_models.common import AppStatus as ModuleStatus
+from pswamp_models.common import ResultEnvelope
 from pswamp_models.islanding_detection import IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageResult, MeasuredCurrent
+from pswamp_models.mode_bank import ModeBankResult
+from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.player import PlayerStatus
 from pswamp_models.pmu import PmuFrame
 from pswamp_web.pump import Event, offer
 from pswamp_web.stores import STALE_AFTER, AlarmStore
-from pswamp_web.wire import (
-    AppStatus,
-    FeedStatus,
-    Island,
-    IslandingParameters,
-    IslandingResult,
-    LineOutageEvent,
-    LineOutageLog,
-    sample,
-)
+from pswamp_web.wire import Alarm, AppStatus, FeedStatus, IslandingResult, LineOutageLog, OscillationState
 
+from .folds import Oscillations, fold_bank, fold_estimate, fold_islanding, fold_outages, island_of
 from .topology import Topology, read_topology
 from .window import MeasurementWindow
 
@@ -64,11 +61,22 @@ WINDOW_SECONDS = 30
 FRAME_BACKLOG = 500
 #: A feed that has sent nothing for this long is not streaming.
 STREAMING_WITHIN = 2.0
-#: Events the outage log keeps.
-OUTAGE_LOG = 100
 
 # What wakes a view.
-ISLANDING, ALARMS, LINE_OUTAGE = "islanding", "alarms", "line_outage"
+ISLANDING, ALARMS, LINE_OUTAGE, OSCILLATIONS = "islanding", "alarms", "line_outage", "oscillations"
+
+#: What a module's result body may say in its ``status`` for the Status panel to show it.
+MODULE_STATUSES = frozenset(get_args(ModuleStatus))
+
+#: The dashboard (the client's route ``/<slug>``) that shows a module, by the class of its results. The
+#: server decides it from what the module publishes, so a module knows nothing of the GUI. A module
+#: whose results are not here has no dashboard.
+DASHBOARDS: dict[type, str] = {
+    IslandingDetectionResult: "islanding",
+    LineOutageResult: "line-outage",
+    ModeEstimationResult: "oscillations",
+    ModeBankResult: "oscillations",
+}
 
 
 @dataclass
@@ -97,6 +105,8 @@ class LiveGrid:
         #: Each station's island (0 is the main system), from that assessment.
         self.island_of: dict[str, int] = {}
         self.outages = LineOutageLog(events=[])
+        #: The mode bank and the N4SID estimates of its horizon, folded as the oscillations panel draws them.
+        self._oscillations = Oscillations()
         self.topology: Topology | None = None
         self.feed: PlayerStatus | None = None
         self.frames = 0
@@ -105,6 +115,8 @@ class LiveGrid:
         self._statuses: dict[str, tuple[str, _Status]] = {}
         #: Each module's current instance (its app uuid), by name.
         self._instances: dict[str, str] = {}
+        #: Each module's dashboard, by name, from the class of its results (``DASHBOARDS``).
+        self._dashboards: dict[str, str] = {}
         self._header = asyncio.Event()
 
     # --- following the run --------------------------------------------------
@@ -151,15 +163,17 @@ class LiveGrid:
                 logger.exception("could not handle %s", type(message).__name__)
 
     def handle(self, message) -> None:
-        if isinstance(message, (IslandingDetectionResult, AlarmMessage, LineOutageResult)):
+        if isinstance(message, (IslandingDetectionResult, AlarmMessage, LineOutageResult, ModeEstimationResult, ModeBankResult)):
             self._instance(message.app.name, message.app.uuid, message.timestamp.timestamp())
+        if type(message) in DASHBOARDS:
+            self._dashboards[message.app.name] = DASHBOARDS[type(message)]
         if isinstance(message, PlayerStatus):
             self.feed = message
         elif isinstance(message, IslandingDetectionResult):
             self._status(message, message.result.status)
-            assessment = self._islanding(message)
+            assessment = fold_islanding(self.window.header, message)
             if assessment is not None:  # else it was made on another layout: keep the last one
-                self.islanding = assessment
+                self.islanding, self.island_of = assessment, island_of(assessment)
                 self._wake(ISLANDING)
         elif isinstance(message, AlarmMessage):
             self.alarms.handle(
@@ -170,13 +184,28 @@ class LiveGrid:
                     "app": message.app.uuid,
                     "app_name": message.app.name,
                     "message": message.message,
+                    "subject": message.subject,
                 }
             )
             self._wake(ALARMS)
         elif isinstance(message, LineOutageResult):
             self._status(message, message.result.status)
-            if self._outages(message):
+            self.outages, changed = fold_outages(self.outages, message, self.branch_of)
+            if changed:
                 self._wake(LINE_OUTAGE)
+        elif isinstance(message, ModeEstimationResult):
+            self._status(message, message.result.status)
+            self._oscillations = fold_estimate(self._oscillations, message)
+            self._wake(OSCILLATIONS)
+        elif isinstance(message, ModeBankResult):
+            self._status(message, message.result.status)  # its alarms reach ALARMS as AlarmEvents
+            self._oscillations = fold_bank(self._oscillations, message)
+            self._wake(OSCILLATIONS)
+        elif isinstance(message, ResultEnvelope) and getattr(message.result, "status", None) in MODULE_STATUSES:
+            # Any other module of the pipeline: one whose result says its status (pswamp_models.common's
+            # AppStatus) shows in the Status panel, with no edit here. One that says none stays off it,
+            # rather than be shown as OK without having said so.
+            self._status(message, message.result.status)
 
     def _instance(self, name: str, uuid: str, t: float) -> None:
         """A module heard from a new instance (its run started over): the old one will never clear
@@ -189,58 +218,10 @@ class LiveGrid:
     def _status(self, result, status: str) -> None:
         self._statuses[result.app.name] = (result.app.uuid, _Status(result.app.name, status, result.timestamp.timestamp(), time.time()))
 
-    def _islanding(self, result: IslandingDetectionResult) -> IslandingResult | None:
-        """The assessment as the panels want it: every group, the main system first, each with its
-        mean frequency over the module's window. The module lists the islands and the stations in no
-        group; the main system is the rest of the frequency stations of the layout it assessed.
-        ``None`` when that is not the window's layout (the simulation has just rebuilt its model)."""
-        body, parameters = result.result, result.parameters
-        header = self.window.header
-        main = body.main_stations(header) if header is not None else None
-        if main is None:
-            return None
-        groups = [(main, body.main_mean_freq), *((island.stations, island.mean_freq) for island in body.islands)]
-        self.island_of = {station: index for index, (stations, _) in enumerate(groups) for station in stations}
-        return IslandingResult(
-            t=result.timestamp.timestamp(),
-            app_uuid=result.app.uuid,
-            app_name=result.app.name,
-            status=body.status,
-            islands=[
-                Island(index=index, stations=stations, mean_freq=sample(mean_freq))
-                for index, (stations, mean_freq) in enumerate(groups)
-            ],
-            parameters=IslandingParameters(
-                window_length=float(parameters.get("window_length_s", 10.0)),
-                mean_threshold=float(parameters.get("mean_threshold", 0.0)),
-                eval_freq=float(parameters.get("eval_freq", 0.0)),
-            ),
-        )
-
-    def _outages(self, result: LineOutageResult) -> bool:
-        """Fold one assessment into the log; whether anything a view shows changed."""
-        body, log = result.result, self.outages
-        t = result.timestamp.timestamp()
-        disconnected = sorted({self.branch_of(current) for current in body.disconnected})
-        events = [
-            LineOutageEvent(
-                t=t,
-                kind=change.kind,
-                stations=[current.station for current in change.currents],
-                measurements=[current.channel for current in change.currents],
-                branches=sorted({self.branch_of(current) for current in change.currents}),
-            )
-            for change in body.changes
-        ]
-        changed = bool(events) or disconnected != log.disconnected or log.app_uuid != result.app.uuid
-        self.outages = LineOutageLog(
-            app_uuid=result.app.uuid,
-            app_name=result.app.name,
-            window_length=float(result.parameters.get("window_s", 0.0)),
-            events=(events[::-1] + log.events)[:OUTAGE_LOG],  # newest first
-            disconnected=disconnected,
-        )
-        return changed
+    @property
+    def oscillations(self) -> OscillationState:
+        """The mode bank and the N4SID estimates of its horizon, as the oscillations panel draws them."""
+        return self._oscillations.state
 
     def branch_of(self, current: MeasuredCurrent) -> str:
         """The branch a current measures, by its ``GridBranch.name``: through its CIM Analog, or, before
@@ -292,8 +273,17 @@ class LiveGrid:
                 t=entry.t,
                 received_at=entry.received_at,
                 stale=now - entry.received_at > STALE_AFTER,
+                dashboard=self._dashboards.get(entry.app_name),
             )
             for _, (uuid, entry) in sorted(self._statuses.items())
+        ]
+
+    def alarm_list(self) -> list[Alarm]:
+        """The alarm list, newest first, each alarm with its module's dashboard. That is looked up
+        now, not when the alarm arrived: a module may raise an alarm before its first result says
+        which dashboard shows it (the mode bank publishes a frame's alarms before its body)."""
+        return [
+            alarm.model_copy(update={"dashboard": self._dashboards.get(alarm.app_name)}) for alarm in self.alarms.list()
         ]
 
     def feed_status(self) -> FeedStatus:

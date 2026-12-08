@@ -4,8 +4,7 @@
 #
 # A member of the uv workspace rooted at the repo root (one uv.lock there). It
 # depends on pswamp-core and pswamp-models and nothing else in this repo; it
-# never imports the web backend or the desktop package
-# (tools/tests/test_tools_layering.py checks both).
+# never imports the web backend (tools/tests/test_tools_layering.py checks both).
 #
 # The package is a portion of the pswamp_modules namespace (PEP 420): there is
 # deliberately no src/pswamp_modules/__init__.py, so every module project adds
@@ -17,7 +16,7 @@ version = "0.1.0"
 description = "The excursion module (excursion): counts frequency excursions and can pause the player."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = ["pswamp-core", "pswamp-models"]
 
 # How a pipeline finds the module by name: the entry point's name is the

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { islandName } from '../palette'
 import type { FieldKind } from './field'
 import type { LiveValues } from './liveValues'
+import type { MapOverlay } from './mapOverlay'
 import {
   createGridRenderer,
   type GridLayers,
@@ -11,6 +11,7 @@ import {
   type GridViewMode,
   type Hover,
 } from './renderer'
+import { loadView, saveView } from './savedView'
 import type { Scene } from './scene'
 
 /**
@@ -27,9 +28,12 @@ import type { Scene } from './scene'
 export function GridView({
   scene,
   data,
+  overlay,
   layers,
   mode,
   resetSignal,
+  backSignal,
+  onFocusChange,
   field,
   relief,
   frequencies,
@@ -37,10 +41,16 @@ export function GridView({
 }: {
   scene: Scene
   data: GridViewData
+  /** What the active dashboard draws over the base grid, if anything. */
+  overlay: MapOverlay | null
   layers: GridLayers
   mode: GridViewMode
   /** Change this to send the camera back to its opening view. */
   resetSignal: number
+  /** Change this to fly back from a focus to where the camera was. */
+  backSignal: number
+  /** Told when the overlay's focus starts and ends. */
+  onFocusChange: (focused: boolean) => void
   /** The quantity to spread over the grid as a heat map or surface, if any. */
   field: FieldKind | null
   /** How far a field lifts a bus in 3D, as a multiple of the usual. */
@@ -61,7 +71,13 @@ export function GridView({
     if (!container.current) return
     let created: GridRenderer
     try {
-      created = createGridRenderer(container.current, scene, setHover)
+      // The camera is kept across reloads (`savedView.ts`): restored here,
+      // written when the user has finished moving it.
+      created = createGridRenderer(container.current, scene, setHover, {
+        initial: loadView(scene),
+        onChange: (view) => saveView(scene, view),
+        onFocusChange,
+      })
     } catch (error) {
       // No WebGL: a blocked GPU, a remote desktop without one. Say so in the
       // view rather than leaving it blank. Deferred, so the state is not set
@@ -74,15 +90,39 @@ export function GridView({
     return () => {
       created.destroy()
       renderer.current = null
+      // A new renderer starts with no focus to fly back from.
+      onFocusChange(false)
     }
-  }, [scene])
+    // `onFocusChange` is a state setter, stable for the panel's life.
+  }, [scene, onFocusChange])
 
   // Declared after the effect above, so on a new scene these run against the
   // renderer it has just created. `scene` is a dependency for that reason only.
   useEffect(() => renderer.current?.setData(data), [scene, data])
+  useEffect(() => renderer.current?.setOverlay(overlay), [scene, overlay])
+  // The renderer acts on a focus once per key, so a new overlay object with
+  // the same focus does not fly the camera again.
+  const focus = layers.overlay ? overlay?.focus : undefined
+  useEffect(() => {
+    if (focus) renderer.current?.focus(focus.key, focus.buses)
+  }, [scene, focus])
+  const lastBack = useRef(backSignal)
+  useEffect(() => {
+    if (backSignal === lastBack.current) return
+    lastBack.current = backSignal
+    renderer.current?.unfocus()
+  }, [backSignal])
   useEffect(() => renderer.current?.setLayers(layers), [scene, layers])
   useEffect(() => renderer.current?.setMode(mode), [scene, mode])
-  useEffect(() => renderer.current?.resetView(), [scene, resetSignal])
+  // Only when the signal changes, not when a renderer starts: a new renderer
+  // is at its opening view already, or at the camera it restored, which a
+  // reset would throw away.
+  const lastReset = useRef(resetSignal)
+  useEffect(() => {
+    if (resetSignal === lastReset.current) return
+    lastReset.current = resetSignal
+    renderer.current?.resetView()
+  }, [resetSignal])
   useEffect(() => renderer.current?.setField(field, relief), [scene, field, relief])
 
   useEffect(() => {
@@ -105,8 +145,8 @@ export function GridView({
     return voltages.subscribe(push)
   }, [scene, voltages])
 
-  const island = hover ? (data.islandOf.get(hover.station) ?? 0) : 0
-  const frequency = data.islandFreq.get(island)
+  const label =
+    hover && layers.overlay ? overlay?.buses?.[hover.station.trim()]?.label : undefined
 
   return (
     <div className="relative size-full overflow-hidden">
@@ -124,12 +164,7 @@ export function GridView({
           style={{ left: hover.x + 10, top: hover.y - 8 }}
         >
           <span className="font-mono font-medium">{hover.station}</span>
-          {data.assessed && (
-            <span className="ml-2 text-white/70">
-              {islandName(island)}
-              {frequency !== undefined && ` · ${frequency.toFixed(3)} Hz`}
-            </span>
-          )}
+          {label && <span className="ml-2 text-white/70">{label}</span>}
         </div>
       )}
     </div>

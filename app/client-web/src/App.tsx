@@ -2,9 +2,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { AppLayout } from '@/components/AppLayout'
 import { BASE_PATH } from '@/lib/basePath'
-import { GridMonitorPage } from '@/pages/grid-monitor/GridMonitorPage'
+import { MonitorShell } from '@/pages/grid-monitor/MonitorShell'
+import { Overview } from '@/pages/grid-monitor/Overview'
+import { DASHBOARDS } from '@/pages/grid-monitor/dashboards'
 import { AppStatusPanel } from '@/pages/grid-monitor/app-status/AppStatusPanel'
-import { IslandingFocused } from '@/pages/grid-monitor/islanding/IslandingFocused'
 import { LineOutageData } from '@/pages/grid-monitor/line-outage/LineOutageData'
 import { LineOutagePanel } from '@/pages/grid-monitor/line-outage/LineOutagePanel'
 import { PhasorsData } from '@/pages/grid-monitor/phasors/PhasorsData'
@@ -20,9 +21,15 @@ import { IslandingDetectionPage } from '@/pages/islanding-detection/IslandingDet
  *
  * An app is a folder under `src/pages/<app>/`. Most own a single route; the grid
  * monitor owns several, because its panels are views of one server-side timeline
- * that are useful both together (the main window at `/`) and one at a time (the
+ * that are useful both together (the main window) and one at a time (the
  * focused routes below, which render the *same* panel components with
  * variant="focused" rather than copies of them).
+ *
+ * The main window is `MonitorShell`, a pathless layout route that owns the map
+ * and the dock column. Its children are `Overview` at `/` and one route per
+ * module dashboard (`DASHBOARDS`), all rendered in the shell's outlet, so moving
+ * between them never remounts the map. Routes stay one segment deep (see
+ * src/lib/basePath.ts), which is why a dashboard is `/<slug>`, not a nested path.
  *
  * The monitor is also the one page laid out as a window, filling the viewport
  * and scrolling inside its docks, which is why it sits under a layout route of
@@ -45,7 +52,12 @@ function App() {
     <BrowserRouter basename={BASE_PATH || '/'}>
       <Routes>
         <Route element={<AppLayout window />}>
-          <Route index element={<GridMonitorPage />} />
+          <Route element={<MonitorShell />}>
+            <Route index element={<Overview />} />
+            {DASHBOARDS.map(({ slug, Component }) => (
+              <Route key={slug} path={slug} element={<Component />} />
+            ))}
+          </Route>
         </Route>
 
         <Route element={<AppLayout />}>
@@ -62,7 +74,6 @@ function App() {
               </PhasorsData>
             }
           />
-          <Route path="islanding" element={<IslandingFocused />} />
           <Route
             path="line-outage"
             element={

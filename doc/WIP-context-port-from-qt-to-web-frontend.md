@@ -688,7 +688,7 @@ Status, Alarms, Alarm details). Against that:
 
 | Qt | Web today | Gap |
 |---|---|---|
-| Main window layout (`main_window.py`) | `GridMonitorPage` | **Done.** Grid view central, dock column on the right, alarm details in a dock beneath the grid. Docks do not float, close or re-tab |
+| Main window layout (`main_window.py`) | `MonitorShell` | **Done.** Grid view central, dock column on the right, alarm details in a dock beneath the grid (now on the alarm's dashboard). Docks do not float, close or re-tab |
 | Grid view 3D, base layers (`dim_3d`: countries, lines, buses, bus names) | `grid-view/` — WebGL through three.js | **Done.** Orbit, pan, zoom, per-layer toggles. Additive blending as in Qt; bus names on a 2D canvas over the picture |
 | Grid view 2D (`dim_2d`) | `grid-view/`, 2D mode | **Done** for the same base layers |
 | Grid view, several views as tabs (`GridViewContainer`) | 3D/2D switch on one view | Partial. One view, no named tabs |
@@ -712,7 +712,7 @@ Status, Alarms, Alarm details). Against that:
 | Voltage heatmap | "Voltage heat map" in the grid view's Layers | **Dead in Qt** (launcher button commented out): it feeds volts to limits of 0.9–1.1. Ported all the same as a second field, per unit as `Voltage3DLayer` computes it, since it cost one entry beside the frequency one. Remove `voltage` from `FIELDS` to drop it |
 | Channel select/tree | `ChannelPicker` | Done |
 | Line outage detection | `LineOutagePanel` | **Done**, once the recording gained currents |
-| App launcher (start/stop apps) | `AppsPanel` | **Partial.** Opens an application's view; starting and stopping is still the hub's decision |
+| App launcher (start/stop apps) | status rows link to dashboards | **Partial.** The launcher dock is gone: a module's row in the status dock opens its view; starting and stopping is still the hub's decision |
 | Multi-TSO alarm docks (`other_tso`) | — | Missing |
 
 **`IslandingApp` and `LineOutageDetectionApp` are wired in.** `monitoring/` also

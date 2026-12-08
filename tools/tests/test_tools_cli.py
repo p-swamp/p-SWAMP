@@ -16,7 +16,6 @@ HELP_PAGES = [
     ["test"],
     ["test", "server"],
     ["test", "module"],
-    ["test", "desktop"],
     ["test", "playwright"],
     ["test", "smoke"],
     ["test", "load"],
@@ -85,6 +84,47 @@ def test_test_module_runs_one_module_project_s_tests(monkeypatch):
         assert tests.endswith("modules/frame-stats/tests") and seen["argv"][-2:] == ["-k", "layout"]
     result = runner.invoke(main.app, ["test", "module", "no-such-module"])
     assert result.exit_code == 2 and "frame-stats" in result.output
+
+
+@pytest.mark.parametrize("configured_by", [None, "option", "environment"])
+def test_playwright_uses_an_existing_chromium_without_installing_browsers(monkeypatch, tmp_path, configured_by):
+    browser = tmp_path / "chromium"
+    browser.touch()
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return 0
+
+    monkeypatch.setattr("pswamp_tools.commands.test.run", fake_run)
+    monkeypatch.setattr("pswamp_tools.commands.test.require_tools", lambda *a, **k: {})
+    monkeypatch.setattr("pswamp_tools.commands.test.e2e_dir", lambda: tmp_path)
+    monkeypatch.delenv("E2E_CHROMIUM_EXECUTABLE_PATH", raising=False)
+    args = ["test", "playwright", "--url", "http://127.0.0.1:8000"]
+    if configured_by == "option":
+        args += ["--chromium-path", str(browser)]
+    elif configured_by == "environment":
+        monkeypatch.setenv("E2E_CHROMIUM_EXECUTABLE_PATH", str(browser))
+
+    result = runner.invoke(main.app, args)
+    assert result.exit_code == 0, result.output
+    expected = [["npm", "ci"]]
+    if configured_by is None:
+        expected.append(["npx", "playwright", "install", "--with-deps", "chromium"])
+    expected.append(["npx", "playwright", "test"])
+    assert [argv for argv, _ in calls] == expected
+    env = calls[-1][1]["env"]
+    assert env["E2E_BASE_URL"] == "http://127.0.0.1:8000"
+    if configured_by:
+        assert env["E2E_CHROMIUM_EXECUTABLE_PATH"] == str(browser.resolve())
+    else:
+        assert "E2E_CHROMIUM_EXECUTABLE_PATH" not in env
+
+
+def test_playwright_rejects_a_missing_chromium_executable(tmp_path):
+    result = runner.invoke(main.app, ["test", "playwright", "--chromium-path", str(tmp_path / "missing")])
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
 
 
 def test_pipelines_validate_checks_every_pipeline_file_by_default(monkeypatch):

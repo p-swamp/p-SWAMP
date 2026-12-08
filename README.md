@@ -10,8 +10,7 @@ Repository structure overview:
 
 | Path | What it is                                                                                                                                                                                                                                                                                        |
 |---|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [`desktop/`](desktop/) | The original single-process Python + Qt application, the `p-swamp` package. Its own README covers installation and the examples.                                                                                                                                                                  |
-| [`app/`](app/) | The newer client-server stack: a FastAPI server (`app/server-python/`) and a React web client (`app/client-web/`).                                                                                                                                                                                |
+| [`app/`](app/) | The client-server stack: a FastAPI server (`app/server-python/`) and a React web client (`app/client-web/`).                                                                                                                                                                                |
 | [`models/`](models/) | `pswamp-models`: every message of the server data architecture, one package per producer.                                                                                                                                                                                                         |
 | [`core/`](core/) | `pswamp-core`: transport, the module and source contracts, the run's router, pipelines.                                                                                                                                                                                                           |
 | [`modules/`](modules/) | The analysis modules and the data sources, one Python project each (`modules/<name>/`). See its [index](modules/README.md).                                                                                                                                                                       |
@@ -21,8 +20,10 @@ Repository structure overview:
 
 `models/`, `core/`, `modules/*`, `tools/` and `app/server-python/` form one
 [uv](https://docs.astral.sh/uv/) workspace with a single `uv.lock` at the repository
-root. The desktop package keeps its own lock in `desktop/`, so Qt never enters
-the server's resolution.
+root.
+
+The original single-process Python + Qt desktop application has been removed; it
+is in the git history, last at commit `7fde789`.
 
 ## Quickstart
 

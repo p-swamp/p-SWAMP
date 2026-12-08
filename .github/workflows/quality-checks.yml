@@ -9,7 +9,7 @@
 #   dependency-review — rejects unsafe dependency changes in this pull request
 #   static-errorcheck — `pswamp check`, the same gate .githooks/pre-push runs, and `pswamp check-generators`
 #   unit-tests        — `pswamp test server`, the transport suite against a real
-#                       Kafka broker included
+#                       Kafka broker included, and `pswamp test web`
 #   e2e-smoke-test    — builds the image, runs it, drives the Reference example and the PMU test streamer
 # Not required branch-protection checks (yet):
 #   playwright-e2e    — provisional browser tests
@@ -85,10 +85,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # `uv lock --check` runs --offline and needs a real 3.12 (per
-      # .python-version); the runner's newer python3 won't do.
-      - name: Install Python 3.12 for uv
-        run: uv python install 3.12
+      # `uv lock --check` runs --offline and needs a real 3.15 (per
+      # .python-version); the runner's own python3 won't do.
+      - name: Install Python 3.15 for uv
+        run: uv python install 3.15
 
       # Installs node_modules and syncs the server env itself (the api-contract
       # check imports the FastAPI app), so there is no separate install step.
@@ -131,7 +131,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv python install 3.12
+      - run: uv python install 3.15
 
       # The server's, the core's and the modules' suites; hermetic but for the
       # Kafka half, which uses the service container above.
@@ -140,13 +140,13 @@ jobs:
           KAFKA_TEST_BOOTSTRAP_SERVERS: localhost:9092
         run: uv run pswamp test server
 
-      # TODO Re-enable once the desktop suite (desktop/tests/) collects again:
-      # tests/test_run_simple_case_{kafka,nqkafka}.py import
-      # pswamp.monitoring.utils.TimeWindowRTApp, removed in 15a3f7a. It also needs
-      # Kafka/NQKafka/MQTT brokers and a Qt display, so the infra-bound tests
-      # must be skip-guarded first.
-      # - name: Core (desktop) unit tests
-      #   run: uv run pswamp test desktop
+      # The web client's unit tests run on Node itself (type stripping), so they
+      # need Node 24 and no npm install.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Web client unit tests
+        run: uv run pswamp test web
 
   # `pswamp check` never starts the app; this job only starts it. It runs the
   # image as a cluster would (the Dockerfile's own CMD, no compose dev overrides,
@@ -163,7 +163,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - run: uv python install 3.12
+      - run: uv python install 3.15
 
       # Shares the type=gha layer cache with build-container.yml, so this build
       # is mostly a cache hit. `load: true` puts the image in the runner's daemon.
@@ -259,8 +259,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-      - name: Install Python 3.12 for uv
-        run: uv python install 3.12
+      - name: Install Python 3.15 for uv
+        run: uv python install 3.15
       - name: Static checks
         run: uv run pswamp check
       - name: Server, core, modules and tools unit tests

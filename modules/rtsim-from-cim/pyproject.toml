@@ -17,12 +17,12 @@ version = "0.1.0"
 description = "The RT sim (CIM) source (rtsim-from-cim)."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "pswamp-core[cim]",
     "pswamp-models",
     "lazycim[graphdb]==0.3.1",
-    "tops>=0.6",
+    "tops>=0.10",
     "numpy>=2.0",
     "scipy>=1.11",
 ]

@@ -62,9 +62,5 @@ def client_dir() -> Path:
     return repo_root() / "app" / "client-web"
 
 
-def desktop_dir() -> Path:
-    return repo_root() / "desktop"
-
-
 def e2e_dir() -> Path:
     return repo_root() / "e2e"

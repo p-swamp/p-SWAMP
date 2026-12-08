@@ -13,7 +13,7 @@ of which embedded Python in heredocs and none of which ran on Windows.
 |---|---|
 | `pswamp check` | The static gate before every push, and what CI runs: lockfile, syntax, ruff `--select F`, `tsc`, eslint, the pipeline files, the api contract. Runs every check, exits non-zero on any failure. |
 | `pswamp api generate [--check]` | Regenerate (or verify) `doc/api/openapi.json` and `app/client-web/src/api/schema.ts`. |
-| `pswamp test server\|module <name>\|desktop\|smoke\|playwright` | The test suites. `server` is the fast hermetic one CI gates on; `smoke` and `playwright` start the real container. |
+| `pswamp test server\|module <name>\|smoke\|playwright` | The test suites. `server` is the fast hermetic one CI gates on; `smoke` and `playwright` start the real container. |
 | `pswamp modules list` | Every installed module and source: kind, what it reads and emits, the commands it takes. |
 | `pswamp pipelines validate [files]` | Load each `pipelines/*.toml` as the server and the workers do, and run every check. |
 | `pswamp new subapp <slug> <label>` | A page and its api (a per-client counter). |

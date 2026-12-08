@@ -15,7 +15,7 @@ on its own clock.
 What the simulation does is decided elsewhere: by ``LiveTops``, in the controller (``follow``),
 which reaches this process through a **link**, a duplex pipe. Down it come the events and inputs
 to apply (``("event", ...)``, ``("input", ...)``), messages to apply at a later time on the build's
-clock (``("at", t, messages)``: a fault's clearing, on time to the frame) and whole models to start
+clock (``("at", t, messages)``: a fault's clearing, on time to the integration step) and whole models to start
 over from (``("build", n, model, ids, events)``, ``LiveTops.built``), applied before the next frame's steps. Up it goes the state after
 each frame (``("state", build, frame, t, y, v, rejected)``), only the latest one when the controller
 is busy (a refresh takes a second): it reads the simulation from that, and is told which of the
@@ -27,6 +27,10 @@ and again when the model is built again), then ``("frame", timestamp, values)`` 
 then every ``scada_period`` seconds of the simulation's clock; none when it is 0),
 ``("log", text)``, and ``("error", error)`` when the run cannot go on. A bus left with no admittance
 (TOPS's ``DeadBusWarning``: an island's bay with every breaker open) is held at 0 V, and said once.
+
+With ``load_noise`` on, the loads wander around their set-points (``loads.NoisyLoads``, a driver of
+the engine), each in its zone (``zones``: ``loads.load_zones``); over a grid with no governor that
+makes the frequency drift, which is said as a warning at each build.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from tops.events import DeadBusWarning
 
 from .engine import SimEngine
+from .loads import LoadNoiseSettings, NoisyLoads
 from .pmu import Measured, pmu_layout, pmu_values
 from .scada import scada_layout, scada_values
 
@@ -193,29 +198,31 @@ def _say_dead_buses(up) -> None:
     warnings.showwarning = show
 
 
-def _serve(down, link, up, model, dt, rate, steps, measurements, ids, scada_period=0.0, events=(), catch_up=1.5) -> None:  # noqa: PLR0913
+def _serve(down, link, up, model, dt, rate, steps, measurements, ids, scada_period=0.0, events=(), catch_up=1.5, load_noise=None, zones=None) -> None:  # noqa: PLR0913
     """The engine process: ``_run``, with what it sends flushed before the process ends."""
     up = _Outbox(up)
     latest = _Latest(link) if link is not None else None
     _say_dead_buses(up)
     try:
-        _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scada_period, events, catch_up)
+        _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scada_period, events, catch_up, load_noise, zones)
     finally:
         if latest is not None:
             latest.close()
         up.close()
 
 
-def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scada_period=0.0, events=(), catch_up=1.5) -> None:  # noqa: PLR0913
+def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scada_period=0.0, events=(), catch_up=1.5, load_noise=None, zones=None) -> None:  # noqa: PLR0913
     """Build, then step in real time until told to stop, sending each frame up."""
+    noisy = NoisyLoads(load_noise, zones or {}, ids) if load_noise is not None and load_noise.enabled else None
     try:
-        engine = SimEngine(model, dt=dt, events=events)
+        engine = SimEngine(model, dt=dt, events=events, drivers=[noisy] if noisy is not None else [])
         layout = pmu_layout(measurements, engine, ids, rate)
         scada = scada_layout(measurements, engine, ids) if scada_period > 0 else None
     except Exception as error:  # noqa: BLE001 -- the caller raises it
         up.send(("error", error))
         return
     up.send(("header", layout.header))
+    _say_noise(up, noisy, engine)
     build, frames, rejected = 0, 0, []
     next_scan = 0.0  # on the simulation's clock: the first frame is scanned
 
@@ -223,6 +230,8 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
         nonlocal layout, scada, build
         if message[0] == "build":
             _, number, new_model, new_ids, events = message
+            if noisy is not None:
+                noisy.add_ids(new_ids)
             try:
                 engine.rebuild(new_model, events)
             except Exception as error:  # noqa: BLE001 -- the running simulation goes on as it was
@@ -231,6 +240,7 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
             build, layout = number, pmu_layout(measurements, engine, new_ids, rate)
             scada = scada_layout(measurements, engine, new_ids) if scada_period > 0 else None
             up.send(("header", layout.header))
+            _say_noise(up, noisy, engine)
             return
         try:
             engine.apply(message)
@@ -251,8 +261,6 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
             except (EOFError, OSError):  # the controller is gone: the simulation goes on as it is
                 up.send(("log", "the simulation is no longer steered"))
                 link = None
-            for message in engine.due():  # what was sent for now: a fault's clearing
-                apply(message)
             delay = pacer.wait(time.monotonic())
             if delay > 0:
                 time.sleep(delay)
@@ -260,7 +268,7 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
             stamped = origin + timedelta(seconds=pacer.go(now))  # its place in the schedule, never the clock
             if said := pacer.report(now):
                 up.send(said)
-            snapshot = engine.step(steps)
+            snapshot = engine.step(steps, apply)  # what was sent for later (a fault's clearing), on time to the step
             frames += 1
             up.send(("frame", stamped, pmu_values(layout, snapshot)))
             if scada is not None and snapshot.sim_time_s >= next_scan - 1e-9:
@@ -275,12 +283,23 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
         up.send(("error", error))
 
 
+def _say_noise(up, noisy: NoisyLoads | None, engine: SimEngine) -> None:
+    """Say, after a build, how the loads wander, and warn when nothing brings the frequency back."""
+    if noisy is None:
+        return
+    zones = [zone or "no zone" for zone in noisy.zone_names]
+    up.send(("log", f"{len(noisy.names)} loads wander around their set-points, in {len(zones)} zones: {', '.join(zones)}"))
+    if not engine.governed:
+        up.send(("warning", "the loads wander but no machine has a governor: the frequency will drift away from its nominal value"))
+
+
 class EngineProcess:
     """The simulation of ``model`` (``events`` applied right after its initialisation: ``LiveTops.built``)
     run in real time at ``rate`` frames per second of ``steps`` steps of ``dt``, measured as the graph's ``measurements`` say (``ids`` is the export's ``sim.ids``), steered through ``link`` (the
     engine's end of a duplex pipe to the controller, which it takes over), scanning the graph's SCADA
-    measurements every ``scada_period`` seconds of the simulation's clock (0: never). ``receive`` what it
-    sends up (blocking: from a thread)."""
+    measurements every ``scada_period`` seconds of the simulation's clock (0: never), with the loads
+    wandering as ``load_noise`` says, each in its zone of ``zones`` (``loads.load_zones``). ``receive``
+    what it sends up (blocking: from a thread)."""
 
     def __init__(
         self,
@@ -295,13 +314,15 @@ class EngineProcess:
         scada_period: float = 0.0,
         events: list[tuple] = (),
         catch_up: float = 1.5,
+        load_noise: LoadNoiseSettings | None = None,
+        zones: dict[str, str] | None = None,
     ) -> None:
         context = multiprocessing.get_context("spawn")  # nothing of the server's state comes along
         down_read, self._down = context.Pipe(duplex=False)
         self._up, up_write = context.Pipe(duplex=False)
         self._process = context.Process(
             target=_serve,
-            args=(down_read, link, up_write, model, dt, rate, steps, measurements, ids, scada_period, list(events), catch_up),
+            args=(down_read, link, up_write, model, dt, rate, steps, measurements, ids, scada_period, list(events), catch_up, load_noise, dict(zones or {})),
             name="rtsim-engine",
             daemon=True,
         )

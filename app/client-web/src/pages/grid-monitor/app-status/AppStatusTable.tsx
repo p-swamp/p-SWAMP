@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+
 import {
   Table,
   TableBody,
@@ -7,6 +9,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
+import { useShellHref } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { AppStatusRow, AppStatusValue } from './useAppStatusSocket'
 
@@ -46,6 +49,7 @@ export function AppStatusTable({
   variant?: PanelVariant
 }) {
   const compact = variant === 'dashboard'
+  const href = useShellHref()
   return (
     <Table className={tableDensity(variant)}>
       <TableHeader>
@@ -75,7 +79,21 @@ export function AppStatusTable({
                 : { background: ROW_BACKGROUND[app.status], color: 'rgb(0, 0, 0)' }
             }
           >
-            <TableCell className="font-medium">{app.app_name}</TableCell>
+            <TableCell className="font-medium">
+              {/* A module with a dashboard opens it: the status table is the
+                  way into a module's view. The link is on the name, not the
+                  row, so the row stays a row to assistive technology. */}
+              {app.dashboard ? (
+                <Link
+                  to={href(`/${app.dashboard}`)}
+                  className="underline decoration-black/30 underline-offset-2 hover:decoration-black"
+                >
+                  {app.app_name}
+                </Link>
+              ) : (
+                app.app_name
+              )}
+            </TableCell>
             <TableCell>
               {app.status}
               {app.stale && <span className="ml-2">(stale)</span>}

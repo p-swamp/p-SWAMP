@@ -40,6 +40,7 @@ import grid_monitor.app_status
 import grid_monitor.grid
 import grid_monitor.islanding
 import grid_monitor.line_outage
+import grid_monitor.oscillations
 import grid_monitor.phasors
 import grid_monitor.time_window
 import pmu_test_streamer
@@ -118,6 +119,12 @@ APPS = [
         grid_monitor.line_outage,
         "Detected line disconnect/reconnect events. "
         "Only downstream event log, no upstream commands to it yet.",
+    ),
+    AppEntry(
+        "oscillations",
+        grid_monitor.oscillations,
+        "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. "
+        "Only downstream state, no upstream commands to it yet.",
     ),
     AppEntry(
         "phasors",

@@ -38,7 +38,8 @@ test.describe('PMU test streamer', () => {
   test('opens paused on the recording, with the CIM reference and module results', async ({ page }) => {
     await open(page)
     await expect(page.getByText(/^Recorded · Paused$/)).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(6) // five stations
+    // the frame table, not the column legend in the page header: a header row and five stations
+    await expect(page.locator('table[data-slot="table"]').getByRole('row')).toHaveCount(6)
     await expect(page.getByText(/^CIM reference: (?!none$)\S+$/)).toBeVisible() // the grid in the CIM graph
     await expect(page.getByTestId('stats-readout')).toHaveText(/^mean f \d+\.\d{4} Hz · .* · 5 stations$/)
     await expect(page.getByTestId('excursion-readout')).toContainText('in band')
@@ -145,7 +146,7 @@ test.describe('PMU test streamer', () => {
 
     test('a year of history, moved around on the timeline', async ({ page }) => {
       // The remote data stub serves synthetic-history: a year from 2025-10-01 at
-      // 20 Hz, with a 2.5 s dropout ten seconds in and three days missing from
+      // 50 Hz, with a 2.5 s dropout ten seconds in and three days missing from
       // 2026-01-10 (modules/synthetic-history/).
       await open(page)
       test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')

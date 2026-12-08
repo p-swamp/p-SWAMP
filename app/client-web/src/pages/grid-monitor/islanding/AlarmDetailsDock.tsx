@@ -1,11 +1,15 @@
+import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
+import type { Alarm } from './useIslandingSocket'
+import { useOpenAlarm } from './useOpenAlarm'
 
 /**
  * One alarm, opened — the Qt main window's "Alarm details" dock, which sits
@@ -15,20 +19,30 @@ import { useIslandingData } from './islandingContext'
  * operator's actions; on the right the view that belongs to the application
  * that raised it.
  *
+ * Shown by a dashboard while an alarm is open on it (`?alarm=<uuid>`, see
+ * `useOpenAlarm`): the alarm view is the dashboard plus this dock. Closing it
+ * takes the alarm out of the URL and leaves the dashboard as it was.
+ *
  * The alarm is looked up in the live list by id rather than handed in, so the
  * dock keeps up with events landing on it — and renders nothing once the alarm
  * has gone, the store being bounded.
  */
 export function AlarmDetailsDock({
-  uuid,
-  onClose,
+  className,
+  view,
 }: {
-  uuid: string
-  onClose: () => void
+  className?: string
+  /** The right-hand side, for a dashboard whose own docks already show the
+   *  alarm's data (the oscillation dashboard's traces). `AlarmView` if left
+   *  out. */
+  view?: (alarm: Alarm) => ReactNode
 }) {
   const { state, status, connected, acknowledge, silence, annotate } =
     useIslandingData()
-  const alarm = state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
+  const { uuid, close } = useOpenAlarm()
+  const alarm = uuid
+    ? state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
+    : undefined
   if (!alarm) return null
 
   return (
@@ -37,16 +51,15 @@ export function AlarmDetailsDock({
       status={status}
       ready={connected}
       fill
-      // A dock along the bottom has a height of its own rather than a share of
-      // the window's; the grid above it gives up the room.
-      className="lg:h-[272px] lg:flex-none"
+      // A height of its own rather than a share of the dashboard's.
+      className={cn('lg:h-[272px] lg:flex-none', className)}
       contentClassName="overflow-hidden"
       actions={
         <Button
           size="icon-xs"
           variant="ghost"
           aria-label="Close alarm details"
-          onClick={onClose}
+          onClick={close}
         >
           <XIcon />
         </Button>
@@ -61,7 +74,7 @@ export function AlarmDetailsDock({
           variant="dashboard"
           className="shrink-0 overflow-y-auto lg:w-[340px]"
         />
-        <AlarmView alarm={alarm} />
+        {view ? view(alarm) : <AlarmView alarm={alarm} />}
       </div>
     </Panel>
   )

@@ -24,6 +24,12 @@ look at the graph also runs the protection (``protection``) on the engine's late
 over its current limit for long enough is tripped by its breakers. What protection opens is
 reported as an operation is, its cause ``protection``.
 
+A **scenario** (``scenario``) is a list of events at set times from the start: each is sent to the
+engine at once, to be applied on time on its clock, and applied to ``LiveTops``'s shadow and announced
+here at the first look after. A model built again forgot what it was sent, so what is still to come
+is sent again; a reset starts the scenario over, its times from the reset. A scenario that loops
+resets the simulation itself, at the first look once its round is over.
+
 ``ControllerProcess`` runs one in a process of its own, over a shared store: a refresh is a second
 or so of Python, which would hold up everything else in the server's process.
 """
@@ -38,6 +44,7 @@ from typing import Any
 from lazycim.sim.tops_live import LiveTops
 from pswamp_core.cim import CimSettings, GraphVersion, connect_reader, open_store, refresh_expired
 from pswamp_core.command_routing import CommandRefused
+from pswamp_core.log import get_logger
 from pswamp_core.util.time import utcnow
 from pswamp_models.cim import CimEdit, CimEdits
 from pswamp_models.common import Command, DataModel
@@ -55,11 +62,15 @@ from pswamp_models.rtsim import (
 )
 
 from .engine import EXPORT
+from .loads import load_zones
 from .pmu import read_measurements
 from .protection import Overload, ProtectionSettings
 from .runner import RemoteRunner, follow, restart
+from .scenario import COMPONENTS, KINDS, Scenario, check_events
 
 __all__ = ["COMMANDS", "PRODUCER", "Controller", "ControllerProcess"]
+
+logger = get_logger("pswamp_modules.rtsim_from_cim")
 
 #: What the simulation says it is, as the producer of its ``CimEdits``.
 PRODUCER = "rtsim"
@@ -81,10 +92,18 @@ STREAM_ID = "rtsim-from-cim"
 class Controller:
     """``repo``, a reader's repository over the graph, simulated by ``LiveTops`` (exported with
     ``EXPORT``, stepped every ``dt`` simulated seconds), protected as ``protection`` says, and
-    followed when ``version`` (the graph's stamp, watched from before the export) says it changed.
-    For one thread."""
+    followed when ``version`` (the graph's stamp, watched from before the export) says it changed,
+    and running ``scenario`` (``scenario.read_scenario``) from the start. For one thread."""
 
-    def __init__(self, repo, version: GraphVersion, *, dt: float, protection: ProtectionSettings | None = None) -> None:
+    def __init__(
+        self,
+        repo,
+        version: GraphVersion,
+        *,
+        dt: float,
+        protection: ProtectionSettings | None = None,
+        scenario: Scenario | None = None,
+    ) -> None:
         self.version = version
         self.live = LiveTops.from_repo(repo, dt=dt, **EXPORT)
         self.runner: RemoteRunner | None = None
@@ -92,6 +111,8 @@ class Controller:
         self._overload = Overload(self.protection)
         #: Each protected line end's permanent current limit, A: ``{(line mRID, end): amperes}``.
         self.limits = self._limits()
+        #: Each load's zone, for its random variations: ``{EnergyConsumer mRID: SubLoadArea name}``.
+        self.zones = load_zones(repo)
         self._built = 0
         #: What is to be done at a time on ``LiveTops``'s clock: a fault's clearing, in this process.
         self._timers: list[tuple[float, Callable[[], list[DataModel]]]] = []
@@ -102,6 +123,11 @@ class Controller:
         #: Operations of a line's terminal not yet reported: the frame they were handed over at, the
         #: event, and the edits to report once the engine has applied it.
         self._pending: list[tuple[int, tuple, CimEdits]] = []
+        #: The scenario: when it started on ``LiveTops``'s clock, its next event not yet applied to the
+        #: shadow, and the build the engine was last sent what is still to come for.
+        self.scenario = scenario or Scenario()
+        self.events = self.scenario.events
+        self._started, self._next, self._sent = 0.0, 0, -1
 
     @property
     def sim(self):
@@ -109,8 +135,11 @@ class Controller:
         return self.live.sim
 
     def attach(self, send: Callable[[tuple], None]) -> None:
-        """Steer the engine at the other end of ``send``, which runs ``live.built`` as it is now."""
+        """Steer the engine at the other end of ``send``, which runs ``live.built`` as it is now. Raises
+        ``ValueError`` naming an event of the scenario that cannot be applied. The scenario is sent at
+        the first ``reports``: no engine reads the link yet, and a pipe that is not read fills up."""
         self.runner = RemoteRunner(self.live, send)
+        check_events(self.events, self.runner.ps, self.sim.ids)
 
     def receive(self, message: tuple) -> None:
         """What the engine sent: its state, each frame."""
@@ -162,7 +191,7 @@ class Controller:
         """What happened since the last call: what protection did (``SimEvent``), and what the
         simulation did that the graph should know, once the engine has applied it (``CimEdits``): the
         switches it operated, and the terminals of the lines it operated."""
-        out: list[DataModel] = self._protect()
+        out: list[DataModel] = self._scenario() + self._protect()
         for mrid, attribute, value, t in self.live.cim_changes():
             cause, request = self._causes.pop(mrid, ("command", None))
             out.append(self._edits(cause, request, t, [CimEdit(mRID=mrid, attribute=attribute, value=value)]))
@@ -213,9 +242,76 @@ class Controller:
         if isinstance(command, FaultAndClearCommand):
             return self._fault(command)
         if isinstance(command, ResetSimulationCommand):
-            said = restart(live, runner, "a reset")
+            said = self._reset("a reset")
             return self._event("reset", command, "command", detail="; ".join(said))
         raise ValueError(f"{command.name} is not a command of the simulation")
+
+    # -- the scenario -------------------------------------------------------------------------
+
+    def _reset(self, reason: str) -> list[str]:
+        """Start the simulation over from the graph, and the scenario with it, its times from now. A
+        model that cannot be built leaves the simulation as it was, and the rest of the scenario is
+        not run: its next round starts at the next reset."""
+        live, runner = self.live, self.runner
+        built = runner.build
+        said = restart(live, runner, reason)
+        self._started = live.time
+        if runner.build != built:
+            self._next = 0
+            self._send_scenario()
+        else:
+            self._next = len(self.events)
+        return said
+
+    def _send_scenario(self) -> None:
+        """Have the engine apply what is still to come of the scenario, each on time."""
+        for t, category, model, unit, action, kwargs in self.events[self._next :]:
+            self.runner.at(self._started + t, [("event", (category, model, unit, action, kwargs))])
+        self._sent = self.runner.build
+
+    def _scenario(self) -> list[DataModel]:
+        """The scenario's events the engine has applied by now: applied to the shadow too, and
+        announced. Sent again what is still to come to a model built again, which forgot it."""
+        if not self.events and self.scenario.loop is None:
+            return []
+        live, runner = self.live, self.runner
+        if self._sent != runner.build:
+            self._send_scenario()
+        out: list[DataModel] = []
+        now = live.time + 1e-9
+        while self._next < len(self.events) and self._started + self.events[self._next][0] <= now:
+            t, category, model, unit, action, kwargs = self.events[self._next]
+            self._next += 1
+            try:
+                runner.ps.apply_event(category, model, unit, action, **kwargs)  # the engine has: here, the shadow
+            except (KeyError, ValueError) as error:  # a unit left out of a model built again
+                logger.warning("the scenario's %s of %s at t = %g s does not apply: %s", action, unit, t, error)
+                continue
+            detail = ", ".join(f"{k} {v:g}" if isinstance(v, int | float) else f"{k} {v}" for k, v in kwargs.items())
+            out.append(
+                SimEvent(
+                    timestamp=utcnow(),
+                    mRID=self.sim.ids.get(COMPONENTS[category], {}).get(unit, unit),
+                    kind=KINDS[(category, action)],
+                    cause="scenario",
+                    sim_time=self._started + t,
+                    detail=f"scenario, t = {t:g} s" + (f": {detail}" if detail else ""),
+                )
+            )
+        loop = self.scenario.loop
+        if loop is not None and self._started + loop <= now:
+            said = self._reset(f"the scenario's loop, every {loop:g} s")
+            out.append(
+                SimEvent(
+                    timestamp=utcnow(),
+                    mRID=STREAM_ID,
+                    kind="reset",
+                    cause="scenario",
+                    sim_time=live.time,
+                    detail=f"the scenario loops every {loop:g} s; " + "; ".join(said),
+                )
+            )
+        return out
 
     # -- protection ---------------------------------------------------------------------------
 
@@ -348,17 +444,19 @@ def _branch(ids: dict[str, Any], mrid: str) -> tuple[str, str, str]:
     raise KeyError(f"{mrid} is no line or transformer of the simulation")
 
 
-def _watch(control, link, up, settings: CimSettings, poll: float, dt: float, protection: ProtectionSettings) -> None:
+def _watch(
+    control, link, up, settings: CimSettings, poll: float, dt: float, protection: ProtectionSettings, scenario: Scenario
+) -> None:
     """The controller's process: export, say so, then take the engine's state as it comes, look at the
     stamp every ``poll`` seconds, say what it reports, and apply each command that comes down
     ``control`` at once, until told to stop (``None`` on ``control``, or its end closing)."""
     try:
         version = GraphVersion(open_store(settings))  # watched from before the export
         repo = connect_reader(settings)
-        controller = Controller(repo, version, dt=dt, protection=protection)
+        controller = Controller(repo, version, dt=dt, protection=protection, scenario=scenario)
         controller.attach(link.send)
         built = controller.live.built
-        up.send(("ready", built.model, controller.sim.ids, read_measurements(repo), built.events))
+        up.send(("ready", built.model, controller.sim.ids, read_measurements(repo), built.events, controller.zones))
     except Exception as error:  # noqa: BLE001 -- the caller raises it
         up.send(("error", error))
         return
@@ -377,8 +475,11 @@ def _watch(control, link, up, settings: CimSettings, poll: float, dt: float, pro
                 raise
             except Exception as error:  # noqa: BLE001 -- a store down for a moment must not end the stream
                 up.send(("warning", f"the graph could not be followed, the simulation keeps its last state: {error}"))
+            build = controller.runner.build
             if reports := controller.reports():
                 up.send(("said", reports))
+            if controller.runner.build != build:  # the scenario's loop reset it
+                up.send(("ids", controller.sim.ids))
             while (wait := poll - (time.monotonic() - started)) > 0 and control.poll(wait):
                 message = control.recv()
                 if message is None:
@@ -410,7 +511,13 @@ class ControllerProcess:
     waits for the export; ``receive`` gives what the controller says, until it ends."""
 
     def __init__(
-        self, settings: CimSettings, *, poll: float, dt: float, protection: ProtectionSettings | None = None
+        self,
+        settings: CimSettings,
+        *,
+        poll: float,
+        dt: float,
+        protection: ProtectionSettings | None = None,
+        scenario: Scenario | None = None,
     ) -> None:
         context = multiprocessing.get_context("spawn")
         control_read, self._control = context.Pipe(duplex=False)
@@ -419,7 +526,7 @@ class ControllerProcess:
         self._up, up_write = context.Pipe(duplex=False)
         self._process = context.Process(
             target=_watch,
-            args=(control_read, ours, up_write, settings, poll, dt, protection or ProtectionSettings()),
+            args=(control_read, ours, up_write, settings, poll, dt, protection or ProtectionSettings(), scenario or Scenario()),
             name="rtsim-follow",
             daemon=True,
         )
@@ -428,8 +535,8 @@ class ControllerProcess:
             end.close()
 
     def ready(self) -> tuple:
-        """Wait for the export (blocking: from a thread): the model to build, the ids, the measurements
-        and the events to apply right after the build (``LiveTops.built``). Raises what
+        """Wait for the export (blocking: from a thread): the model to build, the ids, the measurements,
+        the events to apply right after the build (``LiveTops.built``) and the loads' zones. Raises what
         the controller could not get past."""
         message = self._receive()
         if message[0] != "ready":

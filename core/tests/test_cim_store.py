@@ -64,8 +64,11 @@ def writer(store: Store) -> CIMRepository:
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("PSWAMP_CIM_URL", "http://oxigraph:7878/")
     monkeypatch.setenv("PSWAMP_CIM_PATH", "/grid")
+    monkeypatch.setenv("PSWAMP_CIM_CASE", "/cases/tuned.py")
     settings = CimSettings.from_env()
-    assert (settings.url, settings.cim_path) == ("http://oxigraph:7878", Path("/grid"))
+    assert (settings.url, settings.cim_path, settings.cim_case) == ("http://oxigraph:7878", Path("/grid"), Path("/cases/tuned.py"))
+    monkeypatch.setenv("PSWAMP_CIM_CASE", "")
+    assert CimSettings.from_env().cim_case is None
 
 
 def test_the_naming_rules():
@@ -270,6 +273,69 @@ def test_a_folder_with_no_grid_is_refused(tmp_path):
         stage(CimSettings(cim_path=tmp_path))
 
 
+# A case: the grid as loaded, edited by a script before any store sees it.
+
+CASE = """
+from lazycim import L
+
+
+def apply(repo):
+    for load in repo.query(L.EnergyConsumers).all():
+        load.p = 123.0  # SSH
+    for dynamics in repo.query(L.SynchronousMachineTimeConstantReactances).all():
+        dynamics.inertia = 9.0  # DY, which the completion added
+"""
+
+
+def _case(tmp_path, text: str) -> Path:
+    path = tmp_path / "case.py"
+    path.write_text(text)
+    return path
+
+
+def _numbers(graph, attribute: str) -> set[float]:
+    from lazycim.demo import CIM100
+
+    return {float(value) for value in graph.objects(None, _iri(CIM100 + attribute))}
+
+
+def test_a_case_edits_each_value_in_the_profile_that_held_it(grid, tmp_path):
+    from pswamp_core.cim.grid import model_graph
+
+    staged = stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)))
+    for profile, attribute, value in (("SSH", "EnergyConsumer.p", 123.0), ("DY", "RotatingMachineDynamics.inertia", 9.0)):
+        assert _numbers(staged.graphs[model_graph(profile)], attribute) == {value}
+        others = [name for name, graph in staged.graphs.items() if name != model_graph(profile) and _numbers(graph, attribute)]
+        assert others == []
+        assert value not in _numbers(grid.graphs[model_graph(profile)], attribute)  # the grid as it is, untouched
+    assert staged.triples() == grid.triples()
+
+
+def test_a_store_filled_with_a_case_is_read_as_edited(grid, tmp_path):
+    store = Store(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
+    store.fill()
+    loads = connect_reader(store=store).query(L.EnergyConsumers).to_dataframe(p=F.p)
+    assert len(loads) > 0 and set(loads.p) == {123.0}
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("def apply(repo):\n    pass\n", "changed nothing"),
+        ("from lazycim import L\n\ndef apply(repo):\n    for x in repo.query(L.ExcSEXSes).all():\n        x.k = 1.0\n", "changed nothing"),
+        ("x = 1\n", "has no apply"),
+    ],
+)
+def test_a_case_that_cannot_be_applied_is_refused(grid, tmp_path, text, error):
+    with pytest.raises(RuntimeError, match=error):
+        stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, text)))
+
+
+def test_a_case_that_is_no_file_is_refused(grid, tmp_path):
+    with pytest.raises(RuntimeError, match="is not a file"):
+        stage(CimSettings(cim_path=SAMPLE_GRID, cim_case=tmp_path / "missing.py"))
+
+
 def _iri(name):
     from rdflib import URIRef
 
@@ -364,3 +430,31 @@ def test_a_backend_factory_opens_its_store_in_a_child_process(grid):
 
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         assert pool.apply(_model_of, (THEIRS,)) == EQ_MODEL
+
+
+def test_open_grid_reads_the_sample_grid_with_its_measurements(grid):
+    from pswamp_core.cim import open_grid
+
+    repo = open_grid("sample")
+    assert len(measurement_table(repo)) == 58
+    repo.from_mRID(COUPLER).open = True
+    with pytest.raises(PermissionError):  # a reader, as connect_reader's
+        repo.commit()
+
+
+def test_open_grid_takes_a_folder_and_refuses_anything_else(grid, tmp_path):
+    from pswamp_core.cim import open_grid
+
+    assert len(measurement_table(open_grid(SAMPLE_GRID))) == 58
+    with pytest.raises(FileNotFoundError, match="not 'sample'"):
+        open_grid(tmp_path / "missing")
+
+
+def test_open_grid_reads_a_case_of_the_grid_and_refuses_one_for_a_stack(grid, tmp_path):
+    from pswamp_core.cim import open_grid
+
+    loads = open_grid("sample", case=_case(tmp_path, CASE)).query(L.EnergyConsumers).to_dataframe(p=F.p)
+    assert len(loads) > 0 and set(loads.p) == {123.0}
+    assert set(open_grid("sample").query(L.EnergyConsumers).to_dataframe(p=F.p).p) != {123.0}  # the grid itself is not
+    with pytest.raises(ValueError, match="PSWAMP_CIM_CASE"):
+        open_grid("http://oxigraph:7878", case=_case(tmp_path, CASE))

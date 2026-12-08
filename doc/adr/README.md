@@ -39,3 +39,4 @@ team's own code do not need one.
 | [017](017-take-measurements-from-the-grid-and-keep-scada-scans-unstamped.md) | Take the measurements from the grid's Operation profile, and keep SCADA scans beside the graph's version |
 | [018](018-record-live-feeds-to-an-opt-in-duckdb-volume.md) | Record a live feed into an opt-in DuckDB volume, played back as a source |
 | [019](019-keep-alarm-records-in-the-recorder-and-read-frames-where-they-are-kept.md) | Keep alarm records in the recorder, and read the monitor's past from wherever it is kept |
+| [020](020-name-an-alarms-subject-as-data.md) | Name what an alarm is about as data, in an optional `subject` on `AlarmEvent` |

@@ -5,38 +5,47 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
 import { Panel } from '../Panel'
-import { islandColor, islandName } from '../palette'
 import type { PanelVariant } from '../variant'
 import { PhasorDial } from './PhasorDial'
 import { usePhasorsData } from './phasorsContext'
+
+/** One entry of the colour key beside the dial. */
+export type PhasorKeyItem = { color: string; label: string }
 
 /**
  * Voltage phasors — the web counterpart of p-SWAMP's Qt voltage phasor plot.
  *
  * Reads the same measurement window the frequency dock does: the live grid's,
  * one for every viewer. When a part of the grid separates, its stations' phasors
- * drift away from the rest of the dial, coloured by the island the detector
- * assigned them.
+ * drift away from the rest of the dial.
+ *
+ * In one colour unless the view it is on colours them: the islanding dashboard
+ * passes `colorOf` (each station's island) and the `colorKey` that explains it.
  */
 export function PhasorsPanel({
   variant = 'dashboard',
+  colorOf,
+  colorKey = [],
+  subtitle = 'Bus voltage phasors across the grid',
 }: {
   variant?: PanelVariant
+  colorOf?: (station: string) => string
+  /** Listed beside the dial when more than one colour is in it. */
+  colorKey?: PhasorKeyItem[]
+  subtitle?: string
 }) {
   const [equalLengths, setEqualLengths] = useState(true)
   const [rotateToMean, setRotateToMean] = useState(true)
+  const [showLabels, setShowLabels] = useState(true)
   const { state, status, connected } = usePhasorsData()
   const compact = variant === 'dashboard'
 
   const ready = connected && state !== null
-  const islandCount = state
-    ? new Set(state.phasors.map((p) => p.island ?? 0)).size
-    : 0
 
   return (
     <Panel
       title="Voltage phasors"
-      subtitle="Bus voltage phasors across the grid, coloured by island"
+      subtitle={subtitle}
       status={status}
       ready={ready}
       focusedClassName="w-full max-w-2xl"
@@ -73,6 +82,8 @@ export function PhasorsPanel({
           equalLengths={equalLengths}
           rotateToMean={rotateToMean}
           size={compact ? 190 : 420}
+          colorOf={colorOf}
+          showLabels={showLabels}
         />
         <div
           className={
@@ -95,17 +106,27 @@ export function PhasorsPanel({
           >
             Rotate to mean
           </Button>
-          {islandCount > 1 &&
-            Array.from({ length: islandCount }, (_, i) => (
+          {/* Station names fit only on the full-size dial. */}
+          {!compact && (
+            <Button
+              size="sm"
+              variant={showLabels ? 'default' : 'outline'}
+              onClick={() => setShowLabels((v) => !v)}
+            >
+              Labels
+            </Button>
+          )}
+          {colorKey.length > 1 &&
+            colorKey.map((item) => (
               <span
-                key={i}
+                key={item.label}
                 className="flex items-center gap-1.5 text-xs text-muted-foreground"
               >
                 <span
                   className="size-2 rounded-full ring-1 ring-foreground/20"
-                  style={{ background: islandColor(i) }}
+                  style={{ background: item.color }}
                 />
-                {islandName(i)}
+                {item.label}
               </span>
             ))}
         </div>
