@@ -291,11 +291,19 @@ over:
                                      10.0: sim.reclose("Alpha-Gamma 400 kV line")}):
         ...                                 # a PmuFrame (50/s) or a ScadaScan (every 2 s)
 
+`at`'s times count from the start of the simulation, not of the call: an event past a call's end
+is applied in the next one. `dt`, `rate` and `scada_period` are checked as the source's settings
+are. `open_grid(..., case="tuned.py")` runs a variant of the grid (as `PSWAMP_CIM_CASE`), and
+`OfflineSim(repo, load_noise=LoadNoiseSettings(enabled=True, seed=1))` lets the loads wander (as
+`RTSIM_LOAD_NOISE`; off when omitted).
+
 It leaves out **protection** (nothing trips unless you trip it), the graph edits the source
 reports (`CimEdits`, `SimEvent`) and rebuilding the model mid-run. Set `OPENBLAS_NUM_THREADS=1`
 before numpy is imported, as the image does, or the load flow of a large grid takes minutes. A
-module's tests that use it declare `pswamp-rtsim-from-cim` in their project's dev group; the
-module's own code still imports no other module.
+module's tests that use it declare `pswamp-rtsim-from-cim` in their project's dev group, and, in
+this repo, `pswamp-rtsim-from-cim = { workspace = true }` under `[tool.uv.sources]` (as
+`modules/frame-stats/pyproject.toml` has it), then `uv lock`; the module's own code still imports
+no other module.
 
 ## Tests
 
