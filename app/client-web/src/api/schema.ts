@@ -902,26 +902,31 @@ export interface components {
             /**
              * Auto Pause
              * @description The player is paused when the frequency leaves the band.
+             * @example true
              */
             auto_pause: boolean;
             /**
              * Band Hz
              * @description How far from nominal still counts as in band.
+             * @example 0.1
              */
             band_hz: number;
             /**
              * Deviation Hz
              * @description Mean frequency minus nominal.
+             * @example -0.132
              */
             deviation_hz: number | null;
             /**
              * Excursions
              * @description Excursions out of the band seen so far.
+             * @example 2
              */
             excursions: number;
             /**
              * In Band
              * @description The mean frequency is within the band.
+             * @example false
              */
             in_band: boolean;
         };

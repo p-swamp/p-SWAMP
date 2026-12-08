@@ -546,11 +546,17 @@
         "properties": {
           "auto_pause": {
             "description": "The player is paused when the frequency leaves the band.",
+            "examples": [
+              true
+            ],
             "title": "Auto Pause",
             "type": "boolean"
           },
           "band_hz": {
             "description": "How far from nominal still counts as in band.",
+            "examples": [
+              0.1
+            ],
             "title": "Band Hz",
             "type": "number"
           },
@@ -564,15 +570,24 @@
               }
             ],
             "description": "Mean frequency minus nominal.",
+            "examples": [
+              -0.132
+            ],
             "title": "Deviation Hz"
           },
           "excursions": {
             "description": "Excursions out of the band seen so far.",
+            "examples": [
+              2
+            ],
             "title": "Excursions",
             "type": "integer"
           },
           "in_band": {
             "description": "The mean frequency is within the band.",
+            "examples": [
+              false
+            ],
             "title": "In Band",
             "type": "boolean"
           }
