@@ -42,7 +42,16 @@ business in a headless worker.
 import numpy as np
 import scipy.linalg
 
-__all__ = ["fill_gaps", "identify", "longest_run", "max_signals", "modal_amplitude_and_forcing", "n4sid", "principal_components"]
+__all__ = [
+    "fill_gaps",
+    "identify",
+    "longest_run",
+    "max_block_rows",
+    "max_signals",
+    "modal_amplitude_and_forcing",
+    "n4sid",
+    "principal_components",
+]
 
 #: The electromechanical band [Hz]: the modes sorted first, and the ones a status is set from.
 EM_BAND = (0.1, 2.0)
@@ -66,6 +75,12 @@ def identify(y: np.ndarray, sys_order: int, num_block_rows: int) -> tuple[np.nda
         raise ValueError(
             f"{n_samples} samples are too few for {n_y} channels and {i} block rows: N4SID needs at least "
             f"{2 * i * n_y + 2 * i - 1} (2 * block rows * (channels + 1) - 1). Use a longer window or fewer block rows."
+        )
+    if n > i * n_y:
+        # The observability matrix has rank i * n_y at most: there would be fewer states than asked for.
+        raise ValueError(
+            f"Model order {n} is more than {i} block rows on {n_y} signals can identify ({i * n_y}). "
+            "Use more block rows or a lower order."
         )
     y_hankel = block_hankel(y, i)
     instrumental = np.concatenate([y_hankel[:, :-i], y_hankel[:, i:]])  # past, future
@@ -94,6 +109,12 @@ def max_signals(n_samples: int, num_block_rows: int) -> int:
     return (n_samples + 1) // (2 * num_block_rows) - 1
 
 
+def max_block_rows(n_samples: int, n_signals: int) -> int:
+    """The most block rows N4SID identifies ``n_signals`` signals with from ``n_samples`` samples (the
+    inverse of ``max_signals``)."""
+    return (n_samples + 1) // (2 * (n_signals + 1))
+
+
 def principal_components(y: np.ndarray, n_components: int) -> tuple[np.ndarray, np.ndarray, float]:
     """Project the channels of a window on their ``n_components`` first principal components.
 
@@ -116,7 +137,7 @@ def n4sid(
     y_raw: np.ndarray,
     dt: float,
     sys_order: int = 10,
-    num_block_rows: int = 10,
+    num_block_rows: int | str = 10,
     n_components: int | str | None = None,
 ) -> dict:
     """Run system identification (N4SID) and calculate eigenvalues and observability mode shapes.
@@ -133,6 +154,10 @@ def n4sid(
         y_raw: Measurements, shape (n_samples, n_channels). A channel with any NaN is left out, and
             gets NaN mode shapes.
         dt: Sampling time [s].
+        num_block_rows: The block rows of the Hankel matrices, or ``"auto"``: as many as fit the window
+            for the signals identified on (``max_block_rows``). More block rows see the slow, lightly
+            damped modes over a longer horizon, and estimate their damping better (dev/9 in the
+            oscillation monitoring experiments).
         n_components: The number of principal components to identify on. ``None``, or at least the
             number of usable channels: identify on the channels. ``"auto"``: on the channels if
             they fit the window (``max_signals``), else on as many components as fit.
@@ -151,11 +176,15 @@ def n4sid(
     y = y_raw[:, ~nan_cols]
     y = y - np.mean(y, axis=0)
     if n_components == "auto":
+        if num_block_rows == "auto":
+            raise ValueError('n_components and num_block_rows cannot both be "auto": one sets the other')
         n_components = max_signals(y.shape[0], num_block_rows)
     if n_components is not None and n_components < y.shape[1]:
         y, basis, explained = principal_components(y, n_components)
     else:
         basis, explained = None, 1.0
+    if num_block_rows == "auto":
+        num_block_rows = max_block_rows(y.shape[0], y.shape[1])
 
     a, c, covariance = identify(y, sys_order, num_block_rows)
     c_channels = c if basis is None else basis @ c  # c is that of the signals identified on

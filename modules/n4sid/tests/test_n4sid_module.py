@@ -12,7 +12,7 @@ from pswamp_core.util.tasks import cancel_and_wait
 from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_modules.n4sid import N4SIDModule
-from pswamp_modules.n4sid.core import fill_gaps, max_signals, n4sid
+from pswamp_modules.n4sid.core import fill_gaps, max_block_rows, max_signals, n4sid
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RATE = 50.0
@@ -161,6 +161,27 @@ def test_as_many_components_as_channels_is_the_channels():
     assert np.array_equal(plain["eigs"], same["eigs"], equal_nan=True) and same["explained"] == 1.0
 
 
+def test_auto_block_rows_are_the_most_that_fit_the_signals_identified_on():
+    assert max_block_rows(1000, 10) == 45 and max_signals(1000, 45) >= 10 and max_signals(1000, 46) < 10
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=10)  # 1000 samples
+    auto = n4sid(y, DT, sys_order=4, num_block_rows="auto")
+    assert np.array_equal(auto["eigs"], n4sid(y, DT, sys_order=4, num_block_rows=45)["eigs"])
+    few = n4sid(y[:, :3], DT, sys_order=4, num_block_rows="auto")  # 3 channels: 125 block rows
+    assert np.array_equal(few["eigs"], n4sid(y[:, :3], DT, sys_order=4, num_block_rows=125)["eigs"])
+    many = ringdown([(0.7, 0.05)], seconds=20, n_channels=45)
+    on_10 = n4sid(many, DT, sys_order=4, num_block_rows="auto", n_components=10)
+    assert np.array_equal(on_10["eigs"], n4sid(many, DT, sys_order=4, num_block_rows=45, n_components=10)["eigs"])
+
+
+def test_both_auto_and_an_order_above_what_the_block_rows_hold_are_refused():
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=4)
+    with pytest.raises(ValueError, match="both"):
+        n4sid(y, DT, num_block_rows="auto", n_components="auto")
+    n4sid(y, DT, sys_order=20, num_block_rows=5)
+    with pytest.raises(ValueError, match="Model order"):
+        n4sid(y, DT, sys_order=21, num_block_rows=5)  # 5 block rows on 4 channels hold 20 states
+
+
 # --- the module, driven by hand --------------------------------------------------------------------
 
 
@@ -231,13 +252,16 @@ def test_the_module_identifies_on_principal_components_with_n_components():
     assert em_modes(result)[0][0] == pytest.approx(0.7, abs=0.01)
 
 
-def test_by_default_a_grid_with_more_channels_than_fit_still_gets_its_modes():
-    """60 channels in a 20 s window at 50 Hz with 10 block rows: 49 fit, so the default goes to components."""
-    module = N4SIDModule(sys_order=4)
-    assert module.parameters["n_components"] == "auto"
-    (result,) = results(module, frames(ringdown([(0.7, 0.05)], seconds=20, n_channels=60)))
+def test_by_default_a_grid_with_many_channels_gets_10_components_and_the_most_block_rows():
+    """60 channels in a 20 s window at 50 Hz: 10 principal components, with the 45 block rows that fit them."""
+    module = N4SIDModule()
+    assert module.parameters.items() >= {"sys_order": 20, "num_block_rows": "auto", "n_components": 10}.items()
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=60)
+    (result,) = results(module, frames(y))
     assert all(c.used for c in result.result.channels) and len(result.result.modes[0].shape_magnitude) == 60
     assert em_modes(result)[0][0] == pytest.approx(0.7, abs=0.01)
+    expected = n4sid(y, DT, sys_order=20, num_block_rows=45, n_components=10)
+    assert [m.eigenvalue_imag for m in result.result.modes] == pytest.approx(expected["eigs"].imag)
 
 
 def test_a_window_too_short_for_its_channels_is_refused():
