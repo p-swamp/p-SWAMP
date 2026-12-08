@@ -2136,17 +2136,31 @@ export interface components {
             /**
              * Mrid
              * @description The stream (a PDC, a recording).
+             * @example live.rtsim
              */
             mRID: string;
             /**
              * Timestamp
              * Format: date-time
              * @description The PMU time of this instant.
+             * @example 2026-03-14T09:26:53.020000Z
              */
             timestamp: string;
             /**
              * Values
              * @description One value per header column; null where NaN.
+             * @example [
+             *       401.7,
+             *       -3.42,
+             *       49.998,
+             *       -0.002,
+             *       403.1,
+             *       0,
+             *       49.999,
+             *       -0.001,
+             *       812.4,
+             *       -31.6
+             *     ]
              */
             values: (number | null)[];
             /**
@@ -2168,22 +2182,48 @@ export interface components {
              * Analog
              * @description Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; null where the column has none. The two columns of a phasor share one Analog.
              * @default null
+             * @example [
+             *       "3f5e0000-0000-4000-8000-000000000101",
+             *       "3f5e0000-0000-4000-8000-000000000101",
+             *       "3f5e0000-0000-4000-8000-000000000102",
+             *       "3f5e0000-0000-4000-8000-000000000103",
+             *       "3f5e0000-0000-4000-8000-000000000111",
+             *       "3f5e0000-0000-4000-8000-000000000111",
+             *       "3f5e0000-0000-4000-8000-000000000112",
+             *       "3f5e0000-0000-4000-8000-000000000113",
+             *       "3f5e0000-0000-4000-8000-000000000121",
+             *       "3f5e0000-0000-4000-8000-000000000121"
+             *     ]
              */
             analog: (string | null)[] | null;
             /**
              * Channel
              * @description Per column: the phasor or signal name.
+             * @example [
+             *       "V",
+             *       "V",
+             *       "f",
+             *       "f",
+             *       "V",
+             *       "V",
+             *       "f",
+             *       "f",
+             *       "I_Alpha-Beta_400_kV_line",
+             *       "I_Alpha-Beta_400_kV_line"
+             *     ]
              */
             channel: string[];
             /**
              * Cimreferenceid
              * @description The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.
              * @default null
+             * @example 3f5e0000-0000-4000-8000-000000000001
              */
             cimReferenceId: string | null;
             /**
              * Data Rate
              * @description Frames per second.
+             * @example 50
              */
             data_rate: number;
             /**
@@ -2194,16 +2234,52 @@ export interface components {
             /**
              * Measurement
              * @description Per column: "f", "df", "<name>_Magnitude" or "<name>_Angle".
+             * @example [
+             *       "V_Magnitude",
+             *       "V_Angle",
+             *       "f",
+             *       "df",
+             *       "V_Magnitude",
+             *       "V_Angle",
+             *       "f",
+             *       "df",
+             *       "I_Magnitude",
+             *       "I_Angle"
+             *     ]
              */
             measurement: string[];
             /**
              * Station
              * @description Per column: the station (PMU) the value is from.
+             * @example [
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Alpha_400",
+             *       "Alpha_400"
+             *     ]
              */
             station: string[];
             /**
              * Units
              * @description Per column: the unit of the value.
+             * @example [
+             *       "kV",
+             *       "deg",
+             *       "Hz",
+             *       "Hz/s",
+             *       "kV",
+             *       "deg",
+             *       "Hz",
+             *       "Hz/s",
+             *       "A",
+             *       "deg"
+             *     ]
              */
             units: string[];
         };

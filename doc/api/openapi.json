@@ -2974,17 +2974,37 @@
           },
           "mRID": {
             "description": "The stream (a PDC, a recording).",
+            "examples": [
+              "live.rtsim"
+            ],
             "title": "Mrid",
             "type": "string"
           },
           "timestamp": {
             "description": "The PMU time of this instant.",
+            "examples": [
+              "2026-03-14T09:26:53.020000Z"
+            ],
             "format": "date-time",
             "title": "Timestamp",
             "type": "string"
           },
           "values": {
             "description": "One value per header column; null where NaN.",
+            "examples": [
+              [
+                401.7,
+                -3.42,
+                49.998,
+                -0.002,
+                403.1,
+                0.0,
+                49.999,
+                -0.001,
+                812.4,
+                -31.6
+              ]
+            ],
             "items": {
               "anyOf": [
                 {
@@ -3038,10 +3058,38 @@
             ],
             "default": null,
             "description": "Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; null where the column has none. The two columns of a phasor share one Analog.",
+            "examples": [
+              [
+                "3f5e0000-0000-4000-8000-000000000101",
+                "3f5e0000-0000-4000-8000-000000000101",
+                "3f5e0000-0000-4000-8000-000000000102",
+                "3f5e0000-0000-4000-8000-000000000103",
+                "3f5e0000-0000-4000-8000-000000000111",
+                "3f5e0000-0000-4000-8000-000000000111",
+                "3f5e0000-0000-4000-8000-000000000112",
+                "3f5e0000-0000-4000-8000-000000000113",
+                "3f5e0000-0000-4000-8000-000000000121",
+                "3f5e0000-0000-4000-8000-000000000121"
+              ]
+            ],
             "title": "Analog"
           },
           "channel": {
             "description": "Per column: the phasor or signal name.",
+            "examples": [
+              [
+                "V",
+                "V",
+                "f",
+                "f",
+                "V",
+                "V",
+                "f",
+                "f",
+                "I_Alpha-Beta_400_kV_line",
+                "I_Alpha-Beta_400_kV_line"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3059,10 +3107,16 @@
             ],
             "default": null,
             "description": "The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.",
+            "examples": [
+              "3f5e0000-0000-4000-8000-000000000001"
+            ],
             "title": "Cimreferenceid"
           },
           "data_rate": {
             "description": "Frames per second.",
+            "examples": [
+              50.0
+            ],
             "exclusiveMinimum": 0,
             "title": "Data Rate",
             "type": "number"
@@ -3075,6 +3129,20 @@
           },
           "measurement": {
             "description": "Per column: \"f\", \"df\", \"<name>_Magnitude\" or \"<name>_Angle\".",
+            "examples": [
+              [
+                "V_Magnitude",
+                "V_Angle",
+                "f",
+                "df",
+                "V_Magnitude",
+                "V_Angle",
+                "f",
+                "df",
+                "I_Magnitude",
+                "I_Angle"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3083,6 +3151,20 @@
           },
           "station": {
             "description": "Per column: the station (PMU) the value is from.",
+            "examples": [
+              [
+                "Alpha_400",
+                "Alpha_400",
+                "Alpha_400",
+                "Alpha_400",
+                "Beta_400",
+                "Beta_400",
+                "Beta_400",
+                "Beta_400",
+                "Alpha_400",
+                "Alpha_400"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3091,6 +3173,20 @@
           },
           "units": {
             "description": "Per column: the unit of the value.",
+            "examples": [
+              [
+                "kV",
+                "deg",
+                "Hz",
+                "Hz/s",
+                "kV",
+                "deg",
+                "Hz",
+                "Hz/s",
+                "A",
+                "deg"
+              ]
+            ],
             "items": {
               "type": "string"
             },

@@ -24,8 +24,9 @@ from datetime import datetime
 from functools import cached_property
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, computed_field, model_validator
 
+from ..common import Field
 from ..common.data_model import DataModel
 
 __all__ = ["PmuFrame", "PmuHeader", "header_id_of"]
@@ -50,16 +51,38 @@ class PmuHeader(BaseModel):
     ``columns(measurement="f")`` selects inputs the same way here.
     """
 
-    station: list[str] = Field(description="Per column: the station (PMU) the value is from.")
-    channel: list[str] = Field(description="Per column: the phasor or signal name.")
-    measurement: list[str] = Field(
-        description='Per column: "f", "df", "<name>_Magnitude" or "<name>_Angle".'
+    station: list[str] = Field(
+        description="Per column: the station (PMU) the value is from.",
+        example=[
+            "Alpha_400",
+            "Alpha_400",
+            "Alpha_400",
+            "Alpha_400",
+            "Beta_400",
+            "Beta_400",
+            "Beta_400",
+            "Beta_400",
+            "Alpha_400",
+            "Alpha_400",
+        ],
     )
-    units: list[str] = Field(description="Per column: the unit of the value.")
-    data_rate: float = Field(gt=0, description="Frames per second.")
+    channel: list[str] = Field(
+        description="Per column: the phasor or signal name.",
+        example=["V", "V", "f", "f", "V", "V", "f", "f", "I_Alpha-Beta_400_kV_line", "I_Alpha-Beta_400_kV_line"],
+    )
+    measurement: list[str] = Field(
+        description='Per column: "f", "df", "<name>_Magnitude" or "<name>_Angle".',
+        example=["V_Magnitude", "V_Angle", "f", "df", "V_Magnitude", "V_Angle", "f", "df", "I_Magnitude", "I_Angle"],
+    )
+    units: list[str] = Field(
+        description="Per column: the unit of the value.",
+        example=["kV", "deg", "Hz", "Hz/s", "kV", "deg", "Hz", "Hz/s", "A", "deg"],
+    )
+    data_rate: float = Field(gt=0, description="Frames per second.", example=50.0)
     cimReferenceId: str | None = Field(
         default=None,
         description="The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.",
+        example="3f5e0000-0000-4000-8000-000000000001",
     )
     analog: list[str | None] | None = Field(
         default=None,
@@ -67,6 +90,18 @@ class PmuHeader(BaseModel):
             "Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; "
             "null where the column has none. The two columns of a phasor share one Analog."
         ),
+        example=[
+            "3f5e0000-0000-4000-8000-000000000101",
+            "3f5e0000-0000-4000-8000-000000000101",
+            "3f5e0000-0000-4000-8000-000000000102",
+            "3f5e0000-0000-4000-8000-000000000103",
+            "3f5e0000-0000-4000-8000-000000000111",
+            "3f5e0000-0000-4000-8000-000000000111",
+            "3f5e0000-0000-4000-8000-000000000112",
+            "3f5e0000-0000-4000-8000-000000000113",
+            "3f5e0000-0000-4000-8000-000000000121",
+            "3f5e0000-0000-4000-8000-000000000121",
+        ],
     )
 
     @model_validator(mode="after")
@@ -110,10 +145,13 @@ class PmuFrame(DataModel):
 
     recordable: ClassVar[bool] = True
     version: Literal["v1"] = "v1"
-    timestamp: datetime = Field(description="The PMU time of this instant.")
-    mRID: str = Field(description="The stream (a PDC, a recording).")
+    timestamp: datetime = Field(description="The PMU time of this instant.", example="2026-03-14T09:26:53.020000Z")
+    mRID: str = Field(description="The stream (a PDC, a recording).", example="live.rtsim")
     header: PmuHeader = Field(description="The channel layout; `values` follows its column order.")
-    values: list[float | None] = Field(description="One value per header column; null where NaN.")
+    values: list[float | None] = Field(
+        description="One value per header column; null where NaN.",
+        example=[401.7, -3.42, 49.998, -0.002, 403.1, 0.0, 49.999, -0.001, 812.4, -31.6],
+    )
 
     @model_validator(mode="after")
     def _width_matches_header(self) -> PmuFrame:
