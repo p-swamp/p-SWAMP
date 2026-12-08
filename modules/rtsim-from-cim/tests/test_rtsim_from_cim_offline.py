@@ -35,8 +35,8 @@ def test_it_yields_the_sources_frames_and_scans_in_time_order(sim):
     frames = [m for m in messages if isinstance(m, PmuFrame)]
     scans = [m for m in messages if isinstance(m, ScadaScan)]
     assert len(frames) == 100  # 2 s at 50 frames/s
-    assert [s.sim_time for s in scans] == pytest.approx([0.0, 1.0, 2.0])
-    assert isinstance(messages[0], ScadaScan)  # the first scan at time 0
+    assert [s.sim_time for s in scans] == pytest.approx([0.02, 1.0, 2.0])
+    assert isinstance(messages[0], PmuFrame) and isinstance(messages[1], ScadaScan)  # the first scan with the first frame, as live
     assert {f.mRID for f in frames} == {STREAM_ID} and {s.source for s in scans} == {STREAM_ID}
     stamps = [m.timestamp for m in messages]
     assert stamps == sorted(stamps)

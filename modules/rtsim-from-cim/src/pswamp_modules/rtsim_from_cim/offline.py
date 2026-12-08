@@ -166,8 +166,8 @@ class OfflineSim:
 
     def run(self, seconds: float, at: dict[float, list[tuple]] | None = None) -> Iterator[PmuFrame | ScadaScan]:
         """``seconds`` more of the simulation, frame by frame. Yields each ``PmuFrame`` and, every
-        ``scada_period`` s, a ``ScadaScan`` (the first at time 0), in time order. Call again to go on
-        from where it stopped.
+        ``scada_period`` s, a ``ScadaScan`` right after its frame (the first with the first frame, as
+        the live source has it), in time order. Call again to go on from where it stopped.
 
         ``at`` maps a simulated time, counted from the start of the simulation (not of this call),
         to events: each is applied before the first frame's steps at or after its time, as the live
@@ -178,15 +178,13 @@ class OfflineSim:
         half = self._steps * self.dt / 2
         snapshot = self.engine.snapshot()
         end = snapshot.sim_time_s + seconds - half
-        while True:
-            if self._scada is not None and snapshot.sim_time_s >= self._next_scan - 1e-9:
-                yield self._scan(snapshot.sim_time_s)
-                self._next_scan = max(self._next_scan + self.scada_period, snapshot.sim_time_s + 0.5 * self.scada_period)
-            if snapshot.sim_time_s >= end:
-                return
+        while snapshot.sim_time_s < end:  # as process._run, less the pacing and the steering
             self.apply(self.engine.due())  # what was sent for later (("at", t, messages)) and is due now
             snapshot = self.engine.step(self._steps)
             yield pmu_frame(self._pmu, snapshot, self._stamp(snapshot.sim_time_s), STREAM_ID)
+            if self._scada is not None and snapshot.sim_time_s >= self._next_scan - 1e-9:
+                yield self._scan(snapshot.sim_time_s)
+                self._next_scan = max(self._next_scan + self.scada_period, snapshot.sim_time_s + 0.5 * self.scada_period)
 
     def _stamp(self, sim_time: float) -> datetime:
         return self.start + timedelta(seconds=sim_time)
