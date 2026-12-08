@@ -7,6 +7,7 @@ import { AppStatusPanel } from '@/pages/grid-monitor/app-status/AppStatusPanel'
 import { IslandingFocused } from '@/pages/grid-monitor/islanding/IslandingFocused'
 import { LineOutageData } from '@/pages/grid-monitor/line-outage/LineOutageData'
 import { LineOutagePanel } from '@/pages/grid-monitor/line-outage/LineOutagePanel'
+import { OscillationsPanel } from '@/pages/grid-monitor/oscillations/OscillationsPanel'
 import { PhasorsData } from '@/pages/grid-monitor/phasors/PhasorsData'
 import { PhasorsPanel } from '@/pages/grid-monitor/phasors/PhasorsPanel'
 import { MeasurementsPanel } from '@/pages/grid-monitor/time-window/MeasurementsPanel'
@@ -70,6 +71,10 @@ function App() {
                 <LineOutagePanel variant="focused" />
               </LineOutageData>
             }
+          />
+          <Route
+            path="oscillations"
+            element={<OscillationsPanel variant="focused" />}
           />
           <Route
             path="app-status"

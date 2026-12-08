@@ -34,6 +34,8 @@ it, and an API reference generated from its code.
 | [range-summary](range-summary/index.md) | Answers a question about a period of time: how many snapshots it holds, and the lowest, highest and average frequency over it. |
 | [islanding-detection](islanding-detection/index.md) | Finds islands: parts of the grid that have been cut off from the rest and drift to a frequency of their own. It groups the stations whose frequencies move together, and raises an alarm while any part is separated. |
 | [line-outage](line-outage/index.md) | Notices a line or transformer that has stopped carrying current, from the PMUs' current measurements, and says when it went out and when it came back. |
+| [n4sid](n4sid/index.md) | Finds the grid's oscillation modes, the ways its generators swing against each other, from the last 20 seconds of frequency measurements. Once a second it reports each mode's frequency, how quickly it dies out (its damping), and which stations swing against which. |
+| [mode-bank](mode-bank/index.md) | Follows the modes n4sid finds over the last two minutes, so each keeps its identity from one second to the next, and tracks how strongly each one is oscillating right now. It raises an alarm while a poorly damped mode is oscillating. |
 
 ## Writing a module
 

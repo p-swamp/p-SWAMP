@@ -334,6 +334,53 @@ class LineOutageLog(BaseModel):
     disconnected: list[str] = []
 
 
+# --- oscillations -----------------------------------------------------------
+
+
+class OscillationMode(BaseModel):
+    """One mode of the mode bank, as the oscillations panel draws it."""
+
+    id: int = Field(description="The mode's id: kept while the bank follows the mode, never reused.")
+    frequency_hz: float
+    damping: Sample = Field(description="Damping ratio (0.05 is 5 %).")
+    excitation: Sample = Field(description="|z|: the mode's oscillation amplitude now [Hz].")
+    level: Literal["OK", "Alert", "Emergency"]
+    active: bool = Field(description="Found at the bank's latest update; false: dormant, its latest values kept.")
+    tentative: bool = Field(description="Found from the latest seconds of estimates only; at most an Alert.")
+    first_seen: float
+    last_seen: float
+    shape_magnitude: list[Sample] = Field(description="Per channel of `stations`, largest 1; null where never estimated.")
+    shape_angle_deg: list[Sample] = Field(description="Per channel of `stations` [deg]; null where never estimated.")
+
+
+class OscillationEstimates(BaseModel):
+    """The N4SID estimates of the latest horizon: electromechanical, positive frequency only, one
+    entry per eigenvalue, oldest first. Columns rather than rows, since there are hundreds."""
+
+    t: list[float] = Field(description="End of the window each was identified from [epoch s].")
+    frequency_hz: list[float]
+    damping: list[float]
+    amplitude: list[Sample] = Field(description="Amplitude at the end of its window [Hz]; null when unknown.")
+
+
+class OscillationState(BaseModel):
+    """The mode bank and the N4SID estimates it clusters. Sent whole: it changes about once a second,
+    and the estimates are a few hundred numbers, not a measurement window."""
+
+    type: Literal["state"] = "state"
+    app_uuid: str | None = Field(default=None, description="The mode bank's instance.")
+    app_name: str | None = None
+    t: float | None = Field(default=None, description="The bank's latest result [epoch s].")
+    status: Literal["OK", "Alert", "Emergency"] = "OK"
+    stations: list[str] = Field(default=[], description="The station of each mode shape entry.")
+    modes: list[OscillationMode] = []
+    estimates: OscillationEstimates = OscillationEstimates(t=[], frequency_hz=[], damping=[], amplitude=[])
+    horizon: float = Field(default=120.0, description="Seconds of estimates the bank clusters, and the panel keeps.")
+    window_length: float | None = Field(default=None, description="The N4SID window [s].")
+    damping_alert: float = Field(default=0.05, description="An excited mode damped below this is an Alert.")
+    damping_emergency: float = Field(default=0.03, description="An excited mode damped below this is an Emergency.")
+
+
 # --- alarms -----------------------------------------------------------------
 
 

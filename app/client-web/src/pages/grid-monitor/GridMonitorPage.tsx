@@ -9,6 +9,7 @@ import { AlarmsPanel } from './islanding/AlarmsPanel'
 import { IslandingData } from './islanding/IslandingData'
 import { LineOutageData } from './line-outage/LineOutageData'
 import { LineOutagePanel } from './line-outage/LineOutagePanel'
+import { OscillationsPanel } from './oscillations/OscillationsPanel'
 import { PhasorsData } from './phasors/PhasorsData'
 import { PhasorsPanel } from './phasors/PhasorsPanel'
 import { FrequencyPanel } from './time-window/FrequencyPanel'
@@ -22,7 +23,7 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * right — apps, frequency, status, alarms — and clicking an alarm opens its
  * details in a dock beneath the grid. The phasor and line-outage docks are this
  * client's additions; in Qt the first is a layer and a separate window, and the
- * second a layer only.
+ * second a layer only. The oscillations dock (the mode bank) is new here.
  *
  * These are not loosely related pages: they are views of a *single* server-side
  * timeline. One simulation of the grid drives one measurement window and one
@@ -30,10 +31,11 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * instant — and the thing worth watching is a disturbance arriving in all of
  * them at once.
  *
- * Five sockets feed it, each at its own natural rate — the measurement window
- * at 10 Hz, phasors at 5 Hz, islanding and line outages on events, status at
- * 2 Hz — so a slow or broken one degrades alone. Four of them are opened by the
- * providers below rather than by a panel, because more than one view reads each:
+ * Six sockets feed it, each at its own natural rate — the measurement window
+ * at 10 Hz, phasors at 5 Hz, islanding and line outages on events, the mode
+ * bank about once a second, status at 2 Hz — so a slow or broken one degrades
+ * alone. Four of them are opened by the providers below rather than by a
+ * panel, because more than one view reads each:
  * the grid view alone draws from three. A provider re-renders only the views
  * that read *it*, which is what keeps one socket's tick from re-rendering the
  * window.
@@ -82,6 +84,7 @@ export function GridMonitorPage() {
                   />
                   <PhasorsPanel variant="dashboard" />
                   <LineOutagePanel variant="dashboard" />
+                  <OscillationsPanel variant="dashboard" />
                 </aside>
               </div>
             </div>

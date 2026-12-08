@@ -1791,6 +1791,159 @@ export interface components {
              */
             q_mvar?: number | null;
         };
+        /**
+         * OscillationEstimates
+         * @description The N4SID estimates of the latest horizon: electromechanical, positive frequency only, one
+         *     entry per eigenvalue, oldest first. Columns rather than rows, since there are hundreds.
+         */
+        OscillationEstimates: {
+            /**
+             * Amplitude
+             * @description Amplitude at the end of its window [Hz]; null when unknown.
+             */
+            amplitude: (number | null)[];
+            /** Damping */
+            damping: number[];
+            /** Frequency Hz */
+            frequency_hz: number[];
+            /**
+             * T
+             * @description End of the window each was identified from [epoch s].
+             */
+            t: number[];
+        };
+        /**
+         * OscillationMode
+         * @description One mode of the mode bank, as the oscillations panel draws it.
+         */
+        OscillationMode: {
+            /**
+             * Active
+             * @description Found at the bank's latest update; false: dormant, its latest values kept.
+             */
+            active: boolean;
+            /**
+             * Damping
+             * @description Damping ratio (0.05 is 5 %).
+             */
+            damping: number | null;
+            /**
+             * Excitation
+             * @description |z|: the mode's oscillation amplitude now [Hz].
+             */
+            excitation: number | null;
+            /** First Seen */
+            first_seen: number;
+            /** Frequency Hz */
+            frequency_hz: number;
+            /**
+             * Id
+             * @description The mode's id: kept while the bank follows the mode, never reused.
+             */
+            id: number;
+            /** Last Seen */
+            last_seen: number;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "OK" | "Alert" | "Emergency";
+            /**
+             * Shape Angle Deg
+             * @description Per channel of `stations` [deg]; null where never estimated.
+             */
+            shape_angle_deg: (number | null)[];
+            /**
+             * Shape Magnitude
+             * @description Per channel of `stations`, largest 1; null where never estimated.
+             */
+            shape_magnitude: (number | null)[];
+            /**
+             * Tentative
+             * @description Found from the latest seconds of estimates only; at most an Alert.
+             */
+            tentative: boolean;
+        };
+        /**
+         * OscillationState
+         * @description The mode bank and the N4SID estimates it clusters. Sent whole: it changes about once a second,
+         *     and the estimates are a few hundred numbers, not a measurement window.
+         */
+        OscillationState: {
+            /**
+             * App Name
+             * @default null
+             */
+            app_name: string | null;
+            /**
+             * App Uuid
+             * @description The mode bank's instance.
+             * @default null
+             */
+            app_uuid: string | null;
+            /**
+             * Damping Alert
+             * @description An excited mode damped below this is an Alert.
+             * @default 0.05
+             */
+            damping_alert: number;
+            /**
+             * Damping Emergency
+             * @description An excited mode damped below this is an Emergency.
+             * @default 0.03
+             */
+            damping_emergency: number;
+            /**
+             * @default {
+             *       "amplitude": [],
+             *       "damping": [],
+             *       "frequency_hz": [],
+             *       "t": []
+             *     }
+             */
+            estimates: components["schemas"]["OscillationEstimates"];
+            /**
+             * Horizon
+             * @description Seconds of estimates the bank clusters, and the panel keeps.
+             * @default 120
+             */
+            horizon: number;
+            /**
+             * Modes
+             * @default []
+             */
+            modes: components["schemas"]["OscillationMode"][];
+            /**
+             * Stations
+             * @description The station of each mode shape entry.
+             * @default []
+             */
+            stations: string[];
+            /**
+             * Status
+             * @default OK
+             * @enum {string}
+             */
+            status: "OK" | "Alert" | "Emergency";
+            /**
+             * T
+             * @description The bank's latest result [epoch s].
+             * @default null
+             */
+            t: number | null;
+            /**
+             * Type
+             * @default state
+             * @constant
+             */
+            type: "state";
+            /**
+             * Window Length
+             * @description The N4SID window [s].
+             * @default null
+             */
+            window_length: number | null;
+        };
         /** Phasor */
         Phasor: {
             /** Ang */
