@@ -25,6 +25,9 @@ __all__ = ["Store"]
 
 logger = logging.getLogger(__name__)
 
+#: How often, at most, a store with an age limit looks for expired segments while it has nothing to write.
+AGE_SWEEP_SECONDS = 60.0
+
 
 def _size(path: Path) -> int:
     """A segment's bytes on disk, its write-ahead log included; 0 when it is gone."""
@@ -54,6 +57,7 @@ class Store:
         roll: timedelta = timedelta(hours=6),
         flush_every: timedelta = timedelta(seconds=1),
         max_bytes: int = 5 * 1024**3,
+        max_age: timedelta | None = None,
         max_buffer: int = 100_000,
         codecs: Sequence[Codec] = (FrameCodec(),),
     ) -> None:
@@ -62,6 +66,8 @@ class Store:
         self.codecs: dict[type[DataModel], Codec] = {codec.model: codec for codec in codecs}
         self.roll = roll
         self.max_bytes = max_bytes
+        #: How long a closed segment is kept after it was last written; ``None``: until the bytes run out.
+        self.max_age = max_age
         self.flush_every = flush_every
         #: Frames kept in memory while the disk refuses them; past it the oldest are dropped.
         self.max_buffer = max_buffer
@@ -75,6 +81,8 @@ class Store:
         self._keys: dict[str, str] = {}
         self._start: datetime | None = None
         self._flushed = time.monotonic()
+        #: When age last swept the folder (monotonic); ``None``: not yet in this process.
+        self._aged: float | None = None
 
     def _codec(self, message: DataModel) -> Codec:
         try:
@@ -118,6 +126,9 @@ class Store:
         with self._lock:
             self._flushed = time.monotonic()
             if not self._buffer:
+                # A recorder of rare messages (alarms) may flush nothing for days: age is still swept.
+                if self.max_age is not None and (self._aged is None or self._flushed - self._aged >= AGE_SWEEP_SECONDS):
+                    self._sweep()
                 return
             try:
                 self._write()
@@ -158,11 +169,15 @@ class Store:
         return path
 
     def _sweep(self) -> None:
-        """Delete the oldest segments (by when they were written) while the folder is over ``max_bytes``; never the open one."""
+        """Delete, oldest first (by when they were written), every segment last written more than ``max_age``
+        ago, then more while the folder is over ``max_bytes``; never the open one."""
         segments = self.segments()
         total = sum(_size(path) for path in segments)
+        if self.max_age is not None:
+            self._aged = time.monotonic()
+        expired = None if self.max_age is None else time.time_ns() - int(self.max_age.total_seconds() * 1e9)
         for path in sorted((p for p in segments if p != self._segment), key=lambda p: (_mtime(p), p.name)):
-            if total <= self.max_bytes:
+            if total <= self.max_bytes and (expired is None or _mtime(path) >= expired):
                 return
             size = _size(path)
             try:
