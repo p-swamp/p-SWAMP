@@ -2881,6 +2881,7 @@
             "type": "string"
           },
           "paused": {
+            "description": "The replay is paused (a live source is never paused).",
             "title": "Paused",
             "type": "boolean"
           },
@@ -2917,6 +2918,7 @@
             "type": "number"
           },
           "timestamp": {
+            "description": "When the status was taken, wall clock.",
             "format": "date-time",
             "title": "Timestamp",
             "type": "string"

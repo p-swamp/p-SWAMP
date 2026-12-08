@@ -2073,7 +2073,10 @@ export interface components {
              * @enum {string}
              */
             mode: "live" | "replay";
-            /** Paused */
+            /**
+             * Paused
+             * @description The replay is paused (a live source is never paused).
+             */
             paused: boolean;
             /**
              * Range End
@@ -2099,6 +2102,7 @@ export interface components {
             /**
              * Timestamp
              * Format: date-time
+             * @description When the status was taken, wall clock.
              */
             timestamp: string;
             /**

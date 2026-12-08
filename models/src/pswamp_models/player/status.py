@@ -20,7 +20,7 @@ class PlayerStatus(DataModel):
     from this, so it never shows a button that would be refused."""
 
     version: Literal["v1"] = "v1"
-    timestamp: datetime
+    timestamp: datetime = Field(description="When the status was taken, wall clock.")
     mode: Literal["live", "replay"] = Field(
         description="'replay' paces a recording; 'live' follows a live source and has no controls."
     )
@@ -28,7 +28,7 @@ class PlayerStatus(DataModel):
     sources: list[str] = Field(description="Every source the player can switch to, in declared order.")
     cursor: datetime | None = Field(description="The instant of the last frame played.")
     speed: float = Field(description="Speed multiplier; 1 is real time.")
-    paused: bool
+    paused: bool = Field(description="The replay is paused (a live source is never paused).")
     loop: bool = Field(description="The replay starts over at the end of the recording.")
     ended: bool = Field(description="The replay reached its end and stopped.")
     can_seek: bool = Field(description="Seek, step and speed apply (replay mode).")
