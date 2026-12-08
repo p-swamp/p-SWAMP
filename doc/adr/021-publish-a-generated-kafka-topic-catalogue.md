@@ -41,6 +41,12 @@ We will generate a **Kafka topic catalogue** from the code and commit it as
   Tests in `models/tests/` enforce both, naming a field that has neither an
   example nor a default, so a new message cannot reach the catalogue
   undocumented.
+- **Every command says what it acts on** (`Command.acts_on`): `grid` (an
+  operation an operator performs on a real grid too), `simulation` (it only
+  stages a scenario in the live simulation, such as a line trip or a short
+  circuit, and has no real-world counterpart), `replay` or `module`. The live
+  grid is a simulation, so its topics carry both real control and demonstration
+  control, and a reader must be able to tell them apart.
 - The documentation site renders it under Reference > Kafka topics, and
   publishes the JSON file beside the pages.
 

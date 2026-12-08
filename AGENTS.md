@@ -527,6 +527,13 @@ The rules to keep:
   example in `json_schema_extra`. Every field but `version` has a description,
   nested bodies included (`test_models_descriptions.py`). They are what an
   outside reader of the topics gets, through the catalogue below.
+- **Every command says what it acts on** (`acts_on`, `pswamp_models.common.ACTS_ON`):
+  `grid` for an operation an operator performs on a real grid too (open a
+  breaker), `simulation` for one that only stages a scenario in the live
+  simulation (trip a line, a short circuit, a load step, a reset), `replay` for
+  the player's, `module` for a module's setting or question. A reader must be
+  able to tell real control from demonstration; `models/tests/test_models_commands.py`
+  and the catalogue refuse a command that does not say.
 - **The topics are published as a generated catalogue,
   `doc/kafka/catalogue.json`** (ADR-021): per app, every topic, the message on
   it, its producers and consumers; per message, its JSON Schema and examples;
