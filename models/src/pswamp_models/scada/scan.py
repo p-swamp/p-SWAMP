@@ -20,14 +20,14 @@ class AnalogReading(BaseModel):
     at its terminal is positive, so a generator's is negative)."""
 
     mRID: str = Field(description="The Analog's mRID.")
-    value: float = Field(allow_inf_nan=False)
+    value: float = Field(allow_inf_nan=False, description="The value, in the Analog's own unit and sign.")
 
 
 class DiscreteReading(BaseModel):
     """The value of one ``Discrete``: for a ``SwitchPosition``, 1 closed and 0 open."""
 
     mRID: str = Field(description="The Discrete's mRID.")
-    value: int
+    value: int = Field(description="The state; for a SwitchPosition, 1 closed and 0 open.")
 
 
 class ScadaScan(DataModel):
@@ -39,5 +39,5 @@ class ScadaScan(DataModel):
     source: str = Field(description="Who scanned: a SCADA feed, or the live simulation ('rtsim-from-cim').")
     sim_time: float | None = Field(default=None, description="When, on a simulation's clock, s; null from a real feed.")
     cimReferenceId: str | None = Field(default=None, description="The grid the measurements are of: its EQ model's id.")
-    analogs: list[AnalogReading] = Field(default_factory=list)
-    discretes: list[DiscreteReading] = Field(default_factory=list)
+    analogs: list[AnalogReading] = Field(default_factory=list, description="Each Analog's value (P, Q, V...).")
+    discretes: list[DiscreteReading] = Field(default_factory=list, description="Each Discrete's value (switch positions).")
