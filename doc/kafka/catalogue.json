@@ -73,6 +73,42 @@
             "LoadStepCommand",
             "ResetSimulationCommand"
           ]
+        },
+        {
+          "name": "records",
+          "module": "recorder",
+          "relays": null,
+          "distribution": "pswamp-recorder",
+          "kind": "history",
+          "description": "Fed the messages ``MESSAGES`` names (``process``), it keeps them under ``DIR``; as a source it reads the frames back.",
+          "emits": [
+            "PmuFrame"
+          ],
+          "accepts": [
+            "PlayCommand",
+            "PauseCommand",
+            "StepCommand",
+            "SeekCommand",
+            "SpeedCommand"
+          ]
+        },
+        {
+          "name": "results",
+          "module": "recorder",
+          "relays": null,
+          "distribution": "pswamp-recorder",
+          "kind": "history",
+          "description": "Fed the messages ``MESSAGES`` names (``process``), it keeps them under ``DIR``; as a source it reads the frames back.",
+          "emits": [
+            "PmuFrame"
+          ],
+          "accepts": [
+            "PlayCommand",
+            "PauseCommand",
+            "StepCommand",
+            "SeekCommand",
+            "SpeedCommand"
+          ]
         }
       ],
       "modules": [
@@ -348,6 +384,8 @@
           "message": "PmuFrame",
           "role": "data",
           "producers": [
+            "source records",
+            "source results",
             "source rtsim"
           ],
           "consumers": [

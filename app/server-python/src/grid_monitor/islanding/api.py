@@ -6,12 +6,19 @@ The web counterpart of the desktop's islanding alarm view and alarm overview. Th
 
 **An alarm is everyone's who reads its feed.** The live grid is one, so its alarm list is too: an
 operator who acknowledges, silences or annotates a live alarm does so for every viewer on live, and
-every such view is sent the change at once (``nudge``). A replay's alarms are its browser's alone.
-The commands still say whose browser they come from (``client_id``), as every command does: it is in
-the access log, it picks the feed, and it is not authentication.
+every open view is sent the change at once. Such an action is published on the live run as an
+``AlarmAction`` (``LIVE.act``), and applied when it is heard back, so the pipeline's recorder keeps it
+beside the alarm. A replay's alarms are its browser's alone, and an action on one is applied to its
+feed directly (``nudge``), unrecorded. The commands still say whose browser they come from
+(``client_id``), as every command does: it is in the access log, it picks the feed, it is on a recorded
+action, and it is not authentication.
+
+Live alarms older than the list's are read from that recorder: ``GET /alarms/history``.
 """
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, HTTPException, Query, WebSocket
 from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, get_logger, read_client_id
 
@@ -19,7 +26,7 @@ from pswamp_web.pump import serve_updates
 from pswamp_web.wire import AlarmList, IslandingState
 
 from ..feeds import feed_for
-from ..live import ALARMS, ISLANDING, VIEWS, GridFeed, accept
+from ..live import ALARMS, ISLANDING, LIVE, VIEWS, GridFeed, accept
 
 logger = get_logger("grid-monitor.islanding")
 router = APIRouter()
@@ -62,26 +69,37 @@ class AlarmNote(BaseModel):
 #     POST /api/islanding/alarms/<uuid>/acknowledge
 
 
-def _annotate(client_id: str, alarm_uuid: str, event_type: str, message: str) -> None:
-    """Apply one operator event to the alarm, for everyone reading the browser's feed, or 404."""
+async def _annotate(client_id: str, alarm_uuid: str, event_type, message: str) -> None:
+    """Apply one operator action on the alarm, for everyone reading the browser's feed; 404 for an
+    alarm not in its list. On the live grid the action is published, and every view hears of it when it
+    comes back (503 when the transport will not take it); on a replay it is applied at once."""
     feed = feed_for(client_id)
-    if not feed.alarms.annotate(alarm_uuid, event_type, message, feed.now()):
+    if feed is LIVE:
+        try:
+            done = await LIVE.act(alarm_uuid, event_type, message, client_id)
+        except Exception as error:
+            logger.exception("could not publish %s on alarm %s", event_type, alarm_uuid)
+            raise HTTPException(status_code=503, detail=f"the action could not be published: {error}") from error
+    else:
+        done = feed.alarms.annotate(alarm_uuid, event_type, message, feed.now())
+        if done:
+            feed.nudge()
+    if not done:
         raise HTTPException(status_code=404, detail=f"no alarm {alarm_uuid}")
     logger.info("alarm %s: %s, from client %s", alarm_uuid, event_type, client_id)
-    feed.nudge()
 
 
 @router.post("/alarms/{alarm_uuid}/acknowledge", operation_id="islanding_acknowledge")
 async def acknowledge(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Mark an alarm as seen by an operator."""
-    _annotate(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
+    await _annotate(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
     return CommandAck(applied="acknowledge")
 
 
 @router.post("/alarms/{alarm_uuid}/silence", operation_id="islanding_silence")
 async def silence(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Stop an alarm from asserting itself, without resolving it."""
-    _annotate(client_id, alarm_uuid, "silence", "Silenced by operator")
+    await _annotate(client_id, alarm_uuid, "silence", "Silenced by operator")
     return CommandAck(applied="silence")
 
 
@@ -95,5 +113,31 @@ async def annotate(alarm_uuid: str, client_id: ClientId, body: AlarmNote) -> Com
     note = body.message.strip()[:MAX_NOTE]
     if not note:
         raise HTTPException(status_code=422, detail="note is empty")
-    _annotate(client_id, alarm_uuid, "user_message", note)
+    await _annotate(client_id, alarm_uuid, "user_message", note)
     return CommandAck(applied="annotate")
+
+
+# --- the recorded alarms ----------------------------------------------------
+
+#: The most alarms one history read returns: a longer span is asked for in parts.
+MAX_HISTORY = 2000
+
+
+@router.get("/alarms/history", operation_id="islanding_alarm_history")
+async def alarm_history(
+    start: datetime | None = Query(None, description="From this instant (default: a week before `end`)."),
+    end: datetime | None = Query(None, description="Until this instant, exclusive (default: now)."),
+) -> AlarmList:
+    """The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as
+    the alarm list shows them: each with its operators' actions and its module's dashboard. The list
+    the socket sends holds the last day's; this reads further back. 404 when nothing is recorded."""
+    end = end or datetime.now(UTC)
+    start = start or end - timedelta(days=7)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end need a time zone")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be before end")
+    alarms = await LIVE.alarm_history(start, end, MAX_HISTORY)
+    if alarms is None:
+        raise HTTPException(status_code=404, detail="this pipeline records no alarms")
+    return AlarmList(alarms=alarms)
