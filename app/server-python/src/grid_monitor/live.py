@@ -9,8 +9,17 @@ whose lifespan starts the shared run; this only reads that run off the transport
 busy, and its results on another, which drops nothing.
 
 Everything runs on the event loop. A panel reads the state here directly, on its own ticker
-(``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``). An operator
-action on an alarm wakes every view with ``nudge``: an alarm is everyone's.
+(``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``).
+
+**An operator's action on an alarm is a message too** (``AlarmAction``): ``act`` publishes it on the
+run, and the alarm list changes when it is heard back, as for a module's ``AlarmEvent``. So the list is
+only ever changed by what is on the run, and the pipeline's ``records`` recorder keeps every step of an
+alarm's life, the operators' included (ADR-019).
+
+**The alarm list survives a restart.** Before it reads the run, the follower replays the alarms and
+actions ``records`` kept over the last ``RESTORE_HOURS`` (``restore``). The modules that raised the
+open ones are gone with the old run, so each is cleared when its module is next heard from, as for a
+module restarted while the server ran.
 """
 
 from __future__ import annotations
@@ -21,6 +30,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import get_args
 
 from fastapi import WebSocket
@@ -28,6 +38,7 @@ from shared import app_pipeline, get_logger, read_client_id, refuse_socket, tran
 
 from pswamp_core.pipeline import live_key
 from pswamp_core.subscription import Overflow
+from pswamp_models.common import AlarmAction, AlarmActionType
 from pswamp_models.common import AlarmEvent as AlarmMessage
 from pswamp_models.common import AppStatus as ModuleStatus
 from pswamp_models.common import ResultEnvelope
@@ -61,6 +72,13 @@ WINDOW_SECONDS = 30
 FRAME_BACKLOG = 500
 #: A feed that has sent nothing for this long is not streaming.
 STREAMING_WITHIN = 2.0
+#: The pipeline's source that keeps the alarms and the operators' actions (``pipelines/grid-monitor.toml``).
+RECORDS = "records"
+#: The topics it keeps that make up the alarm list.
+ALARM_TOPICS = (AlarmMessage.topic_name(), AlarmAction.topic_name())
+#: How far back the alarm list is restored from ``RECORDS`` when the server starts; older alarms
+#: are read on demand (``alarm_history``).
+RESTORE_HOURS = 24.0
 
 # What wakes a view.
 ISLANDING, ALARMS, LINE_OUTAGE, OSCILLATIONS = "islanding", "alarms", "line_outage", "oscillations"
@@ -115,8 +133,16 @@ class LiveGrid:
         self._statuses: dict[str, tuple[str, _Status]] = {}
         #: Each module's current instance (its app uuid), by name.
         self._instances: dict[str, str] = {}
-        #: Each module's dashboard, by name, from the class of its results (``DASHBOARDS``).
-        self._dashboards: dict[str, str] = {}
+        #: Each module's dashboard, by name, from the class of its results (``DASHBOARDS``): known from
+        #: the pipeline file at once, so a restored alarm has one before its module is heard from.
+        self._dashboards: dict[str, str] = {
+            module.name: DASHBOARDS[output]
+            for module in PIPELINE.modules
+            for output in module.outputs
+            if output in DASHBOARDS
+        }
+        #: The instances whose alarms were restored open, by module name: cleared when it is next heard.
+        self._restored_open: dict[str, set[str]] = {}
         self._header = asyncio.Event()
 
     # --- following the run --------------------------------------------------
@@ -127,9 +153,12 @@ class LiveGrid:
         with (
             link.subscribe(PmuFrame, app=PIPELINE.app, key=KEY, overflow=Overflow.DROP_OLDEST, maxsize=FRAME_BACKLOG) as frames,
             link.subscribe(
-                PlayerStatus, *PIPELINE.results, app=PIPELINE.app, key=KEY, overflow=Overflow.GROW
+                PlayerStatus, AlarmAction, *PIPELINE.results, app=PIPELINE.app, key=KEY, overflow=Overflow.GROW
             ) as results,
         ):
+            # Subscribed first, so nothing published while the recording is read is missed; what is in
+            # both is applied once (AlarmStore).
+            await self.restore()
             await asyncio.gather(self._frames(frames), self._results(results))
 
     async def _frames(self, frames) -> None:
@@ -176,18 +205,11 @@ class LiveGrid:
                 self.islanding, self.island_of = assessment, island_of(assessment)
                 self._wake(ISLANDING)
         elif isinstance(message, AlarmMessage):
-            self.alarms.handle(
-                {
-                    "uuid": message.alarm_uuid,
-                    "type": message.type,
-                    "time_stamp": message.timestamp,
-                    "app": message.app.uuid,
-                    "app_name": message.app.name,
-                    "message": message.message,
-                    "subject": message.subject,
-                }
-            )
+            self.alarms.event(message)
             self._wake(ALARMS)
+        elif isinstance(message, AlarmAction):
+            if self.alarms.act(message):
+                self._wake(ALARMS)
         elif isinstance(message, LineOutageResult):
             self._status(message, message.result.status)
             self.outages, changed = fold_outages(self.outages, message, self.branch_of)
@@ -214,6 +236,72 @@ class LiveGrid:
         self._instances[name] = uuid
         if old is not None and old != uuid and self.alarms.retire(old, t, "Alarm cleared: the module was restarted."):
             self._wake(ALARMS)
+        gone = self._restored_open.pop(name, set()) - {uuid}
+        if any([self.alarms.retire(each, t, "Alarm cleared: the server was restarted.") for each in gone]):
+            self._wake(ALARMS)
+
+    # --- the recorded alarms ------------------------------------------------
+
+    def _records(self):
+        """The pipeline's recorder of alarms, as a reader; ``None`` when the pipeline has none."""
+        try:
+            return PIPELINE.sources.build(RECORDS)  # type: ignore[attr-defined]
+        except (KeyError, AttributeError):
+            return None
+
+    async def restore(self) -> int:
+        """Replay the alarms and actions ``RECORDS`` kept over the last ``RESTORE_HOURS`` into the list
+        (read off the loop). Returns how many messages were applied; 0 when nothing is recorded."""
+        records = self._records()
+        if records is None:
+            return 0
+        since = datetime.now(UTC) - timedelta(hours=RESTORE_HOURS)
+        try:
+            messages = await asyncio.to_thread(lambda: list(records.read_messages(since, topics=ALARM_TOPICS)))
+        except Exception:  # an unreadable recording must not keep the monitor from following the grid
+            logger.exception("could not restore the alarm list from %s", RECORDS)
+            return 0
+        for message in messages:
+            if isinstance(message, AlarmMessage):
+                self.alarms.event(message)
+            else:
+                self.alarms.act(message)
+        for name, uuid in self.alarms.open_alarms():
+            self._restored_open.setdefault(name, set()).add(uuid)
+        if messages:
+            logger.info("restored %d alarm events and actions from %s", len(messages), RECORDS)
+            self._wake(ALARMS)
+        return len(messages)
+
+    async def alarm_history(self, start: datetime, end: datetime, limit: int) -> list[Alarm] | None:
+        """The alarms ``RECORDS`` holds an event of between ``start`` and ``end``, newest first, each
+        with its module's dashboard; ``None`` when the pipeline records none."""
+        records = self._records()
+        if records is None:
+            return None
+
+        def fold() -> AlarmStore:
+            store = AlarmStore(limit=limit)
+            for message in records.read_messages(start, end, topics=ALARM_TOPICS):
+                if isinstance(message, AlarmMessage):
+                    store.event(message)
+                else:
+                    store.act(message)
+            return store
+
+        store = await asyncio.to_thread(fold)
+        return [alarm.model_copy(update={"dashboard": self._dashboards.get(alarm.app_name)}) for alarm in store.list()]
+
+    async def act(self, alarm_uuid: str, type: AlarmActionType, message: str, client_id: str) -> bool:
+        """Publish an operator's action on an alarm, for everyone; False, and nothing published, for
+        an alarm not in the list. The list changes when the action is heard back (``handle``)."""
+        if alarm_uuid not in self.alarms:
+            return False
+        action = AlarmAction(
+            timestamp=datetime.now(UTC), alarm_uuid=alarm_uuid, type=type, message=message, client_id=client_id
+        )
+        await transport().publish(action, app=PIPELINE.app, key=KEY)
+        return True
 
     def _status(self, result, status: str) -> None:
         self._statuses[result.app.name] = (result.app.uuid, _Status(result.app.name, status, result.timestamp.timestamp(), time.time()))

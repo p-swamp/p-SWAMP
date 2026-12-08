@@ -237,6 +237,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/islanding/alarms/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alarm History
+         * @description The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as
+         *     the alarm list shows them: each with its operators' actions and its module's dashboard. The list
+         *     the socket sends holds the last day's; this reads further back. 404 when nothing is recorded.
+         */
+        get: operations["islanding_alarm_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/islanding/alarms/{alarm_uuid}/acknowledge": {
         parameters: {
             query?: never;
@@ -605,7 +627,7 @@ export interface components {
              */
             dashboard: string | null;
             /** Events */
-            events: components["schemas"]["pswamp_web__wire__AlarmEvent"][];
+            events: components["schemas"]["AlarmEntry"][];
             /**
              * Status
              * @enum {string}
@@ -628,6 +650,77 @@ export interface components {
             t_start: number;
             /** Uuid */
             uuid: string;
+        };
+        /**
+         * AlarmEntry
+         * @description One step in an alarm's history, as the alarm list shows it: a module's event or an operator's
+         *     action (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these).
+         */
+        AlarmEntry: {
+            /** Message */
+            message: string;
+            /** T */
+            t: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "init" | "not_critical" | "acknowledge" | "silence" | "user_message";
+        };
+        /**
+         * AlarmEvent
+         * @description One step in an alarm's life, as the module that raised it sees it.
+         */
+        AlarmEvent: {
+            /**
+             * Alarm Uuid
+             * @description The alarm this event belongs to: every event of one alarm shares it.
+             */
+            alarm_uuid: string;
+            /** @description The module instance that raised the alarm. */
+            app: components["schemas"]["AppIdentity"];
+            /**
+             * Mrid
+             * @default null
+             */
+            mRID: string | null;
+            /**
+             * Message
+             * @description One line for a person.
+             */
+            message: string;
+            /**
+             * Status
+             * @description The module's status when the event was raised.
+             * @enum {string}
+             */
+            status: "OK" | "Alert" | "Emergency";
+            /**
+             * Subject
+             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
+            /**
+             * Timestamp
+             * Format: date-time
+             * @description The assessment the event comes from, in message time.
+             */
+            timestamp: string;
+            /**
+             * Type
+             * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
+             * @enum {string}
+             */
+            type: "init" | "not_critical";
+            /**
+             * Version
+             * @default v1
+             * @constant
+             */
+            version: "v1";
         };
         /** AlarmList */
         AlarmList: {
@@ -1277,7 +1370,7 @@ export interface components {
          */
         IslandingDetectionState: {
             /** @description The module's latest alarm event; null until the first. */
-            alarm: components["schemas"]["pswamp_models__common__alarms__AlarmEvent"] | null;
+            alarm: components["schemas"]["AlarmEvent"] | null;
             /** @description Which source is open, and where it is. */
             player: components["schemas"]["PlayerStatus"];
             /** @description The module's latest result; null until the first. */
@@ -2504,73 +2597,6 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /**
-         * AlarmEvent
-         * @description One step in an alarm's life, as the module that raised it sees it.
-         */
-        pswamp_models__common__alarms__AlarmEvent: {
-            /**
-             * Alarm Uuid
-             * @description The alarm this event belongs to: every event of one alarm shares it.
-             */
-            alarm_uuid: string;
-            /** @description The module instance that raised the alarm. */
-            app: components["schemas"]["AppIdentity"];
-            /**
-             * Mrid
-             * @default null
-             */
-            mRID: string | null;
-            /**
-             * Message
-             * @description One line for a person.
-             */
-            message: string;
-            /**
-             * Status
-             * @description The module's status when the event was raised.
-             * @enum {string}
-             */
-            status: "OK" | "Alert" | "Emergency";
-            /**
-             * Subject
-             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
-             * @default null
-             */
-            subject: {
-                [key: string]: string | number;
-            } | null;
-            /**
-             * Timestamp
-             * Format: date-time
-             * @description The assessment the event comes from, in message time.
-             */
-            timestamp: string;
-            /**
-             * Type
-             * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
-             * @enum {string}
-             */
-            type: "init" | "not_critical";
-            /**
-             * Version
-             * @default v1
-             * @constant
-             */
-            version: "v1";
-        };
-        /** AlarmEvent */
-        pswamp_web__wire__AlarmEvent: {
-            /** Message */
-            message: string;
-            /** T */
-            t: number;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "init" | "not_critical" | "acknowledge" | "silence" | "user_message";
-        };
     };
     responses: never;
     parameters: never;
@@ -2940,6 +2966,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GridModel"];
+                };
+            };
+        };
+    };
+    islanding_alarm_history: {
+        parameters: {
+            query?: {
+                /** @description From this instant (default: a week before `end`). */
+                start?: string | null;
+                /** @description Until this instant, exclusive (default: now). */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -396,7 +396,10 @@ AlarmEventType = Literal[
 ]
 
 
-class AlarmEvent(BaseModel):
+class AlarmEntry(BaseModel):
+    """One step in an alarm's history, as the alarm list shows it: a module's event or an operator's
+    action (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these)."""
+
     t: float
     type: AlarmEventType
     message: str
@@ -409,7 +412,7 @@ class Alarm(BaseModel):
     t_start: float
     t_end: float | None = None
     status: Literal["unseen", "acknowledged", "silenced", "not_critical"]
-    events: list[AlarmEvent]
+    events: list[AlarmEntry]
     dashboard: str | None = Field(
         default=None, description="The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none."
     )

@@ -10,10 +10,12 @@ the state machine part; the shapes match, so folding it back as the pure half of
 that class is mechanical.
 """
 
-import time
 from collections import OrderedDict
 
-from .wire import Alarm, AlarmEvent
+from pswamp_models.common import AlarmAction
+from pswamp_models.common import AlarmEvent as AlarmMessage
+
+from .wire import Alarm, AlarmEntry
 
 # How long an application may go unheard before its row is shown as stale. Same
 # three seconds the Qt status table greys out after.
@@ -26,6 +28,12 @@ class AlarmStore:
     The transitions are p-SWAMP's, from ``AlarmMonitor.run_alarm_consumer``:
     an "init" event opens an alarm as unseen, "not_critical" closes it out,
     and acknowledging or silencing it are operator actions from the UI.
+
+    It is fed messages only: a module's ``AlarmEvent`` (``event``) and an
+    operator's ``AlarmAction`` (``act``), live or read back from a recorder.
+    An event it already holds (same type, time and text) is not applied twice,
+    so a list restored from a recording can go on with the live run that
+    overlaps it.
     """
 
     _TRANSITIONS = {
@@ -73,9 +81,10 @@ class AlarmStore:
             while len(self._alarms) > self._limit:
                 self._alarms.popitem(last=False)
 
-        alarm["events"].append(
-            AlarmEvent(t=t, type=event_type, message=str(message.get("message", "")))
-        )
+        text = str(message.get("message", ""))
+        if any(e.t == t and e.type == event_type and e.message == text for e in alarm["events"]):
+            return
+        alarm["events"].append(AlarmEntry(t=t, type=event_type, message=text))
         if event_type == "init" and message.get("subject") is not None:
             # What the alarm is about is the module's to say, when it issues it; no later event
             # (an operator's, or the clearing of a restarted module's) carries one, nor erases it.
@@ -103,21 +112,44 @@ class AlarmStore:
             )
         return bool(open_)
 
-    def annotate(self, alarm_id: str, event_type: str, message: str) -> bool:
-        """Record an operator action. Returns False for an unknown alarm."""
-        if alarm_id not in self._alarms:
+    def event(self, message: AlarmMessage) -> None:
+        """Apply a module's alarm event."""
+        self.handle(
+            {
+                "uuid": message.alarm_uuid,
+                "type": message.type,
+                "time_stamp": message.timestamp,
+                "app": message.app.uuid,
+                "app_name": message.app.name,
+                "message": message.message,
+                "subject": message.subject,
+            }
+        )
+
+    def act(self, action: AlarmAction) -> bool:
+        """Apply an operator's action, at the time it was taken. False for an alarm not in the
+        list (gone past the limit since the action was published)."""
+        alarm = self._alarms.get(action.alarm_uuid)
+        if alarm is None:
             return False
         self.handle(
             {
-                "uuid": alarm_id,
-                "time_stamp": time.time(),
-                "app": self._alarms[alarm_id]["app_uuid"],
-                "app_name": self._alarms[alarm_id]["app_name"],
-                "type": event_type,
-                "message": message,
+                "uuid": action.alarm_uuid,
+                "time_stamp": action.timestamp,
+                "app": alarm["app_uuid"],
+                "app_name": alarm["app_name"],
+                "type": action.type,
+                "message": action.message,
             }
         )
         return True
+
+    def __contains__(self, alarm_id: str) -> bool:
+        return alarm_id in self._alarms
+
+    def open_alarms(self) -> list[tuple[str, str]]:
+        """``(app_name, app_uuid)`` of each alarm not yet cleared."""
+        return [(a["app_name"], a["app_uuid"]) for a in self._alarms.values() if a["t_end"] is None]
 
     def list(self) -> list[Alarm]:
         """Newest first, the order the Qt alarm overview shows them in."""

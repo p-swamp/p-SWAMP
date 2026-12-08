@@ -6,11 +6,17 @@ once a second, and are sent when they arrive.
 
 **An alarm is everyone's.** The grid is one, so its alarm list is too: an operator who acknowledges,
 silences or annotates an alarm does so for every viewer, and every open view is sent the change at
-once (``LIVE.nudge``). The commands still say whose browser they come from (``client_id``), as every
-command does: it is in the access log, and it is not authentication.
+once. An action is published on the live run as an ``AlarmAction`` (``LIVE.act``), and applied when it
+is heard back, so the pipeline's recorder keeps it beside the alarm. The commands still say whose
+browser they come from (``client_id``), as every command does: it is in the access log, it is on the
+recorded action, and it is not authentication.
+
+Alarms older than the list's are read from that recorder: ``GET /alarms/history``.
 """
 
-from fastapi import APIRouter, HTTPException, WebSocket
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, HTTPException, Query, WebSocket
 from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, get_logger
 
@@ -59,25 +65,30 @@ class AlarmNote(BaseModel):
 #     POST /api/islanding/alarms/<uuid>/acknowledge
 
 
-def _annotate(client_id: str, alarm_uuid: str, event_type: str, message: str) -> None:
-    """Apply one operator event to the alarm, for everyone, or 404."""
-    if not LIVE.alarms.annotate(alarm_uuid, event_type, message):
+async def _annotate(client_id: str, alarm_uuid: str, event_type, message: str) -> None:
+    """Publish one operator action on the alarm, for everyone; 404 for an alarm not in the list, 503
+    when the transport will not take it. Every view hears of it when the action comes back."""
+    try:
+        published = await LIVE.act(alarm_uuid, event_type, message, client_id)
+    except Exception as error:
+        logger.exception("could not publish %s on alarm %s", event_type, alarm_uuid)
+        raise HTTPException(status_code=503, detail=f"the action could not be published: {error}") from error
+    if not published:
         raise HTTPException(status_code=404, detail=f"no alarm {alarm_uuid}")
     logger.info("alarm %s: %s, from client %s", alarm_uuid, event_type, client_id)
-    LIVE.nudge()
 
 
 @router.post("/alarms/{alarm_uuid}/acknowledge", operation_id="islanding_acknowledge")
 async def acknowledge(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Mark an alarm as seen by an operator."""
-    _annotate(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
+    await _annotate(client_id, alarm_uuid, "acknowledge", "Acknowledged by operator")
     return CommandAck(applied="acknowledge")
 
 
 @router.post("/alarms/{alarm_uuid}/silence", operation_id="islanding_silence")
 async def silence(alarm_uuid: str, client_id: ClientId) -> CommandAck:
     """Stop an alarm from asserting itself, without resolving it."""
-    _annotate(client_id, alarm_uuid, "silence", "Silenced by operator")
+    await _annotate(client_id, alarm_uuid, "silence", "Silenced by operator")
     return CommandAck(applied="silence")
 
 
@@ -91,5 +102,31 @@ async def annotate(alarm_uuid: str, client_id: ClientId, body: AlarmNote) -> Com
     note = body.message.strip()[:MAX_NOTE]
     if not note:
         raise HTTPException(status_code=422, detail="note is empty")
-    _annotate(client_id, alarm_uuid, "user_message", note)
+    await _annotate(client_id, alarm_uuid, "user_message", note)
     return CommandAck(applied="annotate")
+
+
+# --- the recorded alarms ----------------------------------------------------
+
+#: The most alarms one history read returns: a longer span is asked for in parts.
+MAX_HISTORY = 2000
+
+
+@router.get("/alarms/history", operation_id="islanding_alarm_history")
+async def alarm_history(
+    start: datetime | None = Query(None, description="From this instant (default: a week before `end`)."),
+    end: datetime | None = Query(None, description="Until this instant, exclusive (default: now)."),
+) -> AlarmList:
+    """The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as
+    the alarm list shows them: each with its operators' actions and its module's dashboard. The list
+    the socket sends holds the last day's; this reads further back. 404 when nothing is recorded."""
+    end = end or datetime.now(UTC)
+    start = start or end - timedelta(days=7)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end need a time zone")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be before end")
+    alarms = await LIVE.alarm_history(start, end, MAX_HISTORY)
+    if alarms is None:
+        raise HTTPException(status_code=404, detail="this pipeline records no alarms")
+    return AlarmList(alarms=alarms)

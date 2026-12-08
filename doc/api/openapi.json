@@ -26,7 +26,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/pswamp_web__wire__AlarmEvent"
+              "$ref": "#/components/schemas/AlarmEntry"
             },
             "title": "Events",
             "type": "array"
@@ -97,6 +97,135 @@
           "events"
         ],
         "title": "Alarm",
+        "type": "object"
+      },
+      "AlarmEntry": {
+        "description": "One step in an alarm's history, as the alarm list shows it: a module's event or an operator's\naction (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "init",
+              "not_critical",
+              "acknowledge",
+              "silence",
+              "user_message"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "type",
+          "message"
+        ],
+        "title": "AlarmEntry",
+        "type": "object"
+      },
+      "AlarmEvent": {
+        "description": "One step in an alarm's life, as the module that raised it sees it.",
+        "properties": {
+          "alarm_uuid": {
+            "description": "The alarm this event belongs to: every event of one alarm shares it.",
+            "title": "Alarm Uuid",
+            "type": "string"
+          },
+          "app": {
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that raised the alarm."
+          },
+          "mRID": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mrid"
+          },
+          "message": {
+            "description": "One line for a person.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "description": "The module's status when the event was raised.",
+            "enum": [
+              "OK",
+              "Alert",
+              "Emergency"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "title": "Subject"
+          },
+          "timestamp": {
+            "description": "The assessment the event comes from, in message time.",
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "type": {
+            "description": "'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
+            "enum": [
+              "init",
+              "not_critical"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": "v1",
+            "default": "v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "alarm_uuid",
+          "app",
+          "type",
+          "status",
+          "message"
+        ],
+        "title": "AlarmEvent",
         "type": "object"
       },
       "AlarmList": {
@@ -1311,7 +1440,7 @@
           "alarm": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/pswamp_models__common__alarms__AlarmEvent"
+                "$ref": "#/components/schemas/AlarmEvent"
               },
               {
                 "type": "null"
@@ -3680,134 +3809,6 @@
         ],
         "title": "ValidationError",
         "type": "object"
-      },
-      "pswamp_models__common__alarms__AlarmEvent": {
-        "description": "One step in an alarm's life, as the module that raised it sees it.",
-        "properties": {
-          "alarm_uuid": {
-            "description": "The alarm this event belongs to: every event of one alarm shares it.",
-            "title": "Alarm Uuid",
-            "type": "string"
-          },
-          "app": {
-            "$ref": "#/components/schemas/AppIdentity",
-            "description": "The module instance that raised the alarm."
-          },
-          "mRID": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Mrid"
-          },
-          "message": {
-            "description": "One line for a person.",
-            "title": "Message",
-            "type": "string"
-          },
-          "status": {
-            "description": "The module's status when the event was raised.",
-            "enum": [
-              "OK",
-              "Alert",
-              "Emergency"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "number"
-                    }
-                  ]
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
-            "title": "Subject"
-          },
-          "timestamp": {
-            "description": "The assessment the event comes from, in message time.",
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "type": {
-            "description": "'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
-            "enum": [
-              "init",
-              "not_critical"
-            ],
-            "title": "Type",
-            "type": "string"
-          },
-          "version": {
-            "const": "v1",
-            "default": "v1",
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "timestamp",
-          "alarm_uuid",
-          "app",
-          "type",
-          "status",
-          "message"
-        ],
-        "title": "AlarmEvent",
-        "type": "object"
-      },
-      "pswamp_web__wire__AlarmEvent": {
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "t": {
-            "title": "T",
-            "type": "number"
-          },
-          "type": {
-            "enum": [
-              "init",
-              "not_critical",
-              "acknowledge",
-              "silence",
-              "user_message"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "t",
-          "type",
-          "message"
-        ],
-        "title": "AlarmEvent",
-        "type": "object"
       }
     }
   },
@@ -4395,6 +4396,78 @@
         "summary": "Grid Model",
         "tags": [
           "grid"
+        ]
+      }
+    },
+    "/api/islanding/alarms/history": {
+      "get": {
+        "description": "The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as\nthe alarm list shows them: each with its operators' actions and its module's dashboard. The list\nthe socket sends holds the last day's; this reads further back. 404 when nothing is recorded.",
+        "operationId": "islanding_alarm_history",
+        "parameters": [
+          {
+            "description": "From this instant (default: a week before `end`).",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this instant (default: a week before `end`).",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "Until this instant, exclusive (default: now).",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Until this instant, exclusive (default: now).",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm History",
+        "tags": [
+          "islanding"
         ]
       }
     },
