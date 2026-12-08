@@ -12,7 +12,7 @@ from pswamp_core.util.tasks import cancel_and_wait
 from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_modules.n4sid import N4SIDModule
-from pswamp_modules.n4sid.core import fill_gaps, n4sid
+from pswamp_modules.n4sid.core import fill_gaps, max_signals, n4sid
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RATE = 50.0
@@ -140,6 +140,19 @@ def test_principal_components_keep_the_channel_mode_shapes_and_units():
     assert on_components["amplitude"][b] == pytest.approx(on_channels["amplitude"][a], rel=0.02)
 
 
+def test_auto_takes_the_channels_while_they_fit_the_window_and_components_after():
+    assert max_signals(1000, 10) == 49  # 2*10*(49+1)-1 = 999 samples
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=50)  # 1000 samples
+    fits = n4sid(y[:, :49], DT, sys_order=4, num_block_rows=10, n_components="auto")
+    assert fits["explained"] == 1.0
+    assert np.array_equal(fits["eigs"], n4sid(y[:, :49], DT, sys_order=4, num_block_rows=10)["eigs"])
+    with pytest.raises(ValueError, match="too few"):
+        n4sid(y, DT, sys_order=4, num_block_rows=10)
+    over = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components="auto")  # 49 components of 50
+    assert over["explained"] < 1.0 and over["mode_shapes"].shape == (50, 4)
+    assert abs(over["freq"][0]) == pytest.approx(0.7, abs=0.01)
+
+
 def test_as_many_components_as_channels_is_the_channels():
     y = ringdown([(0.5, 0.05)], seconds=20)
     y[100, 2] = np.nan
@@ -215,6 +228,15 @@ def test_the_module_identifies_on_principal_components_with_n_components():
     (result,) = results(module, frames(ringdown([(0.7, 0.05)], seconds=20, n_channels=60)))
     assert module.parameters["n_components"] == 8
     assert len(result.result.channels) == 60 and len(result.result.modes[0].shape_magnitude) == 60
+    assert em_modes(result)[0][0] == pytest.approx(0.7, abs=0.01)
+
+
+def test_by_default_a_grid_with_more_channels_than_fit_still_gets_its_modes():
+    """60 channels in a 20 s window at 50 Hz with 10 block rows: 49 fit, so the default goes to components."""
+    module = N4SIDModule(sys_order=4)
+    assert module.parameters["n_components"] == "auto"
+    (result,) = results(module, frames(ringdown([(0.7, 0.05)], seconds=20, n_channels=60)))
+    assert all(c.used for c in result.result.channels) and len(result.result.modes[0].shape_magnitude) == 60
     assert em_modes(result)[0][0] == pytest.approx(0.7, abs=0.01)
 
 

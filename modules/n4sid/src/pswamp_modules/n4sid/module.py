@@ -15,9 +15,12 @@ A channel with too much missing data (a gap longer than ``max_gap`` seconds, or 
 zero frequency (a PMU with no lock) counts as missing. Nothing is published until the window has
 filled, nor while fewer than ``min_channels`` channels are usable.
 
-With ``n_components``, each window is identified on its first principal components instead of on
-its channels (``core.n4sid``), for a grid with many PMUs: the cost and the shortest window then
-depend on ``n_components``, not on the number of channels, and the mode shapes are still per channel.
+A window with more usable channels than it can identify on (``core.max_signals``: 49 for 20 s at
+50 Hz with 10 block rows) is identified on its first principal components instead, as many as fit
+(``n_components="auto"``, the default), so a grid with many PMUs needs no tuning: the cost and the
+shortest window then depend on the components, not on the number of channels, and the mode shapes
+are still per channel. A number fixes the components; ``None`` never uses them, and a window with
+too many channels is then an error.
 
 Each evaluation sets the module's ``status`` from the electromechanical modes (0.1-2 Hz), as the
 desktop application does: ``Emergency`` when one is damped below 3 %, ``Alert`` below 7 %, ``OK``
@@ -62,7 +65,7 @@ NUM_BLOCK_ROWS = 10  # block rows of the Hankel matrices
 MAX_GAP = 0.1  # seconds: the longest gap in a channel that is interpolated
 MAX_MISSING_FRAC = 0.05  # the largest fraction of a channel's window that may be missing
 MIN_CHANNELS = 2  # the fewest usable channels an identification is run with
-N_COMPONENTS = None  # principal components to identify on (None: the channels)
+N_COMPONENTS = "auto"  # principal components to identify on: "auto" (only if the channels do not fit), a number, or None (never)
 EMERGENCY_DAMPING = 0.03  # damping ratio below which an electromechanical mode is an emergency
 ALERT_DAMPING = 0.07  # ... and an alert
 

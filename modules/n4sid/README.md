@@ -35,17 +35,20 @@ excitation.
 | `max_gap` | 0.1 s | the longest gap in a channel that is interpolated |
 | `max_missing_frac` | 0.05 | the largest fraction of a channel's window that may be missing |
 | `min_channels` | 2 | the fewest usable channels an identification is run with |
-| `n_components` | none | the principal components to identify on (none: the channels) |
+| `n_components` | `"auto"` | the principal components to identify on: `"auto"`, a number, or none (the channels) |
 
 The window and step are what the mode bank is tuned for (20 s every second, as in the experiments on
 TOPS simulations). The order and block rows are the desktop application's: the experiments' 40 block
 rows do not fit 45 channels in 20 s. N4SID needs at least `2 * num_block_rows * (channels + 1) - 1`
-samples in a window, and refuses fewer (an error on the tray): with 10 block rows at 50 Hz, a 20 s
-window takes up to 48 channels.
+samples in a window: with 10 block rows at 50 Hz, a 20 s window takes up to 49 channels.
+With more, the default identifies on principal components instead (below); with `n_components`
+none, the window is refused (an error on the tray).
 
-**Many channels.** With `n_components`, each window is identified on its first `n_components`
-principal components instead of on its channels (means removed, channels not scaled, so they should
-share a unit, as frequencies do). The shortest window and the cost then depend on `n_components`
+**Many channels.** A window with more usable channels than fit is identified on its first
+principal components instead of on its channels, as many as fit (`n_components="auto"`, the
+default); a number fixes how many, whether or not the channels fit. The channels are not scaled, so
+they should share a unit, as frequencies do. Each channel's mean is removed on both paths, so the
+modes do not depend on which one a window takes, and no eigenvalue goes to the 50 Hz. The shortest window and the cost then depend on `n_components`
 instead of the number of channels, and the mode shapes, amplitude and forcing are still per channel
 and in its units. In the experiments (150 synthetic channels, three inter-area modes and a local
 one, 20 s windows), 10-20 components with 20 block rows matched or beat the channels, 5 components

@@ -42,7 +42,7 @@ business in a headless worker.
 import numpy as np
 import scipy.linalg
 
-__all__ = ["fill_gaps", "identify", "longest_run", "modal_amplitude_and_forcing", "n4sid", "principal_components"]
+__all__ = ["fill_gaps", "identify", "longest_run", "max_signals", "modal_amplitude_and_forcing", "n4sid", "principal_components"]
 
 #: The electromechanical band [Hz]: the modes sorted first, and the ones a status is set from.
 EM_BAND = (0.1, 2.0)
@@ -88,6 +88,12 @@ def identify(y: np.ndarray, sys_order: int, num_block_rows: int) -> tuple[np.nda
     return ac[:n], ac[n:], (covariance + covariance.T) / 2
 
 
+def max_signals(n_samples: int, num_block_rows: int) -> int:
+    """The most signals (channels or components) N4SID identifies on from ``n_samples`` samples:
+    ``identify`` needs ``2 * num_block_rows * (signals + 1) - 1`` samples at least."""
+    return (n_samples + 1) // (2 * num_block_rows) - 1
+
+
 def principal_components(y: np.ndarray, n_components: int) -> tuple[np.ndarray, np.ndarray, float]:
     """Project the channels of a window on their ``n_components`` first principal components.
 
@@ -107,7 +113,11 @@ def principal_components(y: np.ndarray, n_components: int) -> tuple[np.ndarray, 
 
 
 def n4sid(
-    y_raw: np.ndarray, dt: float, sys_order: int = 10, num_block_rows: int = 10, n_components: int | None = None
+    y_raw: np.ndarray,
+    dt: float,
+    sys_order: int = 10,
+    num_block_rows: int = 10,
+    n_components: int | str | None = None,
 ) -> dict:
     """Run system identification (N4SID) and calculate eigenvalues and observability mode shapes.
 
@@ -124,7 +134,8 @@ def n4sid(
             gets NaN mode shapes.
         dt: Sampling time [s].
         n_components: The number of principal components to identify on. ``None``, or at least the
-            number of usable channels: identify on the channels.
+            number of usable channels: identify on the channels. ``"auto"``: on the channels if
+            they fit the window (``max_signals``), else on as many components as fit.
 
     Returns:
         A dict of ``eigs`` (continuous-time, [1/s]), ``mode_shapes`` (n_channels x sys_order),
@@ -139,6 +150,8 @@ def n4sid(
     # components, and the modes found would change with the path.
     y = y_raw[:, ~nan_cols]
     y = y - np.mean(y, axis=0)
+    if n_components == "auto":
+        n_components = max_signals(y.shape[0], num_block_rows)
     if n_components is not None and n_components < y.shape[1]:
         y, basis, explained = principal_components(y, n_components)
     else:
