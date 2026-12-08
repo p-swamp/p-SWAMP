@@ -2042,26 +2042,31 @@ export interface components {
             /**
              * Can Seek
              * @description Seek, step and speed apply (replay mode).
+             * @example true
              */
             can_seek: boolean;
             /**
              * Coverage End
              * @description Exclusive end of the recording; null when live.
+             * @example 2026-03-14T09:26:55Z
              */
             coverage_end: string | null;
             /**
              * Coverage Start
              * @description Start of the recording; null when live.
+             * @example 2026-03-14T09:26:40Z
              */
             coverage_start: string | null;
             /**
              * Cursor
              * @description The instant of the last frame played.
+             * @example 2026-03-14T09:26:52.980000Z
              */
             cursor: string | null;
             /**
              * Ended
              * @description The replay reached its end and stopped.
+             * @example false
              */
             ended: boolean;
             /**
@@ -2073,6 +2078,7 @@ export interface components {
             /**
              * Loop
              * @description The replay starts over at the end of the recording.
+             * @example true
              */
             loop: boolean;
             /**
@@ -2084,12 +2090,14 @@ export interface components {
             /**
              * Mode
              * @description 'replay' paces a recording; 'live' follows a live source and has no controls.
+             * @example replay
              * @enum {string}
              */
             mode: "live" | "replay";
             /**
              * Paused
              * @description The replay is paused (a live source is never paused).
+             * @example false
              */
             paused: boolean;
             /**
@@ -2101,16 +2109,23 @@ export interface components {
             /**
              * Source
              * @description The active source.
+             * @example sample
              */
             source: string;
             /**
              * Sources
              * @description Every source the player can switch to, in declared order.
+             * @example [
+             *       "sample",
+             *       "remote",
+             *       "live"
+             *     ]
              */
             sources: string[];
             /**
              * Speed
              * @description Speed multiplier; 1 is real time.
+             * @example 1
              */
             speed: number;
             /**

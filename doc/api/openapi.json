@@ -2811,6 +2811,9 @@
         "properties": {
           "can_seek": {
             "description": "Seek, step and speed apply (replay mode).",
+            "examples": [
+              true
+            ],
             "title": "Can Seek",
             "type": "boolean"
           },
@@ -2825,6 +2828,9 @@
               }
             ],
             "description": "Exclusive end of the recording; null when live.",
+            "examples": [
+              "2026-03-14T09:26:55Z"
+            ],
             "title": "Coverage End"
           },
           "coverage_start": {
@@ -2838,6 +2844,9 @@
               }
             ],
             "description": "Start of the recording; null when live.",
+            "examples": [
+              "2026-03-14T09:26:40Z"
+            ],
             "title": "Coverage Start"
           },
           "cursor": {
@@ -2851,10 +2860,16 @@
               }
             ],
             "description": "The instant of the last frame played.",
+            "examples": [
+              "2026-03-14T09:26:52.980000Z"
+            ],
             "title": "Cursor"
           },
           "ended": {
             "description": "The replay reached its end and stopped.",
+            "examples": [
+              false
+            ],
             "title": "Ended",
             "type": "boolean"
           },
@@ -2873,6 +2888,9 @@
           },
           "loop": {
             "description": "The replay starts over at the end of the recording.",
+            "examples": [
+              true
+            ],
             "title": "Loop",
             "type": "boolean"
           },
@@ -2895,11 +2913,17 @@
               "live",
               "replay"
             ],
+            "examples": [
+              "replay"
+            ],
             "title": "Mode",
             "type": "string"
           },
           "paused": {
             "description": "The replay is paused (a live source is never paused).",
+            "examples": [
+              false
+            ],
             "title": "Paused",
             "type": "boolean"
           },
@@ -2919,11 +2943,21 @@
           },
           "source": {
             "description": "The active source.",
+            "examples": [
+              "sample"
+            ],
             "title": "Source",
             "type": "string"
           },
           "sources": {
             "description": "Every source the player can switch to, in declared order.",
+            "examples": [
+              [
+                "sample",
+                "remote",
+                "live"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -2932,6 +2966,9 @@
           },
           "speed": {
             "description": "Speed multiplier; 1 is real time.",
+            "examples": [
+              1.0
+            ],
             "title": "Speed",
             "type": "number"
           },

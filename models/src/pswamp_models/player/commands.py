@@ -12,8 +12,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import field_validator, model_validator
 
+from ..common import Field
 from ..common.command import Command
 from ..common.utc import ensure_utc
 
@@ -43,7 +44,7 @@ class PauseCommand(PlayerCommand):
 class StepCommand(PlayerCommand):
     """Play ``n`` frames at once, unpaced; a negative ``n`` steps back."""
 
-    n: int = Field(default=1, description="Frames to step; negative steps back.")
+    n: int = Field(default=1, description="Frames to step; negative steps back.", example=-5)
 
 
 class SeekCommand(PlayerCommand):
@@ -54,9 +55,13 @@ class SeekCommand(PlayerCommand):
     """
 
     version: Literal["v2"] = "v2"
-    at: datetime = Field(description="The instant to go to, UTC.")
-    until: datetime | None = Field(default=None, description="Stop here instead of running on: exclusive, UTC.")
-    play: bool = Field(default=False, description="Also start playing, if paused.")
+    at: datetime = Field(description="The instant to go to, UTC.", example="2026-03-14T09:20:00Z")
+    until: datetime | None = Field(
+        default=None,
+        description="Stop here instead of running on: exclusive, UTC.",
+        example="2026-03-14T09:20:10Z",
+    )
+    play: bool = Field(default=False, description="Also start playing, if paused.", example=True)
 
     @field_validator("at", "until")
     @classmethod
@@ -73,7 +78,7 @@ class SeekCommand(PlayerCommand):
 class SpeedCommand(PlayerCommand):
     """Change the replay speed."""
 
-    speed: float = Field(gt=0, description="Speed multiplier; 1 is real time.")
+    speed: float = Field(gt=0, description="Speed multiplier; 1 is real time.", example=2.0)
 
 
 class SwitchSourceCommand(PlayerCommand):
@@ -82,4 +87,4 @@ class SwitchSourceCommand(PlayerCommand):
     A recording lands paused at its start; a live source is followed from now.
     """
 
-    source: str = Field(description="The source's name, as the pipeline declares it.")
+    source: str = Field(description="The source's name, as the pipeline declares it.", example="live")
