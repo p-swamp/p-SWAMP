@@ -1455,6 +1455,7 @@ Quality checks:
 uv run pswamp check             # READ-ONLY static gate, NO test suites: uv lock --check + py_compile + ruff check F (python), tsc -b + eslint (web), pipeline files (pipelines validate), api contract vs code. Runs all checks even if one fails, exits non-zero on any failure.
 uv run pswamp test server # the server, models, core, modules and tools unit tests (app/server-python/tests/, models/tests/, core/tests/, tools/tests/, each modules/<name>/tests/), fast + hermetic; args pass through to pytest (-k, -v, a node id).
 uv run pswamp test module frame-stats # one module project's tests (modules/<name>/tests/)
+uv run pswamp test web    # the web client's unit tests (app/client-web/src/**/*.test.ts), on Node's own runner; no install, no browser
 uv run pswamp test smoke | playwright   # the real container: wire-level smoke test, browser specs (need docker or podman)
 uv run pswamp check-generators        # both generators, in a throwaway worktree: their output passes pswamp check, its tests and the docs build
 uv run pswamp docs serve|build        # the documentation site: live preview on :8001; strict build into site/, as CI does
@@ -1470,6 +1471,17 @@ server`.
 
 Test suites are their own step, **not** part of `pswamp check` — that gate is
 strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing.
+
+- **`uv run pswamp test web`** — the web client's unit tests: a `*.test.ts`
+  beside the pure TypeScript it tests (`grid-monitor/oscillations/groups.ts`
+  and `groups.test.ts`), written with `node:test` and `node:assert`. Node runs
+  them as they are, stripping the types, so a test imports by path with the
+  `.ts` extension, uses only erasable syntax (no enums, no parameter
+  properties), and imports nothing that needs a browser, Vite or the `@/`
+  alias. `tsc -b` type-checks them through `tsconfig.test.json`;
+  `tsconfig.app.json` leaves them out of the bundle's project. CI runs them in
+  the `unit-tests` job. Test logic that is worth testing by pulling it out of
+  the component into a plain module first, as `groups.ts` is.
 
 - **`uv run pswamp test server`** — the server tests under
   `app/server-python/tests/` (and every other Python test folder of the
