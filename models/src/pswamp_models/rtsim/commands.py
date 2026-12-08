@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import model_validator
 
+from ..common import Field
 from ..common.command import Command
 
 __all__ = [
@@ -37,7 +38,7 @@ class RtsimCommand(Command):
 
 
 class _OnObject(RtsimCommand):
-    mRID: str = Field(description="The CIM object it acts on.")
+    mRID: str = Field(description="The CIM object it acts on.", example="3f5e0000-0000-4000-8000-000000000021")
 
 
 # -- operations: their result is reported to the CIM graph --------------------
@@ -46,14 +47,16 @@ class _OnObject(RtsimCommand):
 class OperateSwitchCommand(_OnObject):
     """Open or close a breaker (any switch)."""
 
-    open: bool = Field(description="True opens the switch, false closes it.")
+    __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000031"}
+
+    open: bool = Field(description="True opens the switch, false closes it.", example=True)
 
 
 class OperateLineCommand(_OnObject):
     """Take a line or a transformer that has no breaker out of service, or bring it back, by its
     terminal."""
 
-    in_service: bool = Field(description="False takes it out of service, true brings it back.")
+    in_service: bool = Field(description="False takes it out of service, true brings it back.", example=False)
 
 
 # -- disturbances: the CIM graph never hears of them --------------------------
@@ -70,11 +73,15 @@ class ReconnectBranchCommand(_OnObject):
 class ShortCircuitCommand(_OnObject):
     """A short circuit at a connectivity node, through an admittance to ground."""
 
+    __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000012"}
+
     y: float = Field(default=1e6, gt=0, description="The fault's admittance, per unit; the default is bolted.")
 
 
 class ClearShortCircuitCommand(_OnObject):
     """The short circuit at a connectivity node goes."""
+
+    __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000012"}
 
 
 class FaultAndClearCommand(_OnObject):
@@ -85,15 +92,27 @@ class FaultAndClearCommand(_OnObject):
     state is reported to the CIM graph, the fault is not.
     """
 
-    end: Literal[1, 2] = Field(default=1, description="The line end the fault is at.")
-    clear_ms: float = Field(default=100.0, gt=0, description="How long the protection takes to clear it, ms.")
+    end: Literal[1, 2] = Field(default=1, description="The line end the fault is at.", example=2)
+    clear_ms: float = Field(
+        default=100.0,
+        gt=0,
+        description="How long the protection takes to clear it, ms.",
+        example=120.0,
+    )
     y: float = Field(default=1e6, gt=0, description="The fault's admittance, per unit.")
 
 
 class LoadStepCommand(_OnObject):
     """A load draws other power, as no one told the CIM graph."""
 
-    p_mw: float | None = Field(default=None, allow_inf_nan=False, description="Its new active power, MW.")
+    __example__ = {"mRID": "3f5e0000-0000-4000-8000-000000000051"}
+
+    p_mw: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        description="Its new active power, MW.",
+        example=350.0,
+    )
     q_mvar: float | None = Field(default=None, allow_inf_nan=False, description="Its new reactive power, Mvar.")
 
     @model_validator(mode="after")

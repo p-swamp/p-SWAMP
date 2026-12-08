@@ -3550,6 +3550,9 @@
               "protection",
               "scenario"
             ],
+            "examples": [
+              "protection"
+            ],
             "title": "Cause",
             "type": "string"
           },
@@ -3564,6 +3567,9 @@
             ],
             "default": null,
             "description": "One line for a person, e.g. 'overload 1.3 x limit'.",
+            "examples": [
+              "fault cleared in 100 ms"
+            ],
             "title": "Detail"
           },
           "kind": {
@@ -3578,11 +3584,17 @@
               "load_step",
               "reset"
             ],
+            "examples": [
+              "trip"
+            ],
             "title": "Kind",
             "type": "string"
           },
           "mRID": {
             "description": "The CIM object it happened to.",
+            "examples": [
+              "3f5e0000-0000-4000-8000-000000000021"
+            ],
             "title": "Mrid",
             "type": "string"
           },
@@ -3597,10 +3609,16 @@
             ],
             "default": null,
             "description": "The command it answers, if any.",
+            "examples": [
+              "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+            ],
             "title": "Request Id"
           },
           "sim_time": {
             "description": "When, on the simulation's clock, s.",
+            "examples": [
+              128.34
+            ],
             "title": "Sim Time",
             "type": "number"
           },

@@ -2481,6 +2481,7 @@ export interface components {
             /**
              * Cause
              * @description Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.
+             * @example protection
              * @enum {string}
              */
             cause: "command" | "disturbance" | "protection" | "scenario";
@@ -2488,28 +2489,33 @@ export interface components {
              * Detail
              * @description One line for a person, e.g. 'overload 1.3 x limit'.
              * @default null
+             * @example fault cleared in 100 ms
              */
             detail: string | null;
             /**
              * Kind
              * @description What happened.
+             * @example trip
              * @enum {string}
              */
             kind: "open" | "close" | "trip" | "reconnect" | "short_circuit" | "clear_short_circuit" | "load_step" | "reset";
             /**
              * Mrid
              * @description The CIM object it happened to.
+             * @example 3f5e0000-0000-4000-8000-000000000021
              */
             mRID: string;
             /**
              * Request Id
              * @description The command it answers, if any.
              * @default null
+             * @example 5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f
              */
             request_id: string | null;
             /**
              * Sim Time
              * @description When, on the simulation's clock, s.
+             * @example 128.34
              */
             sim_time: number;
             /**
