@@ -15,7 +15,7 @@ on its own clock.
 What the simulation does is decided elsewhere: by ``LiveTops``, in the controller (``follow``),
 which reaches this process through a **link**, a duplex pipe. Down it come the events and inputs
 to apply (``("event", ...)``, ``("input", ...)``), messages to apply at a later time on the build's
-clock (``("at", t, messages)``: a fault's clearing, on time to the frame) and whole models to start
+clock (``("at", t, messages)``: a fault's clearing, on time to the integration step) and whole models to start
 over from (``("build", n, model, ids, events)``, ``LiveTops.built``), applied before the next frame's steps. Up it goes the state after
 each frame (``("state", build, frame, t, y, v, rejected)``), only the latest one when the controller
 is busy (a refresh takes a second): it reads the simulation from that, and is told which of the
@@ -261,8 +261,6 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
             except (EOFError, OSError):  # the controller is gone: the simulation goes on as it is
                 up.send(("log", "the simulation is no longer steered"))
                 link = None
-            for message in engine.due():  # what was sent for now: a fault's clearing
-                apply(message)
             delay = pacer.wait(time.monotonic())
             if delay > 0:
                 time.sleep(delay)
@@ -270,7 +268,7 @@ def _run(up, down, link, latest, model, dt, rate, steps, measurements, ids, scad
             stamped = origin + timedelta(seconds=pacer.go(now))  # its place in the schedule, never the clock
             if said := pacer.report(now):
                 up.send(said)
-            snapshot = engine.step(steps)
+            snapshot = engine.step(steps, apply)  # what was sent for later (a fault's clearing), on time to the step
             frames += 1
             up.send(("frame", stamped, pmu_values(layout, snapshot)))
             if scada is not None and snapshot.sim_time_s >= next_scan - 1e-9:

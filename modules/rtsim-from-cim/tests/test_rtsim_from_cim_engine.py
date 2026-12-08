@@ -148,6 +148,38 @@ def test_messages_for_later_are_due_at_their_time_on_the_build_s_clock(engine, s
     assert engine.due() == []  # a model built again forgets what was for later
 
 
+def test_with_apply_messages_for_later_are_applied_before_the_step_they_fall_in(engine):
+    # A frame of 5 steps (0 to 0.05 s): what is due at 0.01 and 0.03 s goes before the 2nd and 4th step.
+    applied = []
+    engine.apply(("at", 0.03, ["second"]))
+    engine.apply(("at", 0.01, ["first"]))
+    engine.apply(("at", 0.2, ["later"]))
+    engine.step(5, lambda message: applied.append((message, round(engine.snapshot().sim_time_s, 2))))
+    assert applied == [("first", 0.01), ("second", 0.03)]
+    assert engine.due() == []  # the one at 0.2 s still waits
+
+
+def test_a_fault_shorter_than_a_frame_but_longer_than_a_step_has_its_effect(engine, sim):
+    # A 10 ms fault in a frame of 2 steps: applied to the step, it lasts one step; both applied at the
+    # frame's start, as they were to the frame, it never lasts a step.
+    bus = engine.bus_names[0]
+    fault = [("event", ("buses", "", bus, "short_circuit", {"y": 1e6}))]
+    cleared = [("event", ("buses", "", bus, "clear_short_circuit", {}))]
+    engine.apply(("at", 0.0, fault))
+    engine.apply(("at", 0.01, cleared))
+    engine.step(2, engine.apply)
+    to_the_step = engine.step(48)
+
+    framed = SimEngine(sim.model, dt=0.01)
+    for message in fault + cleared:
+        framed.apply(message)
+    framed.step(2)
+    to_the_frame = framed.step(48)
+
+    assert np.allclose(to_the_frame.f_hz, 50.0, atol=1e-6)  # nothing happened
+    assert np.max(np.abs(to_the_step.f_hz - 50.0)) > 1e-4  # the machines felt it
+
+
 def test_an_event_that_does_not_apply_raises_and_changes_nothing(engine):
     with pytest.raises(KeyError):
         engine.apply(switch("unknown", "open"))
