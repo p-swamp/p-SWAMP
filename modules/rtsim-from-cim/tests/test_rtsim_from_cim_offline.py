@@ -55,6 +55,14 @@ def test_a_trip_at_a_time_disturbs_the_grid_from_then_on(sim):
     assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
 
 
+def test_an_event_sent_for_later_is_applied_when_its_time_comes(sim):
+    sim.apply([("at", 1.0, sim.trip(LINE))])  # as SimEngine.apply takes it: a fault's clearing is sent so
+    frames = [m for m in sim.run(3.0) if isinstance(m, PmuFrame)]
+    before, after = frames[:49], frames[55:]
+    assert all(f == pytest.approx(50.0, abs=1e-3) for frame in before for f in frequencies(frame))
+    assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
+
+
 def test_operable_names_every_branch_and_switch_by_name_and_mrid(sim):
     found = sim.operable()
     line = next(o for o in found if o.name == LINE)

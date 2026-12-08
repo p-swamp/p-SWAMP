@@ -180,6 +180,7 @@ class OfflineSim:
                 self._next_scan = max(self._next_scan + self.scada_period, snapshot.sim_time_s + 0.5 * self.scada_period)
             if snapshot.sim_time_s >= end:
                 return
+            self.apply(self.engine.due())  # what was sent for later (("at", t, messages)) and is due now
             snapshot = self.engine.step(self._steps)
             yield pmu_frame(self._pmu, snapshot, self._stamp(snapshot.sim_time_s), STREAM_ID)
 
