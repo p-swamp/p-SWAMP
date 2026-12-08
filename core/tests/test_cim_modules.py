@@ -270,10 +270,10 @@ async def test_a_hosted_module_reads_the_edit_on_its_next_input_and_command(fast
 
 
 def test_a_watch_outlives_a_store_that_fails_for_a_while(grid_env, monkeypatch):
-    from pswamp_core.cim import LocalStore, Store
+    from pswamp_core.cim import DevStore, LocalStore
     from pswamp_core.cim import watch as watching
 
-    store = Store(SETTINGS, LocalStore())
+    store = DevStore(SETTINGS, LocalStore())
     store.fill()
     monkeypatch.setattr(watching, "POLL", 0.01)
     watch = watching.GraphWatch.of(store)

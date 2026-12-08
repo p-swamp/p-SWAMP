@@ -14,8 +14,10 @@ from lazycim import CIMRepository, F, L  # noqa: E402
 from pswamp_core.cim import (  # noqa: E402
     SAMPLE_GRID,
     CimSettings,
+    DevStore,
     GraphVersion,
     LocalStore,
+    SharedStore,
     Store,
     connect_reader,
     measurement_table,
@@ -48,7 +50,7 @@ def grid():
 @pytest.fixture
 def store(grid):
     """A store of the test's own, filled with the sample grid."""
-    fresh = Store(SETTINGS, LocalStore())
+    fresh = DevStore(SETTINGS, LocalStore())
     fresh.fill()
     return fresh
 
@@ -142,7 +144,7 @@ def test_a_grid_that_brings_its_measurements_keeps_them_and_gets_none(grid, tmp_
         (tmp_path / file.name).write_bytes(file.read_bytes())
     own = Path(__file__).parent / "own_measurements_OP.xml"  # three measurements, PMU and SCADA
     (tmp_path / "ThreeSubstations_OP.xml").write_bytes(own.read_bytes())
-    store = Store(CimSettings(cim_path=tmp_path), LocalStore())
+    store = DevStore(CimSettings(cim_path=tmp_path), LocalStore())
     store.fill()
     table = measurement_table(connect_reader(store=store))
     assert dict(zip(table.mRID, table.source, strict=True)) == {"own-p": "SCADA", "own-pos": "SCADA", "own-v": "PMU"}
@@ -259,11 +261,11 @@ def test_only_the_store_s_owner_writes_the_latest_values(grid):
 
 
 def test_a_store_is_filled_once(store):
-    assert store.loaded() and store.fill() is False
+    assert store.is_loaded() and store.fill() is False
 
 
 def test_a_reader_waits_for_a_grid(grid):
-    empty = Store(SETTINGS, LocalStore())
+    empty = DevStore(SETTINGS, LocalStore())
     with pytest.raises(TimeoutError):
         connect_reader(store=empty, timeout=0.2)
 
@@ -312,7 +314,7 @@ def test_a_case_edits_each_value_in_the_profile_that_held_it(grid, tmp_path):
 
 
 def test_a_store_filled_with_a_case_is_read_as_edited(grid, tmp_path):
-    store = Store(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
+    store = DevStore(CimSettings(cim_path=SAMPLE_GRID, cim_case=_case(tmp_path, CASE)), LocalStore())
     store.fill()
     loads = connect_reader(store=store).query(L.EnergyConsumers).to_dataframe(p=F.p)
     assert len(loads) > 0 and set(loads.p) == {123.0}
@@ -355,7 +357,7 @@ def _their_store() -> LocalStore:
     """A backend factory, as a script would give one (top level, so it pickles): a store filled
     with the sample grid by someone else, whose writer does not stamp."""
     backend = LocalStore("theirs")
-    Store(SETTINGS, backend).fill()
+    DevStore(SETTINGS, backend).fill()
     backend.update("DROP SILENT GRAPH <urn:pswamp:meta>")
     return backend
 
@@ -365,11 +367,13 @@ THEIRS = CimSettings(backend=_their_store)
 
 def test_a_backend_s_store_is_read_and_never_loaded_reset_or_written(grid):
     store = open_store(THEIRS)
-    assert not store.owned and store.version() == 0
+    assert not store.owned and isinstance(store, SharedStore) and store.version() == 0
     reader = connect_reader(THEIRS, timeout=5)
     assert len(measurement_table(reader)) > 0
-    for doing in (store.fill, store.reset, store.writer_backend):
-        with pytest.raises(PermissionError, match="did not load"):
+    with pytest.raises(PermissionError, match="did not load"):
+        store.writer_backend()
+    for doing in (store.fill, store.reset):
+        with pytest.raises(NotImplementedError, match="not permitted"):
             doing()
 
 
@@ -430,3 +434,43 @@ def test_a_backend_factory_opens_its_store_in_a_child_process(grid):
 
     with multiprocessing.get_context("spawn").Pool(1) as pool:
         assert pool.apply(_model_of, (THEIRS,)) == EQ_MODEL
+
+
+# PATCH, pending a redesign (see the team's CIM-store-role discussion): a ``url`` store this
+# deployment writes to but does not manage (RNDP's shared Jena) — unlike THEIRS above, writes
+# still work; unlike the default, fill/reset do not, and ``loaded`` does not require p-SWAMP's own
+# named-graph convention.
+
+
+def test_settings_read_managed_from_the_environment(monkeypatch):
+    assert CimSettings.from_env().managed is True
+    monkeypatch.setenv("PSWAMP_CIM_MANAGED", "false")
+    assert CimSettings.from_env().managed is False
+
+
+def test_a_managed_store_is_unaffected(store):
+    assert store.owned and isinstance(store, DevStore)
+
+
+def test_an_unmanaged_store_still_allows_writes_but_not_fill_or_reset(store):
+    unmanaged = SharedStore(store.settings, store.backend)
+    assert unmanaged.owned and isinstance(unmanaged, SharedStore)
+    unmanaged.writer_backend()  # does not raise
+    for doing in (unmanaged.fill, unmanaged.reset):
+        with pytest.raises(NotImplementedError, match="not permitted"):
+            doing()
+
+
+def test_an_unmanaged_store_s_loaded_check_does_not_need_p_swamp_s_own_graph_names():
+    """Data under a graph name no p-SWAMP convention names (e.g. seeded by someone else) is
+    invisible to the strict (managed) check, and found by the broad (unmanaged) one."""
+    from rdflib import Graph, Literal, URIRef
+
+    elsewhere = Graph()
+    elsewhere.add((URIRef("urn:example:a"), URIRef("urn:example:b"), Literal("c")))
+    backend = LocalStore("elsewhere")
+    backend.put("urn:uuid:not-cgmes-model-eq", elsewhere)
+    managed = DevStore(SETTINGS, backend)
+    unmanaged = SharedStore(SETTINGS, backend)
+    assert not managed.is_loaded()
+    assert unmanaged.is_loaded()
