@@ -63,6 +63,15 @@ def test_an_event_sent_for_later_is_applied_when_its_time_comes(sim):
     assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
 
 
+def test_an_event_timed_past_a_runs_end_is_applied_in_the_next(sim):
+    steady = [m for m in sim.run(1.0, at={1.5: sim.trip(LINE)}) if isinstance(m, PmuFrame)]
+    assert all(f == pytest.approx(50.0, abs=1e-3) for frame in steady for f in frequencies(frame))
+    frames = [m for m in sim.run(2.0) if isinstance(m, PmuFrame)]  # 1.0 to 3.0: the trip at 1.5
+    before, after = frames[:24], frames[30:]
+    assert all(f == pytest.approx(50.0, abs=1e-3) for frame in before for f in frequencies(frame))
+    assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
+
+
 def test_operable_names_every_branch_and_switch_by_name_and_mrid(sim):
     found = sim.operable()
     line = next(o for o in found if o.name == LINE)

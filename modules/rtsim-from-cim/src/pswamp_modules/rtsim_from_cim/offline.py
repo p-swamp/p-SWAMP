@@ -165,16 +165,20 @@ class OfflineSim:
     # -- running ---------------------------------------------------------------------------
 
     def run(self, seconds: float, at: dict[float, list[tuple]] | None = None) -> Iterator[PmuFrame | ScadaScan]:
-        """``seconds`` more of the simulation, frame by frame, with ``at``'s events applied once
-        simulated time reaches each key. Yields each ``PmuFrame`` and, every ``scada_period`` s, a
-        ``ScadaScan`` (the first at time 0), in time order. Call again to go on from where it stopped."""
-        pending = sorted((at or {}).items())
+        """``seconds`` more of the simulation, frame by frame. Yields each ``PmuFrame`` and, every
+        ``scada_period`` s, a ``ScadaScan`` (the first at time 0), in time order. Call again to go on
+        from where it stopped.
+
+        ``at`` maps a simulated time, counted from the start of the simulation (not of this call),
+        to events: each is applied before the first frame's steps at or after its time, as the live
+        source applies what it was sent for later (``("at", t, events)``). One past the end of this
+        call is kept for the next, and one already past is applied at once."""
+        for t, events in sorted((at or {}).items()):
+            self.apply([("at", t, events)])
         half = self._steps * self.dt / 2
         snapshot = self.engine.snapshot()
         end = snapshot.sim_time_s + seconds - half
         while True:
-            while pending and snapshot.sim_time_s >= pending[0][0] - half:
-                self.apply(pending.pop(0)[1])
             if self._scada is not None and snapshot.sim_time_s >= self._next_scan - 1e-9:
                 yield self._scan(snapshot.sim_time_s)
                 self._next_scan = max(self._next_scan + self.scada_period, snapshot.sim_time_s + 0.5 * self.scada_period)
