@@ -3726,6 +3726,9 @@
         "properties": {
           "alarm_uuid": {
             "description": "The alarm this event belongs to: every event of one alarm shares it.",
+            "examples": [
+              "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b"
+            ],
             "title": "Alarm Uuid",
             "type": "string"
           },
@@ -3748,6 +3751,9 @@
           },
           "message": {
             "description": "One line for a person.",
+            "examples": [
+              "Mode 3 at 0.62 Hz damped 4.1 %"
+            ],
             "title": "Message",
             "type": "string"
           },
@@ -3757,6 +3763,9 @@
               "OK",
               "Alert",
               "Emergency"
+            ],
+            "examples": [
+              "Alert"
             ],
             "title": "Status",
             "type": "string"
@@ -3785,6 +3794,11 @@
             ],
             "default": null,
             "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "examples": [
+              {
+                "mode_id": 3
+              }
+            ],
             "title": "Subject"
           },
           "timestamp": {
@@ -3798,6 +3812,9 @@
             "enum": [
               "init",
               "not_critical"
+            ],
+            "examples": [
+              "init"
             ],
             "title": "Type",
             "type": "string"

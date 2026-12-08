@@ -2556,6 +2556,7 @@ export interface components {
             /**
              * Alarm Uuid
              * @description The alarm this event belongs to: every event of one alarm shares it.
+             * @example 0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b
              */
             alarm_uuid: string;
             /** @description The module instance that raised the alarm. */
@@ -2569,11 +2570,13 @@ export interface components {
             /**
              * Message
              * @description One line for a person.
+             * @example Mode 3 at 0.62 Hz damped 4.1 %
              */
             message: string;
             /**
              * Status
              * @description The module's status when the event was raised.
+             * @example Alert
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
@@ -2581,6 +2584,9 @@ export interface components {
              * Subject
              * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
              * @default null
+             * @example {
+             *       "mode_id": 3
+             *     }
              */
             subject: {
                 [key: string]: string | number;
@@ -2594,6 +2600,7 @@ export interface components {
             /**
              * Type
              * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
+             * @example init
              * @enum {string}
              */
             type: "init" | "not_critical";

@@ -8,9 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
-
 from .data_model import DataModel
+from .examples import Field
 
 __all__ = ["ModuleStarted", "PipelineClosed"]
 
@@ -21,7 +20,7 @@ class PipelineClosed(DataModel):
 
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="When the run stopped, wall clock.")
-    reason: str = Field(default="stopped", description="idle, capacity or shutdown.")
+    reason: str = Field(default="stopped", description="idle, capacity or shutdown.", example="idle")
 
 
 class ModuleStarted(DataModel):
@@ -31,4 +30,4 @@ class ModuleStarted(DataModel):
 
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="When the instance started, wall clock.")
-    module: str = Field(description="The module's name.")
+    module: str = Field(description="The module's name.", example="islanding-detection")
