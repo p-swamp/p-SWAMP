@@ -299,6 +299,7 @@ Against Oxigraph, run `core/tests/test_cim_oxigraph.py` (opt-in, `PSWAMP_TEST_CI
 | `engine.py` | `SimEngine`, the TOPS system the engine steps, what it is sent, and its drivers |
 | `process.py` | `EngineProcess`: the engine, paced in real time, in a process of its own |
 | `pmu.py` | the PMU layout, from the graph's Analogs |
+| `offline.py` | `OfflineSim`: the same simulation and the same frames and scans, with no clock, process or transport |
 
 ## From a script
 
@@ -318,6 +319,36 @@ graphs `prepare` created. `CimSettings(backend=..., shared=True)` names a store 
 process can open too, and is followed from a process of its own, as Oxigraph is.
 `modules/frame-stats/examples/rtsim_frame_stats.py` is the worked example, and names this source
 by its entry point rather than importing it.
+
+**Offline, as fast as it computes.** `OfflineSim` builds the model as the source does (`LiveTops`,
+`engine.EXPORT`), steps the same `SimEngine` and yields the `PmuFrame`s and `ScadaScan`s the source
+would publish, with no clock, no process and no transport: a minute of the sample grid takes
+seconds, and a run is repeatable. It is what a script, a notebook or a module's tests run a module
+over:
+
+    from pswamp_core.cim import open_grid
+    from pswamp_modules.rtsim_from_cim import OfflineSim
+
+    repo = open_grid("sample")              # or "nordic44", a folder of CGMES files, an Oxigraph url
+    sim = OfflineSim(repo, scada_period=2.0)
+    sim.operable()                          # every line, transformer and switch: name, kind, mRID
+    for message in sim.run(20.0, at={2.0: sim.trip("Alpha-Gamma 400 kV line"),
+                                     10.0: sim.reclose("Alpha-Gamma 400 kV line")}):
+        ...                                 # a PmuFrame (50/s) or a ScadaScan (every 2 s)
+
+`at`'s times count from the start of the simulation, not of the call: an event past a call's end
+is applied in the next one. `dt`, `rate` and `scada_period` are checked as the source's settings
+are. `open_grid(..., case="tuned.py")` runs a variant of the grid (as `PSWAMP_CIM_CASE`), and
+`OfflineSim(repo, load_noise=LoadNoiseSettings(enabled=True, seed=1))` lets the loads wander (as
+`RTSIM_LOAD_NOISE`; off when omitted).
+
+It leaves out **protection** (nothing trips unless you trip it), the graph edits the source
+reports (`CimEdits`, `SimEvent`) and rebuilding the model mid-run. Set `OPENBLAS_NUM_THREADS=1`
+before numpy is imported, as the image does, or the load flow of a large grid takes minutes. A
+module's tests that use it declare `pswamp-rtsim-from-cim` in their project's dev group, and, in
+this repo, `pswamp-rtsim-from-cim = { workspace = true }` under `[tool.uv.sources]` (as
+`modules/frame-stats/pyproject.toml` has it), then `uv lock`; the module's own code still imports
+no other module.
 
 ## Tests
 

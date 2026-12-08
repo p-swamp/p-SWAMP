@@ -141,7 +141,10 @@ under "The server data architecture"):
   (matplotlib) is an `examples` extra, never a dependency.
 - **A module depends on `pswamp-core` and `pswamp-models`** (plus any third-party
   library it declares) **and imports nothing from `app/` or another module**; `core/` imports no module. Why: a worker hosting modules
-  then loads core and modules alone, no FastAPI and no `pswamp_web`.
+  then loads core and modules alone, no FastAPI and no `pswamp_web`. Its *tests* may run it over
+  the live grid offline (`pswamp_modules.rtsim_from_cim.OfflineSim`, over
+  `pswamp_core.cim.open_grid`), with `pswamp-rtsim-from-cim` in the project's dev group; its
+  package never imports it.
   `tools/tests/test_tools_layering.py` checks every `modules/*/pyproject.toml`
   for that, for the folder's contents and for the entry point.
 - **Sources are modules too**, in the code as well as on disk: `sample-replay`,
