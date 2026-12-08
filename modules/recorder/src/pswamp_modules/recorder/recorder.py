@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from pswamp_core.playable import Playable
@@ -17,7 +19,11 @@ from pswamp_models.pmu import PmuFrame
 from .store import Store
 from .tables import codec_for
 
-__all__ = ["Recorder"]
+__all__ = ["DEFAULT_DIR", "Recorder"]
+
+#: Where a recorder keeps what it holds when ``DIR`` is not set: scratch space, gone with the
+#: container. History outlives it only when a deployment mounts a volume and points ``DIR`` at it.
+DEFAULT_DIR = Path(tempfile.gettempdir()) / "pswamp-recorder"
 
 
 class Recorder(Playable, SourceModule):
@@ -29,7 +35,10 @@ class Recorder(Playable, SourceModule):
     inputs = (PmuFrame,)
     outputs = (PmuFrame,)
     env_settings = (
-        EnvSetting("DIR", "The folder the recordings are kept in", required=True, kind="path"),
+        EnvSetting(
+            "DIR", "The folder the recordings are kept in; unset, a scratch folder that a restart of the container empties",
+            default=str(DEFAULT_DIR), kind="path",
+        ),
         EnvSetting("FEED", "The live source it records; none: it only plays back what it holds"),
         EnvSetting(
             "MESSAGES",
