@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pswamp_models.common import Command, DataModel, ErrorEvent, ModuleStarted, PipelineClosed
+from pswamp_models.common import ACTS_ON, Command, DataModel, ErrorEvent, ModuleStarted, PipelineClosed
 from pswamp_models.common.examples import MissingExample, example_of
 from pswamp_models.player import PlayerStatus
 from pydantic.json_schema import models_json_schema
@@ -282,6 +282,14 @@ def _build(files: Sequence[Path]) -> dict[str, Any]:
             missing.append(f"{name} ({error})")
     if missing:
         raise CatalogueError(f"no example for {'; '.join(missing)}")
+    unsaid = sorted(
+        name for name, model in by_name.items() if issubclass(model, Command) and model.acts_on not in ACTS_ON
+    )
+    if unsaid:
+        raise CatalogueError(
+            f"{', '.join(unsaid)} does not say what it acts on: set acts_on to one of {', '.join(ACTS_ON)} "
+            "(see models/tests/test_models_commands.py)"
+        )
 
     ordered = [by_name[name] for name in sorted(by_name)]
     refs, schema = models_json_schema(
@@ -293,6 +301,7 @@ def _build(files: Sequence[Path]) -> dict[str, Any]:
             "version": _version(model),
             "package": _package(model),
             "description": _description(model),
+            **({"acts_on": model.acts_on} if issubclass(model, Command) else {}),
             "schema": refs[(model, "serialization")],
             "examples": examples_of(model),
         }
@@ -314,6 +323,7 @@ def _build(files: Sequence[Path]) -> dict[str, Any]:
                         "topic": f"{app}.{entry.model.topic}",
                         "message": entry.model.__name__,
                         "role": entry.role,
+                        **({"acts_on": entry.model.acts_on} if issubclass(entry.model, Command) else {}),
                         "producers": sorted(entry.producers),
                         "consumers": sorted(entry.consumers),
                         "on_kafka": entry.on_kafka,
@@ -337,7 +347,11 @@ def _build(files: Sequence[Path]) -> dict[str, Any]:
             "with no consumer listed is read outside the pipeline",
             "roles": "data: what a source serves; result: what a module publishes; command: an action, addressed "
             "by its class to its one receiver; control: the runs' and module hosts' own bookkeeping",
+            "acts_on": "every command says what it acts on (its acts_on): only a 'grid' command is something an "
+            "operator does to a real grid; a 'simulation' command exists to stage a scenario in the live "
+            "simulation (a trip, a short circuit) and has no real-world counterpart",
         },
+        "acts_on": dict(ACTS_ON),
         "transport": _transport(),
         "keys": _keys(),
         "apps": catalogue_apps,

@@ -57,6 +57,24 @@ def test_a_live_source_s_command_is_keyed_by_its_shared_run(catalogue):
     assert trip["consumers"] == ["the run (web API): source rtsim, on its shared run (key live.rtsim)"]
 
 
+def test_a_command_says_whether_it_acts_on_the_real_grid_or_only_the_simulation(catalogue):
+    assert topic(catalogue, "grid-monitor", "operate.switch.command")["acts_on"] == "grid"
+    assert topic(catalogue, "grid-monitor", "trip.branch.command")["acts_on"] == "simulation"
+    assert topic(catalogue, "pmu-test-streamer", "seek.command")["acts_on"] == "replay"
+    assert topic(catalogue, "pmu-test-streamer", "auto.pause.command")["acts_on"] == "module"
+    assert "acts_on" not in topic(catalogue, "grid-monitor", "pmu.frame")
+    assert set(catalogue["acts_on"]) == {"grid", "simulation", "replay", "module"}
+    assert catalogue["messages"]["ShortCircuitCommand"]["acts_on"] == "simulation"
+
+
+def test_a_command_that_does_not_say_what_it_acts_on_is_refused(monkeypatch):
+    from pswamp_models.rtsim import TripBranchCommand
+
+    monkeypatch.setattr(TripBranchCommand, "acts_on", None)
+    with pytest.raises(CatalogueError, match="TripBranchCommand does not say what it acts on"):
+        build_catalogue(PIPELINES)
+
+
 def test_every_topic_s_message_is_described_with_its_schema_and_an_example(catalogue):
     messages, defs = catalogue["messages"], catalogue["$defs"]
     for app in catalogue["apps"].values():
