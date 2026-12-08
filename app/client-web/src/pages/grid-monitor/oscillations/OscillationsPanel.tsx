@@ -23,23 +23,15 @@ import { Panel } from '../Panel'
 import { type PanelVariant, tableDensity } from '../variant'
 import { ModeMap } from './ModeMap'
 import { MODE_MAP_VIEWS, type ModeMapView } from './modeMapView'
-import { ModeShapeDial } from './ModeShapeDial'
 import { modeColor } from './modeColor'
-import {
-  type OscillationMode,
-  useOscillationsSocket,
-} from './useOscillationsSocket'
+import { useOscillationsData } from './oscillationsContext'
+import type { OscillationMode } from './useOscillationsSocket'
 
 const LEVEL_CLASS: Record<OscillationMode['level'], string> = {
   Emergency: 'border-transparent bg-red-600/20 text-red-700 dark:text-red-400',
   Alert:
     'border-transparent bg-amber-500/20 text-amber-800 dark:text-amber-300',
   OK: 'border-transparent bg-muted text-muted-foreground',
-}
-const SEVERITY: Record<OscillationMode['level'], number> = {
-  Emergency: 2,
-  Alert: 1,
-  OK: 0,
 }
 
 function clockTime(epochSeconds: number): string {
@@ -56,18 +48,6 @@ function millihertz(hz: number | null): string {
   return hz == null ? '–' : (hz * 1000).toFixed(1)
 }
 
-/** The mode worth looking at when nobody has picked one: the most severe,
- *  then the most excited, of the active modes. */
-function mostRelevant(modes: OscillationMode[]): OscillationMode | undefined {
-  return [...modes]
-    .filter((m) => m.active)
-    .sort(
-      (a, b) =>
-        SEVERITY[b.level] - SEVERITY[a.level] ||
-        (b.excitation ?? 0) - (a.excitation ?? 0),
-    )[0]
-}
-
 /**
  * The modes of the live grid: the `mode-bank` module's bank, over the `n4sid`
  * estimates it clusters.
@@ -75,36 +55,34 @@ function mostRelevant(modes: OscillationMode[]): OscillationMode | undefined {
  * The map shows the estimates of the bank's horizon as a cloud of dots, and
  * each mode of the bank, in its own colour, at its median frequency and
  * damping: as damping against frequency, in the complex plane, or as frequency
- * against time with each estimate in the colour of its mode (focused, a picker
- * switches between them). The table gives each mode's values, its
- * excitation |z| (how much it oscillates now), and its alarm level: an excited
- * mode below the alert damping is an Alert, below the emergency damping an
- * Emergency. Focused, the mode shape of the selected mode is drawn beside the
- * map: which stations swing, and against which.
+ * against time with each estimate in the colour of its mode (a picker switches
+ * between them). The table gives each mode's values, its excitation |z| (how
+ * much it oscillates now), and its alarm level: an excited mode below the
+ * alert damping is an Alert, below the emergency damping an Emergency.
+ *
+ * One mode is selected, by the oscillation dashboard (`selected`): clicking a
+ * row or a mode on the map asks for another (`onSelect`). The dashboard draws
+ * the selected mode's shape, groups and traces beside it.
  *
  * An empty bank is the healthy case on a quiet grid: a mode is found only once
  * it has oscillated for a good part of the bank's horizon.
  */
 export function OscillationsPanel({
   variant = 'dashboard',
+  selected,
+  onSelect,
 }: {
   variant?: PanelVariant
+  /** The mode the dashboard shows. */
+  selected: OscillationMode | undefined
+  onSelect: (id: number) => void
 }) {
-  const { state, status, connected } = useOscillationsSocket()
-  const [picked, setPicked] = useState<number | null>(null)
+  const { state, status, connected } = useOscillationsData()
   const [view, setView] = useState<ModeMapView>('damping')
   const modes = state?.modes ?? []
   const ready = connected && state !== null
   const compact = variant === 'dashboard'
   const active = modes.filter((m) => m.active).length
-  // The selected mode stays selected while the bank keeps it. Until someone
-  // picks one, or once theirs is gone, the most relevant mode is picked for
-  // them, and kept: re-ranking at every message would swap the mode shape
-  // about as fast as the excitations change.
-  const pinned = modes.find((m) => m.id === picked)
-  const relevant = mostRelevant(modes)
-  if (!pinned && relevant && relevant.id !== picked) setPicked(relevant.id)
-  const selected = pinned ?? relevant ?? modes[0]
   const nEstimates = state?.estimates.t.length ?? 0
 
   const levelVariant =
@@ -121,9 +99,22 @@ export function OscillationsPanel({
       status={status}
       ready={ready}
       focusedClassName="w-full max-w-5xl"
-      focusHref="/oscillations"
       variant={variant}
       minBodyClass="min-h-[240px]"
+      actions={
+        <Select value={view} onValueChange={(v) => setView(v as ModeMapView)}>
+          <SelectTrigger size="sm" className="h-6 w-44 text-xs" aria-label="Map view">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {MODE_MAP_VIEWS.map((v) => (
+              <SelectItem key={v.value} value={v.value}>
+                {v.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
       badge={
         connected ? (
           <Badge variant={levelVariant}>
@@ -149,56 +140,17 @@ export function OscillationsPanel({
     >
       {state && (
         <div className="flex flex-col gap-2">
-          <div
-            className={cn(
-              'grid gap-2',
-              !compact && selected && 'md:grid-cols-[3fr_2fr]',
-            )}
-          >
-            <div className="flex flex-col gap-1">
-              {!compact && (
-                <Select
-                  value={view}
-                  onValueChange={(v) => setView(v as ModeMapView)}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="ml-auto w-52"
-                    aria-label="Map view"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MODE_MAP_VIEWS.map((v) => (
-                      <SelectItem key={v.value} value={v.value}>
-                        {v.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              <ModeMap
-                view={compact ? 'damping' : view}
-                modes={modes}
-                estimates={state.estimates}
-                horizon={state.horizon}
-                dampingAlert={state.damping_alert}
-                dampingEmergency={state.damping_emergency}
-                selectedId={compact ? null : (selected?.id ?? null)}
-                onSelect={compact ? undefined : setPicked}
-                height={compact ? 170 : 260}
-              />
-            </div>
-            {!compact && selected && (
-              <figure className="flex flex-col gap-1">
-                <ModeShapeDial mode={selected} stations={state.stations} />
-                <figcaption className="text-center text-xs text-muted-foreground">
-                  Mode shape of mode {selected.id},{' '}
-                  {selected.frequency_hz.toFixed(3)} Hz
-                </figcaption>
-              </figure>
-            )}
-          </div>
+          <ModeMap
+            view={view}
+            modes={modes}
+            estimates={state.estimates}
+            horizon={state.horizon}
+            dampingAlert={state.damping_alert}
+            dampingEmergency={state.damping_emergency}
+            selectedId={selected?.id ?? null}
+            onSelect={onSelect}
+            height={compact ? 190 : 260}
+          />
 
           <Table className={tableDensity(variant)}>
             <TableHeader>
@@ -216,14 +168,10 @@ export function OscillationsPanel({
               {modes.map((m) => (
                 <TableRow
                   key={m.id}
-                  onClick={compact ? undefined : () => setPicked(m.id)}
-                  data-state={
-                    !compact && m.id === selected?.id ? 'selected' : undefined
-                  }
-                  className={cn(
-                    !compact && 'cursor-pointer',
-                    !m.active && 'text-muted-foreground',
-                  )}
+                  onClick={() => onSelect(m.id)}
+                  data-state={m.id === selected?.id ? 'selected' : undefined}
+                  aria-selected={m.id === selected?.id}
+                  className={cn('cursor-pointer', !m.active && 'text-muted-foreground')}
                 >
                   <TableCell>
                     <span className="inline-flex items-center gap-1.5 tabular-nums">

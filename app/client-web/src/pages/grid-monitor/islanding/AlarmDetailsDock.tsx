@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -7,6 +8,7 @@ import { Panel } from '../Panel'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
+import type { Alarm } from './useIslandingSocket'
 import { useOpenAlarm } from './useOpenAlarm'
 
 /**
@@ -25,7 +27,16 @@ import { useOpenAlarm } from './useOpenAlarm'
  * dock keeps up with events landing on it — and renders nothing once the alarm
  * has gone, the store being bounded.
  */
-export function AlarmDetailsDock({ className }: { className?: string }) {
+export function AlarmDetailsDock({
+  className,
+  view,
+}: {
+  className?: string
+  /** The right-hand side, for a dashboard whose own docks already show the
+   *  alarm's data (the oscillation dashboard's traces). `AlarmView` if left
+   *  out. */
+  view?: (alarm: Alarm) => ReactNode
+}) {
   const { state, status, connected, acknowledge, silence, annotate } =
     useIslandingData()
   const { uuid, close } = useOpenAlarm()
@@ -63,7 +74,7 @@ export function AlarmDetailsDock({ className }: { className?: string }) {
           variant="dashboard"
           className="shrink-0 overflow-y-auto lg:w-[340px]"
         />
-        <AlarmView alarm={alarm} />
+        {view ? view(alarm) : <AlarmView alarm={alarm} />}
       </div>
     </Panel>
   )

@@ -279,13 +279,12 @@ Two deployables, one wire protocol:
   widget) and a column of docks on its right — frequency, status, alarms — over
   five p-SWAMP sockets. Under the map, or in a column beside it (a toggle in the
   grid view's title bar, kept per browser), is the shell's outlet: each module's
-  **dashboard** renders there at `/<slug>` (`/islanding`), so moving between them
-  never remounts the map (see "Dashboards" under "Adding a p-SWAMP view"). On `/`
-  with nothing open the map has the window; with an alarm open there
-  (`/?alarm=`, one whose module has no dashboard yet) `Overview` shows its
-  details above the phasor, line-outage and oscillations docks, the last opening
-  a sixth socket. `/time-window`, `/phasors`, `/line-outage`,
-  `/oscillations` and `/app-status` render the *same* panel components
+  **dashboard** renders there at `/<slug>` (`/islanding`, `/oscillations`), so
+  moving between them never remounts the map (see "Dashboards" under "Adding a
+  p-SWAMP view"). On `/` with nothing open the map has the window; with an alarm
+  open there (`/?alarm=`, one whose module has no dashboard yet) `Overview` shows
+  its details above the phasor and line-outage docks. `/time-window`, `/phasors`,
+  `/line-outage` and `/app-status` render the *same* panel components
   full-size (`variant="focused"`) rather than copies of them. Its
   subfolders are named after those routes, so the client↔server mirror holds one
   level down: `grid-monitor/time-window/` ↔ `/api/time-window` ↔
@@ -845,7 +844,7 @@ the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
 `islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation").
-`n4sid` and `mode-bank` share one panel, oscillations: the follower folds the bank's modes and
+`n4sid` and `mode-bank` share one dashboard, oscillations: the follower folds the bank's modes and
 the N4SID estimates of its horizon (electromechanical, positive frequency) into one
 `OscillationState`, sent whole about once a second, and the mode bank's alarms join the alarm list.
 
@@ -1025,8 +1024,10 @@ of the module's results), so:
 - **An alarm opens on its module's dashboard**, as `/<slug>?alarm=<uuid>`
   (`islanding/useOpenAlarm.ts`), and the dashboard shows `AlarmDetailsDock`
   while one is open: the alarm view is a dashboard plus an alarm. A slug the
-  client has no dashboard for yet (`line-outage`, `oscillations`) opens on
-  Overview instead, with the frequencies alone.
+  client has no dashboard for yet (`line-outage`) opens on Overview instead,
+  with the frequencies alone. A dashboard whose own docks already show the
+  alarm's data passes `AlarmDetailsDock` a `view` of its own (the oscillation
+  dashboard does).
 - **Lay out its docks with `DashboardGrid`**, which puts them side by side under
   the map or one above the other beside it, as the viewer chose
   (`dashboardPlacement.ts`).
@@ -1038,8 +1039,14 @@ of the module's results), so:
   knowing where the data comes from. Build links within the monitor with
   `useShellHref`, which keeps every search param but the open alarm.
 
-`/islanding` is the first. Routes stay one segment deep (`basePath.ts`), so a
-dashboard is never a nested path. The grid view keeps its camera and its 2D/3D
+`/islanding` is the first. `/oscillations` is the second: one mode of the mode
+bank at a time (picked in its table or on its mode map, else the most relevant,
+or the one an alarm names in `subject.mode_id`), its stations split into up to
+three coherent groups (`oscillations/groups.ts`, colours kept still by
+`stableGroups.ts`, both unit tested), drawn as group-coloured arrows on the map
+(its overlay), on a compass, and as every station's frequency in its group's
+colour. It mounts the oscillations socket itself (`OscillationsData`). Routes
+stay one segment deep (`basePath.ts`), so a dashboard is never a nested path. The grid view keeps its camera and its 2D/3D
 choice in `sessionStorage` (`grid-view/savedView.ts`), for a reload or a trip to
 a focused route; between dashboards the map simply stays mounted.
 
@@ -1248,8 +1255,8 @@ Notes that matter when touching routing:
   client id. The pipeline survives for its idle grace period, but connection-local
   view state such as the monitor's channel selection starts fresh. The grid
   monitor's shell holds **five** sockets across its docks, each at its own rate
-  so a slow one degrades alone; a dashboard can add its own (Overview's
-  oscillations dock, shown with an alarm open on `/`, is a sixth). Four of the shell's feed more than one view, so they are opened by
+  so a slow one degrades alone; a dashboard can add its own (the oscillation
+  dashboard's is a sixth). Four of the shell's feed more than one view, so they are opened by
   providers in `MonitorShell` rather than once per view; see "Adding a p-SWAMP
   view". Moving between the shell's dashboards keeps the shell, and so its
   sockets, open.
@@ -1532,8 +1539,8 @@ things worth knowing before extending it:
   island made on the sample grid (its two lines into Gamma out, through the CIM
   graph app, and put back after), its alarm opened on the islanding dashboard,
   acknowledged and annotated, a status row opening a dashboard without
-  remounting the map, the dashboard under or beside the map, and each focused
-  route. Run them with `uv run pswamp test
+  remounting the map, the dashboard under or beside the map, the oscillation
+  dashboard and its socket, and each focused route. Run them with `uv run pswamp test
   playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
