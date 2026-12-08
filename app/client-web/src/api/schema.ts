@@ -1242,27 +1242,40 @@ export interface components {
             /**
              * Header Id
              * @description The `PmuHeader.header_id` of the layout the assessment was made on.
+             * @example fa3f8ff01947
              */
             header_id: string;
             /**
              * Islands
              * @description The groups of stations separated from the main system, largest first; empty when the grid is whole.
+             * @example [
+             *       {
+             *         "mean_freq": 50.214,
+             *         "stations": [
+             *           "Gamma_400",
+             *           "Gamma_132"
+             *         ]
+             *       }
+             *     ]
              */
             islands: components["schemas"]["IslandGroup"][];
             /**
              * Main Mean Freq
              * @description Hz: the main system's mean smoothed frequency over the assessed window; null when no station had a full window.
+             * @example 49.873
              */
             main_mean_freq: number | null;
             /**
              * Status
              * @description 'Emergency' when there is an island, 'OK' when there is none.
+             * @example Emergency
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
             /**
              * Unassigned
              * @description Stations in no group: a missing or zero frequency somewhere in the window.
+             * @example []
              */
             unassigned: string[];
         };

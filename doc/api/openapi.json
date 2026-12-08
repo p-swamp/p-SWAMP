@@ -1247,11 +1247,25 @@
         "properties": {
           "header_id": {
             "description": "The `PmuHeader.header_id` of the layout the assessment was made on.",
+            "examples": [
+              "fa3f8ff01947"
+            ],
             "title": "Header Id",
             "type": "string"
           },
           "islands": {
             "description": "The groups of stations separated from the main system, largest first; empty when the grid is whole.",
+            "examples": [
+              [
+                {
+                  "mean_freq": 50.214,
+                  "stations": [
+                    "Gamma_400",
+                    "Gamma_132"
+                  ]
+                }
+              ]
+            ],
             "items": {
               "$ref": "#/components/schemas/IslandGroup"
             },
@@ -1268,6 +1282,9 @@
               }
             ],
             "description": "Hz: the main system's mean smoothed frequency over the assessed window; null when no station had a full window.",
+            "examples": [
+              49.873
+            ],
             "title": "Main Mean Freq"
           },
           "status": {
@@ -1277,11 +1294,17 @@
               "Alert",
               "Emergency"
             ],
+            "examples": [
+              "Emergency"
+            ],
             "title": "Status",
             "type": "string"
           },
           "unassigned": {
             "description": "Stations in no group: a missing or zero frequency somewhere in the window.",
+            "examples": [
+              []
+            ],
             "items": {
               "type": "string"
             },
