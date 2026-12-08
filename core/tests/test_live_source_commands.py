@@ -107,6 +107,14 @@ def test_a_command_class_has_one_receiver_among_sources_and_modules():
     assert pipeline.source_commands == {Nudge: "live"}
 
 
+def test_a_pipeline_names_the_one_receiver_of_each_command():
+    pipeline = Pipeline("app", commanded_sources, modules=(Halver,))
+    receivers = pipeline.command_receivers
+    assert receivers[SeekCommand] == receivers[SwitchSourceCommand] == "the player"
+    assert receivers[Nudge] == "source live"
+    assert {command for command, receiver in receivers.items() if receiver == "Halver"} == set(Halver.commands)
+
+
 def test_a_source_s_outputs_beside_its_frames_are_topics_of_the_pipeline():
     class AlsoNote(Halver):
         commands = ()
