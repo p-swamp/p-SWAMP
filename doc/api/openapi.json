@@ -763,6 +763,9 @@
               }
             ],
             "description": "Largest minus smallest voltage angle.",
+            "examples": [
+              12.4
+            ],
             "title": "Angle Spread Deg"
           },
           "max_frequency_hz": {
@@ -775,6 +778,9 @@
               }
             ],
             "description": "Highest of the stations' frequencies.",
+            "examples": [
+              50.001
+            ],
             "title": "Max Frequency Hz"
           },
           "mean_frequency_hz": {
@@ -787,6 +793,9 @@
               }
             ],
             "description": "Mean of the stations' frequencies.",
+            "examples": [
+              49.998
+            ],
             "title": "Mean Frequency Hz"
           },
           "mean_voltage_kv": {
@@ -799,6 +808,9 @@
               }
             ],
             "description": "Mean of the stations' voltage magnitudes.",
+            "examples": [
+              402.3
+            ],
             "title": "Mean Voltage Kv"
           },
           "min_frequency_hz": {
@@ -811,10 +823,16 @@
               }
             ],
             "description": "Lowest of the stations' frequencies.",
+            "examples": [
+              49.996
+            ],
             "title": "Min Frequency Hz"
           },
           "n_stations": {
             "description": "Stations with a frequency value in this frame.",
+            "examples": [
+              4
+            ],
             "title": "N Stations",
             "type": "integer"
           }
