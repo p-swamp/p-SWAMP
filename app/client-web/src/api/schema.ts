@@ -1030,16 +1030,25 @@ export interface components {
              * @description Largest minus smallest voltage angle.
              */
             angle_spread_deg: number | null;
-            /** Max Frequency Hz */
+            /**
+             * Max Frequency Hz
+             * @description Highest of the stations' frequencies.
+             */
             max_frequency_hz: number | null;
             /**
              * Mean Frequency Hz
              * @description Mean of the stations' frequencies.
              */
             mean_frequency_hz: number | null;
-            /** Mean Voltage Kv */
+            /**
+             * Mean Voltage Kv
+             * @description Mean of the stations' voltage magnitudes.
+             */
             mean_voltage_kv: number | null;
-            /** Min Frequency Hz */
+            /**
+             * Min Frequency Hz
+             * @description Lowest of the stations' frequencies.
+             */
             min_frequency_hz: number | null;
             /**
              * N Stations

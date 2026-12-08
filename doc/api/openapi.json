@@ -750,6 +750,7 @@
                 "type": "null"
               }
             ],
+            "description": "Highest of the stations' frequencies.",
             "title": "Max Frequency Hz"
           },
           "mean_frequency_hz": {
@@ -773,6 +774,7 @@
                 "type": "null"
               }
             ],
+            "description": "Mean of the stations' voltage magnitudes.",
             "title": "Mean Voltage Kv"
           },
           "min_frequency_hz": {
@@ -784,6 +786,7 @@
                 "type": "null"
               }
             ],
+            "description": "Lowest of the stations' frequencies.",
             "title": "Min Frequency Hz"
           },
           "n_stations": {

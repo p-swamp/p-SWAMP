@@ -19,10 +19,10 @@ class FrameStats(BaseModel):
 
     n_stations: int = Field(description="Stations with a frequency value in this frame.")
     mean_frequency_hz: float | None = Field(description="Mean of the stations' frequencies.")
-    min_frequency_hz: float | None
-    max_frequency_hz: float | None
+    min_frequency_hz: float | None = Field(description="Lowest of the stations' frequencies.")
+    max_frequency_hz: float | None = Field(description="Highest of the stations' frequencies.")
     angle_spread_deg: float | None = Field(description="Largest minus smallest voltage angle.")
-    mean_voltage_kv: float | None
+    mean_voltage_kv: float | None = Field(description="Mean of the stations' voltage magnitudes.")
 
 
 class FrameStatsResult(ResultEnvelope[FrameStats]):
