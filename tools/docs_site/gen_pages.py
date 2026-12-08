@@ -308,6 +308,7 @@ def kafka_pages() -> None:
         apps[example_app]["topics"][0]["topic"],
     )
     config = "\n".join(f"| `{name}` | `{value}` |" for name, value in sorted(transport["topic_config"].items()))
+    acts_on_rows = "\n".join(f"| `{value}` | {_sentence(meaning)}. |" for value, meaning in catalogue["acts_on"].items())
     app_rows = "\n".join(
         f"| [{app}]({app}.md) | `{entry['pipeline']}` | {len(entry['topics'])} |" for app, entry in apps.items()
     )
@@ -363,6 +364,20 @@ Every record's key is its run's: `{keys["format"]}`.
 - **Commands**: {_cell(keys["commands"])}.
 
 For example: {", ".join(f"`{key}`" for key in keys["examples"])}.
+
+## What a command acts on
+
+Not every command has a counterpart in operating a real grid. Each one says what it acts on:
+
+| Acts on | Meaning |
+|---|---|
+{acts_on_rows}
+
+!!! note "Grid or simulation"
+    The live grid is a simulation, so it takes two kinds of command. A **grid** command is an operation an
+    operator performs on a real grid too, and the simulation carries it out. A **simulation** command, such as
+    tripping a line or clearing a short circuit, only stages a scenario for the demonstration: on a real grid
+    it is something that happens, not something anyone sends.
 
 ## Who produces and who consumes
 
@@ -447,12 +462,15 @@ asyncio.run(main())
             "",
             "## Topics",
             "",
+            "A command's role also says what it acts on ([what that means](index.md#what-a-command-acts-on)).",
+            "",
             "| Topic | Message | Role | Producers | Consumers | On Kafka |",
             "|---|---|---|---|---|---|",
         ]
         for topic in entry["topics"]:
+            role = f"{topic['role']} ({topic['acts_on']})" if "acts_on" in topic else topic["role"]
             lines.append(
-                f"| `{topic['topic']}` | {_message_link(topic['message'], messages)} | {topic['role']} | "
+                f"| `{topic['topic']}` | {_message_link(topic['message'], messages)} | {role} | "
                 f"{_cell(', '.join(topic['producers']) or '-')} | {_cell(', '.join(topic['consumers']) or '-')} | "
                 f"{_cell(topic['on_kafka'])} |"
             )
@@ -479,6 +497,11 @@ asyncio.run(main())
             "",
             message["description"],
             "",
+            *(
+                [f"**Acts on: {message['acts_on']}.** {_sentence(catalogue['acts_on'][message['acts_on']])}.", ""]
+                if "acts_on" in message
+                else []
+            ),
             *_fields(schema),
             "",
         ]
