@@ -650,10 +650,11 @@ The rules to keep:
   `cim/sample_grid/`), or Nordic44, which LazyCIM downloads on first use. **`grids/nordic44/`
   is a modified Nordic44, committed** (with OP, DY and GL; its README lists the changes), and
   **CC BY-NC-SA 4.0, not Apache-2.0**, as `REUSE.toml` records: keep its `LICENSE`, its README and
-  the SPDX comment in each file, and keep `grids/` out of the image (`.dockerignore`). Any other
-  folder under `grids/` is a local one, gitignored. **Compose runs on `grids/nordic44/` by default**
-  (`./grids` mounted read-only at `/grids` in the server; `PSWAMP_CIM_PATH` set but empty means the
-  downloaded original); the image and k8s, which carry no grid, still download it. A reset puts the SSH profile back, in one update.
+  the SPDX comment in each file. **It is the default grid everywhere**: the image carries it
+  (`ENV PSWAMP_CIM_PATH`, and an `org.opencontainers.image.licenses` label naming both licences),
+  `k8s/base` sets it, and compose mounts the repo's `./grids` read-only at `/grids` in the server,
+  so an edit needs no rebuild. `PSWAMP_CIM_PATH` set but empty means Statnett's original, downloaded
+  by LazyCIM. Any other folder under `grids/` is a local one, gitignored and kept out of the image. A reset puts the SSH profile back, in one update.
 - **A case is a variant of the grid, applied as it loads.** `PSWAMP_CIM_CASE` (`CimSettings.cim_case`)
   names a Python file whose `apply(repo)` edits the completed copy with LazyCIM (a PSS's gain, an
   exciter's time constant, a load), before any store sees it; `grid._apply_case` commits it and files

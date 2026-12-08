@@ -65,7 +65,8 @@ page), `... --source` (a data source), or `uv run pswamp new subapp <slug> "<Lab
 Apache-2.0 (see [LICENSE](LICENSE)), except `grids/nordic44/`. That folder holds a
 modified version of Statnett's Nordic44 model and is under CC BY-NC-SA 4.0, which does
 not allow commercial use. See [grids/nordic44/README.md](grids/nordic44/README.md).
-[REUSE.toml](REUSE.toml) records the split.
+[REUSE.toml](REUSE.toml) records the split. The grid is p-SWAMP's default, so the container
+image built from this repository carries it, and its licence label names both licences.
 
 **NOTE:** This code is being developed as part of ongoing research, and thus
 contains experimental features. Use at your own risk!

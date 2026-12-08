@@ -157,6 +157,15 @@ RUN uv pip install --system --no-deps       $(for manifest in ${REPO_DIR}/module
 # loads them, so a missing or broken file fails the build.
 COPY pipelines/ ${REPO_DIR}/pipelines/
 
+# The grid the server loads by default: the repo's modified Nordic44, grids/nordic44,
+# with its LICENSE and README. It is CC BY-NC-SA 4.0, not Apache-2.0, so the image
+# says it carries both (the label below). PSWAMP_CIM_PATH replaces it with another
+# folder, the sample grid in CI; set but empty, LazyCIM downloads Statnett's original.
+# The other folders under grids/ are local ones, kept out by .dockerignore.
+COPY grids/nordic44/ ${REPO_DIR}/grids/nordic44/
+ENV PSWAMP_CIM_PATH=${REPO_DIR}/grids/nordic44
+LABEL org.opencontainers.image.licenses="Apache-2.0 AND CC-BY-NC-SA-4.0"
+
 # The extra modules (the stage above): empty unless a build context replaced it,
 # and then the project at /workspace/extra-modules, or each one in a folder
 # below it, installed editable there, where compose watch syncs edits to.

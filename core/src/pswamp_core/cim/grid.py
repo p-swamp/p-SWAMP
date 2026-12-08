@@ -5,7 +5,7 @@
 
 ``stage`` reads the grid (the CGMES ``*_<PROFILE>.xml`` files of a folder, or
 Nordic44, which LazyCIM downloads on first use; both it and the modified copy in the
-repository's ``grids/nordic44`` are CC BY-NC-SA 4.0, never in the image) and the CGMES
+repository's ``grids/nordic44``, the image's default, are CC BY-NC-SA 4.0) and the CGMES
 vocabularies, then completes it in a private, in-process
 copy, before any store sees it:
 

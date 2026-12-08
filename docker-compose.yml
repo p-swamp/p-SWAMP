@@ -21,9 +21,10 @@ x-streamer-sources: &streamer-sources
 # the server's sources, its modules and the workers only read it, each through a
 # repository of its own (pswamp_core.cim). Unset, each process keeps a graph of its own.
 # PSWAMP_CIM_PATH names a folder of CGMES files, as the server sees it. Unset, it is the
-# repo's modified Nordic44, grids/nordic44 (CC BY-NC-SA 4.0, see its README): the server
-# mounts the repo's grids/ at /grids, read only, so PSWAMP_CIM_PATH=/grids/<name> picks
-# another local grid there. It is never in the image (.dockerignore). Set but empty, the
+# repo's modified Nordic44, grids/nordic44 (CC BY-NC-SA 4.0, see its README), from the
+# repo's grids/, which the server mounts at /grids, read only, so an edit needs no rebuild
+# and PSWAMP_CIM_PATH=/grids/<name> picks another local grid there. (The image carries
+# grids/nordic44 too, and defaults to it, for a run without compose.) Set but empty, the
 # grid is Statnett's original Nordic44, which LazyCIM downloads on first use (it needs
 # network access) into LAZYCIM_DATA_DIR, derived data under /tmp, so the stack stays
 # stateless. CI sets it to the small grid the image carries:

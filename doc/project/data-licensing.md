@@ -12,13 +12,15 @@ Statnett. It comes in two versions:
 - **p-SWAMP's modified copy**, in the repository at `grids/nordic44/`, with
   measurements, machine dynamics and a geographic layout added. Its
   [README](../../grids/nordic44/README.md) gives the attribution and lists every
-  change made to the original. `uv run pswamp dev server` runs on it unless
-  `PSWAMP_CIM_PATH` says otherwise. It is in the repository but never in the
-  container image, so a deployment of the image mounts it, or another grid.
+  change made to the original. It is the grid p-SWAMP runs on unless
+  `PSWAMP_CIM_PATH` says otherwise: in `uv run pswamp dev server`, in the
+  container image, which carries it, and in Kubernetes. **An image built from
+  this repository therefore holds CC BY-NC-SA 4.0 data** besides its Apache-2.0
+  code, and says so in its `org.opencontainers.image.licenses` label.
 - **Statnett's original.** p-SWAMP does not ship it:
   [LazyCIM](https://github.com/p-swamp/LazyCIM) downloads it on first use, into
-  a cache on your machine. The image runs on it when `PSWAMP_CIM_PATH` is unset,
-  and so does the development stack when it is set but empty.
+  a cache on your machine. p-SWAMP runs on it when `PSWAMP_CIM_PATH` is set but
+  empty, and a script asks for it as `open_grid("nordic44")`.
 
 Both are under the same licence, not Apache-2.0:
 
