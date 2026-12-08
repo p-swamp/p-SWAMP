@@ -8,7 +8,8 @@ graph every module reads (``pswamp_core.cim``); ``follow.py`` keeps its TOPS exp
 ``OfflineSim`` (``offline.py``) is the same simulation without the source around it: no clock, no
 transport, as fast as it computes, for scripts, notebooks and tests."""
 
+from .loads import LoadNoiseSettings
 from .offline import OfflineSim, Operable
 from .source import RtsimFromCimSource
 
-__all__ = ["OfflineSim", "Operable", "RtsimFromCimSource"]
+__all__ = ["LoadNoiseSettings", "OfflineSim", "Operable", "RtsimFromCimSource"]

@@ -20,7 +20,8 @@ will see in the stack.
 
 What it leaves out, against the live source: **protection** (the live controller clears faults and
 trips overloaded lines; here nothing trips unless you trip it), edits of the graph (``CimEdits``,
-``SimEvent``), and rebuilding the model mid-run.
+``SimEvent``), and rebuilding the model mid-run. The loads' random variations are off unless asked
+for (``load_noise``), as in the stack.
 
 Set ``OPENBLAS_NUM_THREADS=1`` before numpy is first imported, as the image does: TOPS's load flow
 differentiates numerically, a column at a time, and OpenBLAS threads each of those small products,
@@ -41,6 +42,7 @@ from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_models.scada import AnalogReading, DiscreteReading, ScadaScan
 
 from .engine import EXPORT, SimEngine
+from .loads import LoadNoiseSettings, NoisyLoads, load_zones
 from .pmu import pmu_frame, pmu_layout, read_measurements
 from .scada import scada_layout, scada_values
 from .source import STREAM_ID  # what the live source calls itself in a frame's mRID and a scan's source
@@ -82,10 +84,19 @@ class OfflineSim:
     """One simulation of the grid in ``repo`` (``pswamp_core.cim.open_grid``), started at steady state.
 
     ``dt`` and ``rate`` are the live source's; ``scada_period`` is in simulated seconds (0: no
-    scans); ``start`` is the timestamp of simulated time 0 (now, when omitted)."""
+    scans); ``start`` is the timestamp of simulated time 0 (now, when omitted); ``load_noise``, the
+    loads' random variations as the live source's ``LOAD_NOISE`` settings make them (off when omitted
+    or not ``enabled``; give it a ``seed`` for a repeatable run)."""
 
     def __init__(
-        self, repo, *, dt: float = DT, rate: int = RATE, scada_period: float = 2.0, start: datetime | None = None
+        self,
+        repo,
+        *,
+        dt: float = DT,
+        rate: int = RATE,
+        scada_period: float = 2.0,
+        start: datetime | None = None,
+        load_noise: LoadNoiseSettings | None = None,
     ) -> None:
         self._steps = _steps_per_frame(dt, rate)
         if scada_period < 0:
@@ -97,9 +108,11 @@ class OfflineSim:
         #: What could not be simulated: the parts the slack bus does not reach and that have a load or a machine.
         self.left_out = {kind: rows for kind, rows in self.live.left_out.items() if rows}
         built = self.live.built
-        self.engine = SimEngine(built.model, dt=dt, events=built.events)
-        measurements = read_measurements(repo)
         ids = self.live.sim.ids
+        #: The loads' random variations (``loads.NoisyLoads``), or ``None``: a driver of the engine, as in the live engine's process.
+        self.noisy = NoisyLoads(load_noise, load_zones(repo), ids) if load_noise is not None and load_noise.enabled else None
+        self.engine = SimEngine(built.model, dt=dt, events=built.events, drivers=[self.noisy] if self.noisy else [])
+        measurements = read_measurements(repo)
         self._pmu = pmu_layout(measurements, self.engine, ids, rate)
         self._scada = scada_layout(measurements, self.engine, ids) if scada_period > 0 else None
         try:

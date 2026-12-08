@@ -7,7 +7,7 @@ import pytest
 from pswamp_core.cim import measurement_table, open_grid
 from pswamp_models.pmu import PmuFrame
 from pswamp_models.scada import ScadaScan
-from pswamp_modules.rtsim_from_cim import OfflineSim
+from pswamp_modules.rtsim_from_cim import LoadNoiseSettings, OfflineSim
 from pswamp_modules.rtsim_from_cim.source import STREAM_ID
 
 LINE = "Alpha-Gamma 400 kV line"
@@ -70,6 +70,18 @@ def test_an_event_timed_past_a_runs_end_is_applied_in_the_next(sim):
     before, after = frames[:24], frames[30:]
     assert all(f == pytest.approx(50.0, abs=1e-3) for frame in before for f in frequencies(frame))
     assert any(abs(f - 50.0) > 1e-3 for frame in after for f in frequencies(frame))
+
+
+def test_load_noise_moves_a_steady_grid_and_a_seed_repeats_it(repo):
+    noise = LoadNoiseSettings(enabled=True, fast=(1.0, 0.05), every=0.1, seed=7)
+
+    def run():
+        return [frequencies(m) for m in OfflineSim(repo, scada_period=0, load_noise=noise).run(2.0)]
+
+    first = run()
+    assert any(abs(f - 50.0) > 1e-3 for frame in first for f in frame)  # the sample grid has no governors
+    assert run() == first
+    assert OfflineSim(repo, scada_period=0, load_noise=LoadNoiseSettings()).noisy is None  # not enabled: off
 
 
 def test_operable_names_every_branch_and_switch_by_name_and_mrid(sim):
