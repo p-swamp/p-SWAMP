@@ -46,14 +46,14 @@ class _OnObject(RtsimCommand):
 class OperateSwitchCommand(_OnObject):
     """Open or close a breaker (any switch)."""
 
-    open: bool
+    open: bool = Field(description="True opens the switch, false closes it.")
 
 
 class OperateLineCommand(_OnObject):
     """Take a line or a transformer that has no breaker out of service, or bring it back, by its
     terminal."""
 
-    in_service: bool
+    in_service: bool = Field(description="False takes it out of service, true brings it back.")
 
 
 # -- disturbances: the CIM graph never hears of them --------------------------
