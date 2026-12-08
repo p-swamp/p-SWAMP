@@ -7,9 +7,10 @@ at a channel left out of the identification) is ``null``.
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ..common import AppStatus, ResultEnvelope
+from ..common import Field
 
 __all__ = ["ModeChannel", "ModeEstimate", "ModeEstimationBody", "ModeEstimationResult"]
 
@@ -54,16 +55,43 @@ class ModeEstimate(BaseModel):
 
 
 class ModeEstimationBody(BaseModel):
-    header_id: str = Field(description="The layout the window was taken from (PmuHeader.header_id).")
-    channels: list[ModeChannel] = Field(description="The frequency columns of that layout, as the mode shapes follow.")
+    header_id: str = Field(
+        description="The layout the window was taken from (PmuHeader.header_id).",
+        example="fa3f8ff01947",
+    )
+    channels: list[ModeChannel] = Field(
+        description="The frequency columns of that layout, as the mode shapes follow.",
+        example=[
+            {"station": "Alpha_400", "channel": "f", "analog": "3f5e0000-0000-4000-8000-000000000102", "used": True},
+            {"station": "Beta_400", "channel": "f", "analog": "3f5e0000-0000-4000-8000-000000000112", "used": True},
+            {"station": "Gamma_400", "channel": "f", "analog": "3f5e0000-0000-4000-8000-000000000132", "used": True},
+            {"station": "Gamma_132", "channel": "f", "analog": "3f5e0000-0000-4000-8000-000000000142", "used": True},
+        ],
+    )
     modes: list[ModeEstimate] = Field(
         description="Every eigenvalue of the identified model (conjugates included): the electromechanical ones "
-        "first, least damped first, then the rest."
+        "first, least damped first, then the rest.",
+        example=[
+            {
+                "frequency_hz": 0.62,
+                "damping": 0.041,
+                "eigenvalue_real": -0.16,
+                "eigenvalue_imag": 3.896,
+                "electromechanical": True,
+                "amplitude": 0.0021,
+                "forcing": 0.0008,
+                "shape_magnitude": [1.0, 0.83, 0.41, 0.39],
+                "shape_angle_deg": [0.0, -12.5, 171.2, 169.8],
+            },
+        ],
     )
     status: AppStatus = Field(
-        description="'Emergency' if an electromechanical mode is damped below 3 %, 'Alert' below 7 %, else 'OK'."
+        description="'Emergency' if an electromechanical mode is damped below 3 %, 'Alert' below 7 %, else 'OK'.",
+        example="Alert",
     )
 
 
 class ModeEstimationResult(ResultEnvelope[ModeEstimationBody]):
+    __example__ = {"app": {"name": "n4sid"}, "parameters": {"window_s": 60.0, "order": 8}}
+
     version: Literal["v1"] = "v1"
