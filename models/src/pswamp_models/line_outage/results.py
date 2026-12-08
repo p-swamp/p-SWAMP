@@ -2,9 +2,10 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ..common import AppStatus, ResultEnvelope
+from ..common import Field
 
 __all__ = ["LineOutageBody", "LineOutageChange", "LineOutageResult", "MeasuredCurrent"]
 
@@ -29,13 +30,34 @@ class LineOutageChange(BaseModel):
 
 class LineOutageBody(BaseModel):
     changes: list[LineOutageChange] = Field(
-        description="What changed since the last evaluation; empty when nothing did."
+        description="What changed since the last evaluation; empty when nothing did.",
+        example=[
+            {
+                "kind": "disconnect",
+                "currents": [
+                    {
+                        "station": "Alpha_400",
+                        "channel": "I_Alpha-Gamma_400_kV_line",
+                        "analog": "3f5e0000-0000-4000-8000-000000000122",
+                    },
+                ],
+            },
+        ],
     )
     disconnected: list[MeasuredCurrent] = Field(
-        description="Every current carrying none now, whether it changed at this evaluation or before."
+        description="Every current carrying none now, whether it changed at this evaluation or before.",
+        example=[
+            {
+                "station": "Alpha_400",
+                "channel": "I_Alpha-Gamma_400_kV_line",
+                "analog": "3f5e0000-0000-4000-8000-000000000122",
+            },
+        ],
     )
-    status: AppStatus = Field(description="'Alert' while any current carries none, 'OK' otherwise.")
+    status: AppStatus = Field(description="'Alert' while any current carries none, 'OK' otherwise.", example="Alert")
 
 
 class LineOutageResult(ResultEnvelope[LineOutageBody]):
+    __example__ = {"app": {"name": "line-outage"}}
+
     version: Literal["v1"] = "v1"
