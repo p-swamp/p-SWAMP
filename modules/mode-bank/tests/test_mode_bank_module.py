@@ -134,6 +134,8 @@ def test_an_excited_lightly_damped_mode_is_an_alert_while_tentative_then_an_emer
     assert mode.excitation == pytest.approx(0.1, rel=0.05) and mode.level == "Emergency" == final.status
     assert [(a.type, a.status) for a in alarms(messages)] == [("init", "Alert")]  # one alarm, raised as an Alert
     assert alarms(messages)[0].message.startswith("Mode 0 at 0.70 Hz")
+    sent = AlarmEvent.model_validate_json(alarms(messages)[0].model_dump_json())
+    assert sent.subject == {"mode_id": 0}  # the mode it is about, as data, across the transport
     levels = [m.level for r in published for m in r.result.modes]
     assert levels.index("Alert") < levels.index("Emergency")
 
