@@ -12,3 +12,10 @@ one process or over Kafka between processes.
 ## Command routing
 
 ::: pswamp_core.command_routing
+
+## The Kafka topic catalogue
+
+What the pipelines put on a broker, as one generated document; the
+[Kafka topics](../kafka/index.md) pages render it.
+
+::: pswamp_core.catalogue
