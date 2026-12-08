@@ -51,7 +51,7 @@ class ModeBankEvent(BaseModel):
         "'confirmed': a tentative mode found over the horizon; 'revived': a dormant mode found again; "
         "'dormant': a mode not found; 'removed': a mode dropped from the bank."
     )
-    mode_id: int
+    mode_id: int = Field(description="The mode it happened to (BankMode.id).")
 
 
 class ModeBankBody(BaseModel):
