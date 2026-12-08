@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import Field
+
 from ..common.command import Command
 
 __all__ = ["AutoPauseCommand"]
@@ -18,4 +20,4 @@ class AutoPauseCommand(Command):
     sticky = True
 
     version: Literal["v1"] = "v1"
-    enabled: bool
+    enabled: bool = Field(description="True pauses the player at the next excursion; false stops doing so.")
