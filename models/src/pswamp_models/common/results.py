@@ -41,7 +41,7 @@ class ResultEnvelope(DataModel, Generic[T]):
     recordable: ClassVar[bool] = True
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="The instant the result is about.")
-    app: AppIdentity
+    app: AppIdentity = Field(description="The module instance that produced the result.")
     parameters: dict[str, Any] = Field(default_factory=dict, description="The module's settings.")
     request_id: str | None = Field(default=None, description="Set when this result answers a command.")
-    result: T
+    result: T = Field(description="The result body: what the module found.")

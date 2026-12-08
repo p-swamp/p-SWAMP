@@ -46,7 +46,10 @@ class Command(DataModel):
     """One upstream action. Subclass it; the subclass is the address."""
 
     version: Literal["v1"] = "v1"
-    request_id: str = Field(default_factory=lambda: uuid4().hex)
+    request_id: str = Field(
+        default_factory=lambda: uuid4().hex,
+        description="Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+    )
     timestamp: datetime | None = Field(
         default_factory=lambda: datetime.now(UTC),
         description="When it was issued. A receiver does not apply one that reaches it too long after.",

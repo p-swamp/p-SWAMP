@@ -925,9 +925,11 @@ export interface components {
         };
         /** ExcursionResult */
         ExcursionResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
@@ -944,6 +946,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["Excursion"];
             /**
              * Timestamp
@@ -1046,9 +1049,11 @@ export interface components {
         };
         /** FrameStatsResult */
         FrameStatsResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
@@ -1065,6 +1070,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["FrameStats"];
             /**
              * Timestamp
@@ -1238,9 +1244,11 @@ export interface components {
         };
         /** IslandingDetectionResult */
         IslandingDetectionResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
@@ -1257,6 +1265,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["IslandingDetectionBody"];
             /**
              * Timestamp
@@ -2054,6 +2063,7 @@ export interface components {
             loop: boolean;
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
@@ -2255,9 +2265,11 @@ export interface components {
         };
         /** RangeSummaryResult */
         RangeSummaryResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
@@ -2274,6 +2286,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["RangeSummary"];
             /**
              * Timestamp
@@ -2518,6 +2531,7 @@ export interface components {
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;

@@ -584,7 +584,8 @@
       "ExcursionResult": {
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -596,6 +597,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
@@ -618,7 +620,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/Excursion"
+            "$ref": "#/components/schemas/Excursion",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -803,7 +806,8 @@
       "FrameStatsResult": {
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -815,6 +819,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
@@ -837,7 +842,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/FrameStats"
+            "$ref": "#/components/schemas/FrameStats",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -1248,7 +1254,8 @@
       "IslandingDetectionResult": {
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -1260,6 +1267,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
@@ -1282,7 +1290,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/IslandingDetectionBody"
+            "$ref": "#/components/schemas/IslandingDetectionBody",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -2859,6 +2868,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "mode": {
@@ -3241,7 +3251,8 @@
       "RangeSummaryResult": {
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -3253,6 +3264,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
@@ -3275,7 +3287,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/RangeSummary"
+            "$ref": "#/components/schemas/RangeSummary",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -3703,6 +3716,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "message": {

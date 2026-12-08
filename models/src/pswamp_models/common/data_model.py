@@ -32,7 +32,7 @@ import re
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import BaseModel, PrivateAttr, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from .utc import ensure_utc
 
@@ -59,9 +59,9 @@ class _Topic:
 class DataModel(BaseModel):
     """Base class for every message. See the module docstring."""
 
-    version: str
-    mRID: str | None = None
-    timestamp: datetime | None = None
+    version: str = Field(description="The schema version: a payload of another version fails validation.")
+    mRID: str | None = Field(default=None, description="What the message is about (a stream, a station), as a CIM mRID.")
+    timestamp: datetime | None = Field(default=None, description="The instant the message refers to, UTC.")
 
     #: This class's topic. A subclass may override it with a ``ClassVar[str]``.
     topic: ClassVar[_Topic] = _Topic()
