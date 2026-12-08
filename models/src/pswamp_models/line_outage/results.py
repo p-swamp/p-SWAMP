@@ -24,7 +24,7 @@ class LineOutageChange(BaseModel):
     kind: Literal["disconnect", "connect"] = Field(
         description="'disconnect': these currents fell below the threshold; 'connect': they came back."
     )
-    currents: list[MeasuredCurrent]
+    currents: list[MeasuredCurrent] = Field(description="The currents that changed together.")
 
 
 class LineOutageBody(BaseModel):
