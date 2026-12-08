@@ -3390,37 +3390,58 @@
         "properties": {
           "end": {
             "description": "Exclusive end, UTC.",
+            "examples": [
+              "2026-03-14T09:26:50Z"
+            ],
             "format": "date-time",
             "title": "End",
             "type": "string"
           },
           "frames": {
             "description": "Frames in the range.",
+            "examples": [
+              200
+            ],
             "title": "Frames",
             "type": "integer"
           },
           "max_frequency_hz": {
             "description": "Highest frequency of any station in the range.",
+            "examples": [
+              50.004
+            ],
             "title": "Max Frequency Hz",
             "type": "number"
           },
           "mean_frequency_hz": {
             "description": "Mean frequency over the stations and the range.",
+            "examples": [
+              49.981
+            ],
             "title": "Mean Frequency Hz",
             "type": "number"
           },
           "min_frequency_hz": {
             "description": "Lowest frequency of any station in the range.",
+            "examples": [
+              49.912
+            ],
             "title": "Min Frequency Hz",
             "type": "number"
           },
           "source": {
             "description": "The recording summarized: a history source of the pipeline.",
+            "examples": [
+              "sample"
+            ],
             "title": "Source",
             "type": "string"
           },
           "start": {
             "description": "The range summarized: inclusive start, UTC.",
+            "examples": [
+              "2026-03-14T09:26:40Z"
+            ],
             "format": "date-time",
             "title": "Start",
             "type": "string"

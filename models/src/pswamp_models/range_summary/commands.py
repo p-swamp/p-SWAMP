@@ -8,8 +8,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import field_validator
 
+from ..common import Field
 from ..common.command import Command
 from ..common.utc import ensure_utc
 
@@ -20,9 +21,9 @@ class SummarizeRangeCommand(Command):
     """Summarize ``[start, end)`` of a recording. An instant without a zone is UTC."""
 
     version: Literal["v2"] = "v2"
-    source: str = Field(description="The recording: a history source of the pipeline.")
-    start: datetime = Field(description="Inclusive start, UTC.")
-    end: datetime = Field(description="Exclusive end, UTC.")
+    source: str = Field(description="The recording: a history source of the pipeline.", example="sample")
+    start: datetime = Field(description="Inclusive start, UTC.", example="2026-03-14T09:26:40Z")
+    end: datetime = Field(description="Exclusive end, UTC.", example="2026-03-14T09:26:50Z")
 
     @field_validator("start", "end")
     @classmethod

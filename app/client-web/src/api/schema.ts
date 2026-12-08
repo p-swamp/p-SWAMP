@@ -2361,37 +2361,44 @@ export interface components {
              * End
              * Format: date-time
              * @description Exclusive end, UTC.
+             * @example 2026-03-14T09:26:50Z
              */
             end: string;
             /**
              * Frames
              * @description Frames in the range.
+             * @example 200
              */
             frames: number;
             /**
              * Max Frequency Hz
              * @description Highest frequency of any station in the range.
+             * @example 50.004
              */
             max_frequency_hz: number;
             /**
              * Mean Frequency Hz
              * @description Mean frequency over the stations and the range.
+             * @example 49.981
              */
             mean_frequency_hz: number;
             /**
              * Min Frequency Hz
              * @description Lowest frequency of any station in the range.
+             * @example 49.912
              */
             min_frequency_hz: number;
             /**
              * Source
              * @description The recording summarized: a history source of the pipeline.
+             * @example sample
              */
             source: string;
             /**
              * Start
              * Format: date-time
              * @description The range summarized: inclusive start, UTC.
+             * @example 2026-03-14T09:26:40Z
              */
             start: string;
         };
