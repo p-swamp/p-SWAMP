@@ -448,3 +448,13 @@ def test_open_grid_takes_a_folder_and_refuses_anything_else(grid, tmp_path):
     assert len(measurement_table(open_grid(SAMPLE_GRID))) == 58
     with pytest.raises(FileNotFoundError, match="not 'sample'"):
         open_grid(tmp_path / "missing")
+
+
+def test_open_grid_reads_a_case_of_the_grid_and_refuses_one_for_a_stack(grid, tmp_path):
+    from pswamp_core.cim import open_grid
+
+    loads = open_grid("sample", case=_case(tmp_path, CASE)).query(L.EnergyConsumers).to_dataframe(p=F.p)
+    assert len(loads) > 0 and set(loads.p) == {123.0}
+    assert set(open_grid("sample").query(L.EnergyConsumers).to_dataframe(p=F.p).p) != {123.0}  # the grid itself is not
+    with pytest.raises(ValueError, match="PSWAMP_CIM_CASE"):
+        open_grid("http://oxigraph:7878", case=_case(tmp_path, CASE))

@@ -347,7 +347,7 @@ def connect_reader(
     )
 
 
-def open_grid(grid: str | Path = "sample", *, timeout: float = 120.0) -> ReadOnlyRepository:
+def open_grid(grid: str | Path = "sample", *, case: str | Path | None = None, timeout: float = 120.0) -> ReadOnlyRepository:
     """A repository that reads ``grid``, for a script or a notebook (``connect_reader`` with the
     settings spelled as one word):
 
@@ -358,19 +358,24 @@ def open_grid(grid: str | Path = "sample", *, timeout: float = 120.0) -> ReadOnl
       loaded, edits included.
 
     The first three are loaded into this process's own in-process store, with their PMU and SCADA
-    measurements added when the grid has none (``Grid.stage``). The repository refuses to commit and
+    measurements added when the grid has none (``Grid.stage``), and edited by ``case`` when given (a
+    Python file whose ``apply(repo)`` makes a variant of the grid, as ``PSWAMP_CIM_CASE``). A running
+    stack's grid is its own: a ``case`` with a url is refused. The repository refuses to commit and
     is for one thread: open one per reader."""
+    cim_case = Path(case).expanduser().resolve() if case is not None else None
     if isinstance(grid, str) and grid.startswith(("http://", "https://")):
+        if cim_case is not None:
+            raise ValueError("a case is applied as a grid is loaded: the stack at that url loaded its own (PSWAMP_CIM_CASE)")
         settings = CimSettings(url=grid.rstrip("/"))
     elif grid == "sample":
-        settings = CimSettings(cim_path=SAMPLE_GRID)
+        settings = CimSettings(cim_path=SAMPLE_GRID, cim_case=cim_case)
     elif grid == "nordic44":
-        settings = CimSettings()  # no folder: Nordic44
+        settings = CimSettings(cim_case=cim_case)  # no folder: Nordic44
     else:
         path = Path(grid).expanduser()
         if not path.is_dir():
             raise FileNotFoundError(f"{str(grid)!r} is not 'sample', 'nordic44', an Oxigraph url or a folder of CGMES files")
-        settings = CimSettings(cim_path=path.resolve())
+        settings = CimSettings(cim_path=path.resolve(), cim_case=cim_case)
     return connect_reader(settings, timeout=timeout)
 
 
