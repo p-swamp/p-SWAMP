@@ -82,6 +82,14 @@ def test_n4sid_finds_the_modes_of_a_ringdown():
     assert sid["mode_shapes"].shape == (6, 6) and np.all(np.isfinite(sid["forcing"]))
 
 
+def test_the_offset_of_the_frequencies_takes_no_eigenvalue():
+    """The 50 Hz is removed with the means, so order 2 is the one mode, on channels and components alike."""
+    y = ringdown([(0.7, 0.05)], seconds=20, n_channels=8)
+    for n_components in (None, 3):
+        sid = n4sid(y, DT, sys_order=2, num_block_rows=10, n_components=n_components)
+        assert abs(sid["freq"][0]) == pytest.approx(0.7, abs=0.01) and sid["em_idx"].all()
+
+
 def test_n4sid_leaves_out_a_channel_with_missing_data():
     y = ringdown([(0.5, 0.05)], seconds=20)
     y[100, 2] = np.nan
@@ -122,7 +130,7 @@ def test_principal_components_keep_the_channel_mode_shapes_and_units():
     on_channels = n4sid(y, DT, sys_order=4, num_block_rows=10)
     on_components = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components=3)
     assert on_channels["explained"] == 1.0
-    # The 0.7 Hz mode, positive frequency. (On the channels, the 50 Hz offset takes a real pole too.)
+    # The 0.7 Hz mode, positive frequency.
     a, b = (int(np.argmin(abs(sid["freq"] - 0.7))) for sid in (on_channels, on_components))
     assert on_components["freq"][b] == pytest.approx(on_channels["freq"][a], abs=0.005)
     shape_a, shape_b = on_channels["mode_shapes"][:, a], on_components["mode_shapes"][:, b]

@@ -117,6 +117,8 @@ def n4sid(
     the shortest window ``identify`` accepts. Modes that only a few channels see can be lost if
     ``n_components`` is too low, since the components are ranked by variance over all channels.
 
+    Each channel's mean over the window is removed first.
+
     Args:
         y_raw: Measurements, shape (n_samples, n_channels). A channel with any NaN is left out, and
             gets NaN mode shapes.
@@ -132,7 +134,11 @@ def n4sid(
         ``explained``: the fraction of the variance the principal components hold (1 without them).
     """
     nan_cols = np.any(np.isnan(y_raw), axis=0)
+    # The channel means are removed, on the channels as on the principal components: otherwise an
+    # offset (50 Hz in a frequency) takes an eigenvalue of its own on the channels but not on the
+    # components, and the modes found would change with the path.
     y = y_raw[:, ~nan_cols]
+    y = y - np.mean(y, axis=0)
     if n_components is not None and n_components < y.shape[1]:
         y, basis, explained = principal_components(y, n_components)
     else:
