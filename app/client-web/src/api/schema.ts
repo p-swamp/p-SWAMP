@@ -322,6 +322,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/islanding/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The islanding assessment in force at ``at``, from the recorded results: what the panels showed
+         *     then. The alarm list is not in it: it stays live. 404 when the results are not recorded.
+         */
+        get: operations["islanding_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/line-outage/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The log as it stood at ``at``, folded from the recorded results of the hour before: what is out
+         *     then, and the events that led there. 404 when the results are not recorded.
+         */
+        get: operations["line_outage_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oscillations/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The mode bank and the estimates of its horizon as they stood at ``at``, folded from the
+         *     recorded results. 404 when the results are not recorded.
+         */
+        get: operations["oscillations_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phasors/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description Every station's voltage phasor at ``at``, from the recorded frames. 404 when the frames are not
+         *     recorded (a recorder of frames is opt-in), or none was at that time.
+         */
+        get: operations["phasors_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pmu-test-streamer/excursion/auto-pause": {
         parameters: {
             query?: never;
@@ -1418,6 +1502,16 @@ export interface components {
             mean_threshold: number;
             /** Window Length */
             window_length: number;
+        };
+        /**
+         * IslandingPast
+         * @description Body of ``GET /api/islanding/past``: the assessment in force at a past time.
+         *
+         *     The detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,
+         *     so it stays live at a past time.
+         */
+        IslandingPast: {
+            islanding?: components["schemas"]["IslandingResult"] | null;
         };
         /** IslandingResult */
         IslandingResult: {
@@ -3181,6 +3275,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    islanding_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IslandingPast"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    line_outage_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineOutageLog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oscillations_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OscillationState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phasors_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhasorSnapshot"];
                 };
             };
             /** @description Validation Error */

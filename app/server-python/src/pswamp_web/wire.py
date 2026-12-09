@@ -483,6 +483,15 @@ class IslandingState(BaseModel):
     alarms: AlarmList
 
 
+class IslandingPast(BaseModel):
+    """Body of ``GET /api/islanding/past``: the assessment in force at a past time.
+
+    The detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,
+    so it stays live at a past time."""
+
+    islanding: IslandingResult | None = None
+
+
 # --- application status -----------------------------------------------------
 
 

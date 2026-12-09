@@ -1507,6 +1507,23 @@
         "title": "IslandingParameters",
         "type": "object"
       },
+      "IslandingPast": {
+        "description": "Body of ``GET /api/islanding/past``: the assessment in force at a past time.\n\nThe detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,\nso it stays live at a past time.",
+        "properties": {
+          "islanding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IslandingResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "IslandingPast",
+        "type": "object"
+      },
       "IslandingResult": {
         "properties": {
           "app_name": {
@@ -4790,6 +4807,190 @@
         "summary": "Silence",
         "tags": [
           "islanding"
+        ]
+      }
+    },
+    "/api/islanding/past": {
+      "get": {
+        "description": "The islanding assessment in force at ``at``, from the recorded results: what the panels showed\nthen. The alarm list is not in it: it stays live. 404 when the results are not recorded.",
+        "operationId": "islanding_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IslandingPast"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "islanding"
+        ]
+      }
+    },
+    "/api/line-outage/past": {
+      "get": {
+        "description": "The log as it stood at ``at``, folded from the recorded results of the hour before: what is out\nthen, and the events that led there. 404 when the results are not recorded.",
+        "operationId": "line_outage_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineOutageLog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "line-outage"
+        ]
+      }
+    },
+    "/api/oscillations/past": {
+      "get": {
+        "description": "The mode bank and the estimates of its horizon as they stood at ``at``, folded from the\nrecorded results. 404 when the results are not recorded.",
+        "operationId": "oscillations_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OscillationState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "oscillations"
+        ]
+      }
+    },
+    "/api/phasors/past": {
+      "get": {
+        "description": "Every station's voltage phasor at ``at``, from the recorded frames. 404 when the frames are not\nrecorded (a recorder of frames is opt-in), or none was at that time.",
+        "operationId": "phasors_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhasorSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "phasors"
         ]
       }
     },
