@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
-import { useTimeWindowData } from '../time-window/timeWindowContext'
+import { alarmMarkers } from '../time-window/alarmWindow'
+import { alarmWindowNote, useAlarmWindow } from '../time-window/useAlarmWindow'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
 import { useIslandColors } from './useIslandColors'
 import type { Alarm } from './useIslandingSocket'
@@ -30,14 +31,14 @@ const AFTER_START = 20
  *
  * The alarm's start and end are marked on the time axis, as there.
  *
- * Live, an alarm raised more than thirty seconds ago has scrolled out of the
- * window, so "Show the alarm's start" moves the shell's time to it: the window
- * is then read from the recording, and stepped or slid over the alarm's whole
- * span from the shell's time bar (`TimeSlider`). That is Qt's time slider, as
- * a playhead every view shares.
+ * Live, the traces run from a minute before the alarm to now, and grow while
+ * it lasts (`useAlarmWindow`): what the live window no longer holds read from
+ * the recording, thinned, the rest live. "Show the alarm's start" moves the
+ * shell's time to it instead, for the detail: the thirty seconds around a
+ * playhead, at full rate, stepped and slid from the shell's time bar.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
-  const { buffer, subscribe, channels } = useTimeWindowData()
+  const { buffer, subscribe, channels, recorded } = useAlarmWindow(alarm)
   const setTime = useSetMonitorTime()
   const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
@@ -47,16 +48,15 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
     [byIsland, colorOf],
   )
   const markers = useMemo(
-    () => [
-      { t: alarm.t_start, label: 'Alarm start' },
-      ...(alarm.t_end !== null ? [{ t: alarm.t_end, label: 'Alarm end' }] : []),
-    ],
+    () => alarmMarkers({ t_start: alarm.t_start, t_end: alarm.t_end }),
     [alarm.t_start, alarm.t_end],
   )
+  const note = alarmWindowNote(recorded)
 
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex justify-end pb-1">
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <span className="text-[11px] text-muted-foreground">{note}</span>
         <Button
           size="xs"
           variant="outline"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
@@ -81,17 +81,6 @@ function ModeDashboard() {
   const stations = state?.stations ?? EMPTY
   const groups = useCoherentGroups(selected, stations)
   usePublishMapOverlay(useModeShapeOverlay(selected, stations, groups))
-  const markers = useMemo(
-    () =>
-      alarm
-        ? [
-            { t: alarm.t_start, label: 'Alarm start' },
-            ...(alarm.t_end !== null ? [{ t: alarm.t_end, label: 'Alarm end' }] : []),
-          ]
-        : undefined,
-    [alarm],
-  )
-
   return (
     <DashboardGrid>
       <AlarmDetailsDock
@@ -107,7 +96,7 @@ function ModeDashboard() {
       />
       <OscillationsPanel selected={selected} onSelect={setPicked} />
       <ModeShapePanel mode={selected} groups={groups} />
-      <GroupTracesPanel groups={groups} markers={markers} />
+      <GroupTracesPanel groups={groups} alarm={alarm} />
     </DashboardGrid>
   )
 }

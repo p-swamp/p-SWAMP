@@ -5,6 +5,7 @@ import type { ConnStatus } from '@/hooks/useServerSocket'
 import { resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
 
 import type { MonitorTime } from '../monitorTime'
+import { historyRows } from './alarmWindow'
 import { type ChannelInfo, emptyBuffer, type WindowBuffer } from './useTimeWindowSocket'
 
 /** The seconds a past window spans, ending at the playhead: what live shows. */
@@ -113,25 +114,13 @@ export function useTimeWindowHistory(time: MonitorTime, channels: ChannelInfo[])
   }
 }
 
-/**
- * The reply into the buffer. A thinned reply (a window longer than `POINTS`
- * frames) is drawn as its envelope: each bucket's least value at its start and
- * its greatest half a bucket on, so the trace sweeps the band between them.
- */
+/** The reply into the buffer; a thinned one as its envelope (`historyRows`). */
 function fill(buf: WindowBuffer, body: History, channels: ChannelInfo[]) {
-  const t = body.t.map((v) => v ?? NaN)
-  if (body.series) {
-    buf.t = t
-    buf.series = body.series.map((values) => [...values])
-  } else {
-    const half = (body.bucket_s ?? 0) / 2
-    buf.t = t.flatMap((start) => [start, start + half])
-    buf.series = (body.low ?? []).map((low, i) =>
-      low.flatMap((least, k) => [least, body.high?.[i]?.[k] ?? null]),
-    )
-  }
+  const rows = historyRows(body)
+  buf.t = rows.t
+  buf.series = rows.series
   buf.channels = channels
-  buf.capacity = buf.t.length
+  buf.capacity = rows.t.length
 }
 
 /** Frames per second in a full-rate reply; `null` when thinned or too short to tell. */
