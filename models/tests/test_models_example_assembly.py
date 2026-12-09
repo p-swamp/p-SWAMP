@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import enum
+import uuid
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 import pytest
 from pydantic import BaseModel
 
-from pswamp_models.common import Command, DataModel, Field, MissingExample, ResultEnvelope, example_of
+from pswamp_models.common import (
+    Command,
+    DataModel,
+    Field,
+    MissingExample,
+    ResultEnvelope,
+    example_of,
+    inferred_fields,
+)
 
 
 class _Point(BaseModel):
@@ -85,16 +95,44 @@ def test_a_misspelt_override_is_refused():
         example_of(Misspelt)
 
 
-def test_a_required_field_without_an_example_is_named():
+class _Kind(enum.Enum):
+    PMU = "pmu"
+    SCADA = "scada"
+
+
+def test_a_required_field_without_an_example_is_inferred_from_its_type():
     class Bare(DataModel):
         version: Literal["v1"] = "v1"
         n_stations: int = Field(description="Stations.")
+        mean: float | None = Field(description="Mean.")
+        name: str = Field(description="Name.")
+        tripped: bool = Field(description="Tripped.")
+        values: list[float] = Field(description="Values.")
+        extra: dict[str, int] = Field(description="Extra.")
+        kind: _Kind = Field(description="Kind.")
+        level: Literal["low", "high"] = Field(description="Level.")
+        at: datetime = Field(description="At.")
+        id: uuid.UUID = Field(description="Id.")
 
-    with pytest.raises(MissingExample, match=r"Bare\.n_stations has no example.*example="):
-        example_of(Bare)
+    example = example_of(Bare)
+    assert {key: example[key] for key in ("n_stations", "mean", "name", "tripped", "values", "extra")} == {
+        "n_stations": 0,
+        "mean": 0.0,
+        "name": "",
+        "tripped": False,
+        "values": [],
+        "extra": {},
+    }
+    assert (example["kind"], example["level"]) == ("pmu", "low")
+    assert example["at"] == "2026-01-01T00:00:00Z"
+    assert example["id"] == "00000000-0000-0000-0000-000000000000"
+    assert inferred_fields(Bare) == [
+        f"Bare.{name}"
+        for name in ("n_stations", "mean", "name", "tripped", "values", "extra", "kind", "level", "at", "id")
+    ]
 
 
-def test_a_nested_field_without_an_example_is_named_by_its_path():
+def test_an_inferred_nested_field_is_named_by_its_path():
     class Inner(BaseModel):
         depth: int = Field(description="Depth.")
 
@@ -102,8 +140,30 @@ def test_a_nested_field_without_an_example_is_named_by_its_path():
         version: Literal["v1"] = "v1"
         inner: Inner = Field(description="Inner.")
 
-    with pytest.raises(MissingExample, match=r"Outer\.inner\.depth"):
-        example_of(Outer)
+    assert example_of(Outer)["inner"] == {"depth": 0}
+    assert inferred_fields(Outer) == ["Outer.inner.depth"]
+
+
+def test_a_field_given_an_example_is_not_inferred():
+    assert inferred_fields(_Reading) == []
+
+
+def test_a_field_whose_type_says_nothing_is_named():
+    class Opaque(DataModel):
+        version: Literal["v1"] = "v1"
+        payload: Any = Field(description="Anything.")
+
+    with pytest.raises(MissingExample, match=r"Opaque\.payload has no example.*example="):
+        example_of(Opaque)
+
+
+def test_an_inferred_value_that_breaks_a_constraint_says_so():
+    class Positive(DataModel):
+        version: Literal["v1"] = "v1"
+        rate: float = Field(description="Rate.", gt=0)
+
+    with pytest.raises(MissingExample, match=r"Positive\.rate had no example"):
+        example_of(Positive)
 
 
 def test_an_invalid_example_is_refused():

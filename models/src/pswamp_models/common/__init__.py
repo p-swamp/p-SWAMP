@@ -18,7 +18,7 @@ from .command import ACTS_ON, ActsOn, Command
 from .control import ModuleStarted, PipelineClosed
 from .data_model import DataModel, sent_at, stamp_sent_at, topic_from_name
 from .errors import ErrorEvent
-from .examples import Field, MissingExample, example_of
+from .examples import Field, MissingExample, example_of, inferred_fields
 from .recordable import recordable_models
 from .results import AppIdentity, ResultEnvelope
 
@@ -37,6 +37,7 @@ __all__ = [
     "PipelineClosed",
     "ResultEnvelope",
     "example_of",
+    "inferred_fields",
     "recordable_models",
     "sent_at",
     "stamp_sent_at",
