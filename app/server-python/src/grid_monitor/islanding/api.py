@@ -13,7 +13,8 @@ feed directly (``nudge``), unrecorded. The commands still say whose browser they
 (``client_id``), as every command does: it is in the access log, it picks the feed, it is on a recorded
 action, and it is not authentication.
 
-Live alarms older than the list's are read from that recorder: ``GET /alarms/history``.
+Live alarms older than the list's are read from that recorder: ``GET /alarms/history``. The live
+assessment at a past time is folded from the recorded results: ``GET /past``.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -23,10 +24,11 @@ from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, get_logger, read_client_id
 
 from pswamp_web.pump import serve_updates
-from pswamp_web.wire import AlarmList, IslandingState
+from pswamp_web.wire import AlarmList, IslandingPast, IslandingState
 
 from ..feeds import feed_for
 from ..live import ALARMS, ISLANDING, LIVE, VIEWS, GridFeed, accept
+from ..past import AT, islanding_at, read_at
 
 logger = get_logger("grid-monitor.islanding")
 router = APIRouter()
@@ -141,3 +143,13 @@ async def alarm_history(
     if alarms is None:
         raise HTTPException(status_code=404, detail="this pipeline records no alarms")
     return AlarmList(alarms=alarms)
+
+
+# --- a past time ------------------------------------------------------------
+
+
+@router.get("/past", operation_id="islanding_past")
+async def past(at: datetime = AT) -> IslandingPast:
+    """The islanding assessment in force at ``at``, from the recorded results: what the panels showed
+    then. The alarm list is not in it: it stays live. 404 when the results are not recorded."""
+    return IslandingPast(islanding=await read_at(at, islanding_at))
