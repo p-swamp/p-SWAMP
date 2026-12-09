@@ -93,7 +93,10 @@ results, each with its own age limit (`MAX_AGE_DAYS`). History outlives the cont
 only when a deployment mounts a volume and points `RECORDS_DIR`/`RESULTS_DIR` at it;
 a recorder of frames is still opt-in, named in `<APP>_SOURCES`
 (`docker-compose.recording.yml`). Nothing else may write there, and nothing depends on
-a volume being present.
+a volume being present. A past window of the monitor's measurements is read from a
+recorder of frames named `frames` (`GET /api/time-window/history`, thinned to the
+points asked for by the recorder's `read_envelope`); it too is opt-in, in
+`docker-compose.recording.yml`, and without it the monitor has no past.
 
 **The one database is the CIM graph's.** Every module can read the grid, held in
 one **Oxigraph** store (`oxigraph` in compose, `p-swamp-oxigraph` in k8s,
@@ -1158,13 +1161,32 @@ of the module's results), so:
   hooks, and mounts a provider of its own for anything else.
 - **Links keep the time.** The shell's time (`monitorTime.ts`,
   `MonitorTimeData`) is a replay while this browser's player is on a history,
-  else the time in the URL (only live so far; ADR-019 plans a past time there),
-  and the providers pass it on, so a dashboard reads the grid at that time
-  without knowing where the data comes from. A replay comes down the same
-  sockets: the server picks the feed by client id. **A time in a dock is written by
+  else the time in the URL (the parsing is `timeParams.ts`, unit tested): live,
+  or a past time. The providers pass it on, so a dashboard reads the grid at
+  that time without knowing where the data comes from. A replay comes down the
+  same sockets: the server picks the feed by client id. **A time in a dock is written by
   `useClock()`** (`clock.ts`): the viewer's time of day on the live grid, UTC with its
   date on a replay, as the player is. Build links within the
-  monitor with `useShellHref`, which keeps every search param but the open alarm.
+  monitor with `useShellHref`, which keeps every search param but the open alarm;
+  move the time with `useSetMonitorTime`.
+- **A past time is a playhead**, `?time=past&at=<ISO instant>`: the views show
+  the live grid as it was then (a replay, while there is one, wins over it), and each provider picks its source by the time.
+  The measurement window fetches the 30 s ending there
+  (`GET /api/time-window/history`, `useTimeWindowHistory`, into a buffer of
+  the socket's shape); islanding, line outage, phasors and oscillations fetch
+  their state at the instant (`GET /api/<panel>/past?at=`, `usePastState`, in
+  the socket's message shape). The server folds the `results` recorder with
+  the live follower's own functions (`grid_monitor/folds.py`), in
+  `grid_monitor/past.py`; phasors come from the `frames` recorder. The alarm
+  list and the modules' statuses stay live, since they are acted on now, and
+  the shell's `MonitorTimeBar` says so. Fetching per playhead, rather than a
+  socket that plays, is a trial (`doc/WIP-adr-019-plan.md`, step 5). What is
+  not recorded is a 404 whose reason the dock shows. The bar's `TimeSlider`
+  moves the playhead over the open alarm's span (or the minutes around it),
+  over a band of every station's frequency fetched once per span, thinned to
+  600 buckets; a span that ends at now (an open alarm) grows every 10 s
+  while watched; a drag moves the playhead when it is let go, not on every
+  pixel. The span and the band are `overview.ts`, unit tested.
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
