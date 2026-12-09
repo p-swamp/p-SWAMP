@@ -67,8 +67,8 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * on the server, and the time the monitor shows (`MonitorTimeData`): a replay
  * while the player is on a history, else the time in the URL, so that it
  * survives a move between dashboards: live, or a past instant (`MonitorTimeBar`
- * shows which, and moves it). The providers are where a time picks its source;
- * so far only the measurement window reads the past.
+ * shows which, and moves it). The providers are where a time picks its source,
+ * and each reads the past but the alarm list and the modules' statuses.
  *
  * The map draws the base grid plus the overlay the active dashboard publishes
  * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,

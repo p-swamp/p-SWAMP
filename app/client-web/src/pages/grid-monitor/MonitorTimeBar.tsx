@@ -13,8 +13,9 @@ const STEP_SECONDS = 10
  * back or forward, and the way back to live. Nothing while live, so the map
  * keeps the room.
  *
- * Only the measurement window reads the past so far; the other docks stay
- * live, and the bar says so rather than letting them pass for the past.
+ * Every provider reads the past, but the alarm list and the modules' statuses
+ * stay live (an operator acts on them now), and the bar says so rather than
+ * letting them pass for the past.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
@@ -54,7 +55,7 @@ export function MonitorTimeBar() {
           </Button>
         </div>
         <span className="min-w-0 truncate text-sky-900/80 dark:text-sky-100/70">
-          The measurements are from the recording; the other docks stay live.
+          From the recording; the alarm list and the module statuses stay live.
         </span>
         <Button
           size="xs"
