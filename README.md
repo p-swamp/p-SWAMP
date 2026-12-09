@@ -16,6 +16,7 @@ Repository structure overview:
 | [`modules/`](modules/) | The analysis modules and the data sources, one Python project each (`modules/<name>/`). See its [index](modules/README.md).                                                                                                                                                                       |
 | [`pipelines/`](pipelines/) | One pipeline file per app (`<app>.toml`): its modules, its sources, its enrichment.                                                                                                                                                                                                               |
 | [`tools/`](tools/) | The `pswamp` command line, which is all of the repo's automation.                                                                                                                                                                                                                                 |
+| [`grids/nordic44/`](grids/nordic44/) | A modified Nordic44 grid model (CGMES), with measurements, machine dynamics and a geographic layout. **CC BY-NC-SA 4.0, not Apache-2.0**: see its [README](grids/nordic44/README.md). |
 | [`doc/`](doc/) | Documentation for the client-server stack. Start with [`doc/client-server-rig.md`](doc/client-server-rig.md), [`doc/module-cookbook.md`](doc/module-cookbook.md) when you want to work specifically with WAMPAC analysis modules. Architectural decisions are recorded in [`doc/adr/`](doc/adr/). |
 
 `models/`, `core/`, `modules/*`, `tools/` and `app/server-python/` form one
@@ -58,6 +59,14 @@ uv run --package pswamp-sample-replay --extra examples python modules/sample-rep
 To add to it: `uv run pswamp new module <slug> "<Label>"` (an analysis module and its
 page), `... --source` (a data source), or `uv run pswamp new subapp <slug> "<Label>"`
 (a page and its api). See [`doc/module-cookbook.md`](doc/module-cookbook.md) for more details on how to develop and test wampac modules.
+
+## Licence
+
+Apache-2.0 (see [LICENSE](LICENSE)), except `grids/nordic44/`. That folder holds a
+modified version of Statnett's Nordic44 model and is under CC BY-NC-SA 4.0, which does
+not allow commercial use. See [grids/nordic44/README.md](grids/nordic44/README.md).
+[REUSE.toml](REUSE.toml) records the split. The grid is p-SWAMP's default, so the container
+image built from this repository carries it, and its licence label names both licences.
 
 **NOTE:** This code is being developed as part of ongoing research, and thus
 contains experimental features. Use at your own risk!
