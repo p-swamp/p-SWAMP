@@ -104,6 +104,19 @@ stacked on step 1. What they settled is below.
 - **Done: a span that ends at now grows** (an open alarm, or a playhead near
   the present): every 10 s while watched, with the last band kept up while the
   next loads. An alarm that ends meanwhile settles at a minute past its end.
+- **Done, to be tried: an open alarm's traces grow, live** (the idea of
+  `feat/alarm-capture`, over the recorder). With an alarm open and the time
+  live, the alarm view's frequencies (and the oscillation dashboard's traces)
+  run from a minute before the alarm to now: what the live window no longer
+  holds read from `frames` (one `history` read of 2000 points, so an hour
+  comes back as 1.8 s buckets), the live window's 30 s after it at full rate,
+  appended as it arrives (`useAlarmWindow`, joined by `alarmWindow.ts`, unit
+  tested). The recorded part is read again every 10 s while the alarm lasts,
+  well inside the live window's 30 s, which is what covers the recorder's lag;
+  where both have a time, live wins, and a stretch neither has is drawn as a
+  gap. Once the alarm is over the window settles a minute past its end. With
+  no `frames` recorder the chart says so and shows the live 30 s. The
+  playhead stays for the detail: "Show the alarm's start".
 - **Open, from trying it:** reading the past at Nordic44's size is
   unmeasured; the client has no Playwright spec for the past yet (CI's stack
   records no frames).

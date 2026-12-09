@@ -1097,6 +1097,14 @@ of the module's results), so:
   600 buckets; a span that ends at now (an open alarm) grows every 10 s
   while watched; a drag moves the playhead when it is let go, not on every
   pixel. The span and the band are `overview.ts`, unit tested.
+- **An open alarm's traces grow, live.** With an alarm open and the time
+  live, the alarm view's frequencies (`AlarmView`, and the oscillation
+  dashboard's `GroupTracesPanel`) run from a minute before the alarm to now
+  (`time-window/useAlarmWindow.ts`): the part the live window no longer holds
+  is read from `frames` (thinned) and read again every 10 s while the alarm
+  lasts, and the live window's samples follow it at full rate. The joining is
+  `time-window/alarmWindow.ts`, unit tested. Without a `frames` recorder the
+  chart says so and shows the live 30 s. Also a trial (step 5 of the plan).
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
