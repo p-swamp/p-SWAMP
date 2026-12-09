@@ -522,8 +522,12 @@ The rules to keep:
   `request_id` and `client_id`, a result's `app`), and a class's
   `__example__ = {...}` gives what only makes sense in context (a frame's
   `values` matching its header; a result's `{"app": {"name": "<module>"}}`).
-  A required field with no example fails `models/tests/test_models_examples.py`
-  and the generation of the catalogue, naming the field. Don't write a whole
+  A required field with no example gets a neutral value inferred from its
+  type (`0`, `""`, `[]`, an enum's first member; `inferred_fields` lists
+  them), and `models/tests/test_models_examples.py` warns loudly, naming the
+  field: that keeps the catalogue whole, but a placeholder tells a reader
+  nothing, so give every field a realistic example. Only a type that says
+  nothing (`Any`) still fails, naming the field. Don't write a whole
   example in `json_schema_extra`. Every field but `version` has a description,
   nested bodies included (`test_models_descriptions.py`). They are what an
   outside reader of the topics gets, through the catalogue below.
@@ -543,7 +547,8 @@ The rules to keep:
   module`), `pswamp check` fails while it is stale, and the site renders it as
   Reference > Kafka topics. Regenerate and commit it after changing a message,
   a module's `inputs`/`outputs`/`commands` or a pipeline file; never edit it
-  by hand. A message the catalogue would list without an example is an error.
+  by hand. A message whose example cannot be assembled, even by inference, is
+  an error.
 - **A module declares what it reads and publishes, and writes synchronous
   code.** `inputs` and `outputs` are tuples of message classes; `process` is a
   plain method. **Three input styles, one base class** (`pswamp_core.modules`):

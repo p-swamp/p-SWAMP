@@ -38,9 +38,11 @@ We will generate a **Kafka topic catalogue** from the code and commit it as
   (`Field(description=..., example=...)`), the base classes give theirs once,
   a class's `__example__` adds what only makes sense in context, and
   `pswamp_models.common.example_of` assembles the message's example from them.
-  Tests in `models/tests/` enforce both, naming a field that has neither an
-  example nor a default, so a new message cannot reach the catalogue
-  undocumented.
+  A field with neither an example nor a default gets a neutral placeholder
+  inferred from its type (`0`, `""`, `[]`, an enum's first member), so a
+  message never misses the catalogue for want of one. Tests in
+  `models/tests/` enforce the descriptions, and warn loudly about every
+  inferred example, naming the field, so it is replaced by a realistic one.
 - **Every command says what it acts on** (`Command.acts_on`): `grid` (an
   operation an operator performs on a real grid too), `simulation` (it only
   stages a scenario in the live simulation, such as a line trip or a short
@@ -87,5 +89,6 @@ We will generate a **Kafka topic catalogue** from the code and commit it as
 - **A live endpoint serving the catalogue.** It would describe one deployment
   rather than the code, cannot be reviewed in a diff, and needs a running
   server.
-- **Examples synthesised from the schemas.** No effort, but `"string"` and `0`
-  tell a reader nothing about a PMU frame.
+- **Examples synthesised from the schemas, alone.** No effort, but `"string"`
+  and `0` tell a reader nothing about a PMU frame. They remain only as the
+  fallback for a field that gives none, warned about in the tests.

@@ -136,10 +136,12 @@ class PeakFrequencyModule(Module):
   fields every message or result has already give theirs. What only makes
   sense for the whole message goes in `__example__` on the class: the
   generated result has `__example__ = {"app": {"name": "<your module>"}}`.
-  Keep the examples true when you change the body. `models/tests/` fails
-  while a field has neither an example nor a default, and says which, because
-  the examples are what the [Kafka topic catalogue](reference/kafka/index.md)
-  shows someone reading the topic from outside.
+  Keep the examples true when you change the body. A field with neither an
+  example nor a default gets a placeholder from its type (`0`, `""`, `[]`),
+  and `models/tests/` warns loudly, saying which field. Replace it with a
+  realistic value: the examples are what the
+  [Kafka topic catalogue](reference/kafka/index.md) shows someone reading the
+  topic from outside, and a `0` tells them nothing.
 
 ### Test it without the pipeline
 
