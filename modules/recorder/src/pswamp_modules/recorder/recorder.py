@@ -16,7 +16,7 @@ from pswamp_core.time_range import TimeRange
 from pswamp_models.common import DataModel, recordable_models
 from pswamp_models.pmu import PmuFrame
 
-from .store import Store
+from .store import Column, Envelope, Store
 from .tables import codec_for
 
 __all__ = ["DEFAULT_DIR", "Recorder"]
@@ -122,6 +122,12 @@ class Recorder(Playable, SourceModule):
         """What was kept of ``topics`` (every recorded one when ``None``) between ``start`` and ``end``, in time
         order: for a script, whatever the player's ``read`` (frames only) leaves out."""
         return self.store.read_messages(start, end, topics)
+
+    def read_envelope(self, start: datetime, end: datetime, columns: Sequence[Column], points: int) -> Envelope:
+        """Some columns of the frames between ``start`` and ``end``, by their ``(station, channel,
+        measurement)``, at most ``points`` long: every frame, or each bucket's least and greatest value
+        (``Store.read_envelope``). What a chart of a long window wants, without reading every frame."""
+        return self.store.read_envelope(start, end, columns, points)
 
     def coverage(self) -> TimeRange | None:
         self.store.flush()

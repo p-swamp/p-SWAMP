@@ -9,19 +9,27 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Generic, TypeVar
 
 import duckdb
 from pswamp_models.common import DataModel
 from pswamp_models.pmu import PmuFrame, PmuHeader
 
-__all__ = ["Codec", "Entry", "FrameCodec", "READ_BATCH", "naive"]
+__all__ = ["Codec", "Entry", "FrameCodec", "READ_BATCH", "epoch_us", "naive"]
+
+#: The epoch as the ``ts`` column holds it.
+_EPOCH = datetime(1970, 1, 1)
 
 #: Rows a read takes from a segment at a time.
 READ_BATCH = 2000
 
 M = TypeVar("M", bound=DataModel)
+
+
+def epoch_us(moment: datetime) -> int:
+    """Microseconds since the epoch, exactly (``timestamp()`` goes through a float); naive is UTC, as in ``naive``."""
+    return (naive(moment) - _EPOCH) // timedelta(microseconds=1)
 
 
 def naive(moment: datetime) -> datetime:
@@ -123,6 +131,47 @@ class FrameCodec(Codec[PmuFrame]):
                 moment = ts.replace(tzinfo=UTC)
                 frame = PmuFrame(timestamp=moment, mRID=mrid, header=headers[layout], values=values)
                 yield Entry(frame, moment, moment)  # a frame is stamped: its arrival is not kept
+
+    def layouts(self, con: duckdb.DuckDBPyConnection) -> dict[str, PmuHeader]:
+        """The segment's layouts, by id; none while the writer has not made its tables."""
+        try:
+            return {layout: PmuHeader.model_validate_json(header) for layout, header in con.execute("SELECT id, header FROM layouts").fetchall()}
+        except duckdb.CatalogException:
+            return {}
+
+    def read_columns(
+        self,
+        con: duckdb.DuckDBPyConnection,
+        layout: str,
+        positions: Sequence[int | None],
+        start: datetime,
+        end: datetime,
+        bucket_us: int | None,
+    ) -> list[tuple]:
+        """The columns at ``positions`` (``None``: a column the layout has not) of the frames of ``layout``
+        with ``start <= ts < end``, picked out of ``vals`` by DuckDB, so no frame is built.
+
+        ``bucket_us`` ``None``: one row per frame, ``(epoch µs, value, ...)``, in ``ts`` order. Otherwise one
+        row per bucket of that many µs from ``start`` that holds a frame, ``(bucket number, min, max, min,
+        max, ...)``; a NaN or a missing value counts for neither."""
+        bounds = [naive(start), naive(end)]
+        if bucket_us is None:
+            picks = ", ".join("NULL::DOUBLE" if p is None else f"vals[{p + 1}]" for p in positions)
+            sql = f"SELECT epoch_us(ts){', ' if picks else ''}{picks} FROM pmu WHERE layout = ? AND ts >= ? AND ts < ? ORDER BY ts"
+            return con.execute(sql, [layout, *bounds]).fetchall()
+        picks = []
+        for p in positions:
+            if p is None:
+                picks += ["NULL::DOUBLE", "NULL::DOUBLE"]
+            else:
+                value = f"vals[{p + 1}]"
+                picks += [f"min({value}) FILTER (WHERE NOT isnan({value}))", f"max({value}) FILTER (WHERE NOT isnan({value}))"]
+        sql = (
+            f"SELECT (epoch_us(ts) - ?) // ? AS b{', ' if picks else ''}{', '.join(picks)} FROM pmu "
+            "WHERE layout = ? AND ts >= ? AND ts < ? GROUP BY b ORDER BY b"
+        )
+        origin = epoch_us(start)
+        return con.execute(sql, [origin, bucket_us, layout, *bounds]).fetchall()
 
     def bounds(self, con: duckdb.DuckDBPyConnection) -> tuple[datetime, datetime] | None:
         try:
