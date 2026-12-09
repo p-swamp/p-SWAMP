@@ -1,4 +1,4 @@
-import { ActivityIcon, WifiOffIcon } from 'lucide-react'
+import { ActivityIcon, HistoryIcon, WifiOffIcon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 
@@ -30,13 +30,18 @@ export function FrequencyPanel({
 }: {
   variant?: PanelVariant
 }) {
-  const { buffer, subscribe, channels, samplingRate, status, connected, ready } =
+  const { buffer, subscribe, channels, samplingRate, status, connected, ready, time } =
     useTimeWindowData()
+  const past = time.mode === 'past'
 
   return (
     <Panel
       title="Frequency"
-      subtitle="Every station's frequency over the last thirty seconds"
+      subtitle={
+        past
+          ? "Every station's frequency over the thirty seconds to the recorded time"
+          : "Every station's frequency over the last thirty seconds"
+      }
       status={status}
       ready={connected && channels.length > 0}
       focusHref="/time-window"
@@ -45,7 +50,12 @@ export function FrequencyPanel({
       minBodyClass="min-h-[260px]"
       contentClassName="p-1"
       badge={
-        connected ? (
+        past ? (
+          <Badge variant="outline">
+            <HistoryIcon className="size-3" />
+            Recorded
+          </Badge>
+        ) : connected ? (
           <Badge>
             <ActivityIcon className="size-3" />
             {samplingRate ? `${samplingRate} Hz` : 'Live'}

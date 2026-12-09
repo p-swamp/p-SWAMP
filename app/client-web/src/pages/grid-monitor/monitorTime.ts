@@ -1,45 +1,18 @@
 import { createContext, use, useCallback } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 
-/**
- * The time the monitor is showing the grid at.
- *
- * Every dashboard shows the grid at a chosen time, and live is the case where
- * that time is now. Only `live` exists so far. A `past` time (a playhead, where
- * its results come from, and the module's parameters) will be added beside it,
- * read from the same URL search params, and the shell's data providers will
- * pick their source from it: the live socket now, the recorder or a replay job
- * then. A dashboard never needs to know which: it reads through the providers'
- * hooks either way.
- */
-export type MonitorTime = { mode: 'live' }
+import { ALARM_PARAM, LIVE, type MonitorTime, withMonitorTime } from './timeParams'
 
-export const LIVE: MonitorTime = { mode: 'live' }
-
-/** The search param naming the time's mode. Left out, the time is live. */
-export const TIME_PARAM = 'time'
-
-/**
- * The time in a page's search params. Anything this client does not know how
- * to show (there is nothing but live yet) reads as live.
- *
- * Returns the same object for the same time, so a provider's value changes
- * only when the time does, not whenever another search param (`alarm`) does.
- */
-export function parseMonitorTime(search: URLSearchParams): MonitorTime {
-  switch (search.get(TIME_PARAM)) {
-    // `past` goes here, with its playhead, source and parameters.
-    default:
-      return LIVE
-  }
-}
-
-/**
- * The search params that say which alarm is open. Not part of the time, and
- * not carried from one dashboard to the next: an alarm belongs to the
- * dashboard it was opened on.
- */
-export const ALARM_PARAM = 'alarm'
+// The time as the URL holds it is pure, and tested on its own (`timeParams.ts`).
+export {
+  ALARM_PARAM,
+  AT_PARAM,
+  LIVE,
+  type MonitorTime,
+  parseMonitorTime,
+  TIME_PARAM,
+  withMonitorTime,
+} from './timeParams'
 
 /**
  * A link within the monitor that keeps the time.
@@ -86,4 +59,16 @@ export const MonitorTimeContext = createContext<MonitorTime>(LIVE)
 
 export function useMonitorTime(): MonitorTime {
   return use(MonitorTimeContext)
+}
+
+/**
+ * Move the monitor to another time: a navigation, so the back button returns
+ * to the time before. The open alarm stays open, since it is not the time.
+ */
+export function useSetMonitorTime(): (time: MonitorTime) => void {
+  const [, setSearch] = useSearchParams()
+  return useCallback(
+    (time) => setSearch((current) => withMonitorTime(current, time)),
+    [setSearch],
+  )
 }
