@@ -15,6 +15,17 @@ A channel with too much missing data (a gap longer than ``max_gap`` seconds, or 
 zero frequency (a PMU with no lock) counts as missing. Nothing is published until the window has
 filled, nor while fewer than ``min_channels`` channels are usable.
 
+N4SID trades block rows against signals: a window of n samples holds i block rows on k signals if
+n >= 2 i (k + 1) - 1. By default the module identifies on at most ``n_components=10`` signals, the
+channels if there are no more, else the first 10 principal components of the channels, and with as
+many block rows as then fit (``num_block_rows="auto"``: 45 for 10 signals in 20 s at 50 Hz), at order
+``sys_order=20``. In the oscillation monitoring experiments (dev/9 there), the block rows decided the
+damping estimate of a lightly damped inter-area mode, while about 10 components still found a local
+mode that five of 150 channels see; an order of about 20 leaves room for both. So a grid with many
+PMUs needs no tuning: the cost and the shortest window depend on the signals, not on the number of
+channels, and the mode shapes are still per channel. ``n_components=None`` always identifies on the
+channels; ``"auto"`` takes the configured block rows and as many components as fit.
+
 Each evaluation sets the module's ``status`` from the electromechanical modes (0.1-2 Hz), as the
 desktop application does: ``Emergency`` when one is damped below 3 %, ``Alert`` below 7 %, ``OK``
 otherwise. It raises no alarm: one window's damping is too noisy, and a window that spans a step in
@@ -22,10 +33,10 @@ the grid gives modes that are no modes at all (damping far below zero). The alar
 bank's (``mode-bank``), which clusters these estimates over minutes and follows each mode's
 excitation.
 
-The defaults are those the mode bank is tuned for: a 20 s window, a new one every second.
+The window and step are those the mode bank is tuned for: a 20 s window, a new one every second.
 
-An evaluation takes a while (about 0.13 s for 45 channels over 20 s at 50 Hz, with one
-BLAS thread, as the image has), so the module is ``blocking``: hosted, it runs in a thread, off the
+An evaluation takes a while (about 0.17 s for 45 channels over 20 s at 50 Hz, with one BLAS thread,
+as the image has), so the module is ``blocking``: hosted, it runs in a thread, off the
 host's event loop, and its input queue holds the frames that arrive meanwhile.
 
 ``process`` is plain synchronous code returning the body; the base class wraps it in
@@ -53,11 +64,13 @@ __all__ = ["N4SIDModule"]
 
 WINDOW_S = 20.0  # seconds of history each identification uses (what the mode bank is tuned for)
 EVAL_FREQ = 1.0  # identifications per second of message time
-SYS_ORDER = 10  # order of the identified state-space model
-NUM_BLOCK_ROWS = 10  # block rows of the Hankel matrices
+SYS_ORDER = 20  # order of the identified state-space model
+NUM_BLOCK_ROWS = "auto"  # block rows of the Hankel matrices: a number, or "auto" (as many as fit the signals)
 MAX_GAP = 0.1  # seconds: the longest gap in a channel that is interpolated
 MAX_MISSING_FRAC = 0.05  # the largest fraction of a channel's window that may be missing
 MIN_CHANNELS = 2  # the fewest usable channels an identification is run with
+N_COMPONENTS = 10  # signals to identify on at most: the channels, or as many principal components if there are more
+# (a number), as many components as fit the block rows ("auto"), or always the channels (None)
 EMERGENCY_DAMPING = 0.03  # damping ratio below which an electromechanical mode is an emergency
 ALERT_DAMPING = 0.07  # ... and an alert
 
@@ -96,6 +109,7 @@ class N4SIDModule(Module):
         max_gap=MAX_GAP,
         max_missing_frac=MAX_MISSING_FRAC,
         min_channels=MIN_CHANNELS,
+        n_components=N_COMPONENTS,
     ):
         super().__init__()
         self.window_s = window_s
@@ -105,6 +119,7 @@ class N4SIDModule(Module):
         self.max_gap = max_gap
         self.max_missing_frac = max_missing_frac
         self.min_channels = min_channels
+        self.n_components = n_components
         self.parameters = {
             "window_s": window_s,
             "eval_freq": eval_freq,
@@ -113,6 +128,7 @@ class N4SIDModule(Module):
             "max_gap": max_gap,
             "max_missing_frac": max_missing_frac,
             "min_channels": min_channels,
+            "n_components": n_components,
         }
         self.reset()
 
@@ -169,7 +185,9 @@ class N4SIDModule(Module):
         if used.sum() < self.min_channels:
             return None
 
-        sid = n4sid(y, self._dt, sys_order=self.sys_order, num_block_rows=self.num_block_rows)
+        sid = n4sid(
+            y, self._dt, sys_order=self.sys_order, num_block_rows=self.num_block_rows, n_components=self.n_components
+        )
         self.status = status_of(sid["damping"], sid["em_idx"])
         shapes = sid["mode_shapes"]
         modes = [
