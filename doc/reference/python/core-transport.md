@@ -15,6 +15,10 @@ one process or over Kafka between processes.
 
 ## The Kafka topic catalogue
 
+<!---
+The kafka/index and other page related to this are automatically generated from /doc/kafka/catalogue.json.
+-->
+
 What the pipelines put on a broker, as one generated document; the
 [Kafka topics](../kafka/index.md) pages render it.
 
