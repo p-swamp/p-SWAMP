@@ -3,6 +3,10 @@
 #   on them) and `results` (its modules' results), which always run but without this
 #   file write to a scratch folder that a restart of the container empties. With it, the
 #   alarm list survives a restart;
+# - a recorder of the live grid's frames, `frames`, which the grid monitor reads a past
+#   window from (GET /api/time-window/history). GRID_MONITOR_SOURCES replaces the
+#   pipeline file's sources, so it lists them all again: keep it in step with
+#   pipelines/grid-monitor.toml (the file's settings of `records` and `results` still apply);
 # - a recorder of the synthetic live feed, added as a source of the PMU test streamer.
 # Each recorder keeps its files in a subfolder named after itself. Without this file
 # the stack keeps nothing past the container.
@@ -18,6 +22,12 @@ services:
       # The grid monitor's recorders (pipelines/grid-monitor.toml): only where they write.
       RECORDS_DIR: "/data/recordings"
       RESULTS_DIR: "/data/recordings"
+      GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,records:recorder,results:recorder,frames:recorder"
+      FRAMES_DIR: "/data/recordings"
+      FRAMES_FEED: "rtsim"
+      FRAMES_ROLL_HOURS: "1"
+      # Nordic44's frames are a few hundred MB an hour: the oldest hours go past this.
+      FRAMES_MAX_BYTES: "2147483648"
       PMU_TEST_STREAMER_SOURCES: "sample:sample-replay,live:live-synthetic,remote:remote-history,recorded:recorder"
       RECORDED_DIR: "/data/recordings"
       RECORDED_FEED: "live"

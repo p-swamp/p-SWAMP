@@ -74,6 +74,10 @@ FRAME_BACKLOG = 500
 STREAMING_WITHIN = 2.0
 #: The pipeline's source that keeps the alarms and the operators' actions (``pipelines/grid-monitor.toml``).
 RECORDS = "records"
+#: The pipeline's source that holds the grid's frames, for a past time (ADR-019): a recorder fed by
+#: the simulation, ``PmuFrame`` in its ``MESSAGES``. Opt-in, as a recorder of frames is
+#: (``docker-compose.recording.yml``): without it the monitor has no past measurements.
+FRAMES = "frames"
 #: The topics it keeps that make up the alarm list.
 ALARM_TOPICS = (AlarmMessage.topic_name(), AlarmAction.topic_name())
 #: How far back the alarm list is restored from ``RECORDS`` when the server starts; older alarms
@@ -103,6 +107,15 @@ class _Status:
     status: str
     t: float
     received_at: float
+
+
+def history_source(name: str):
+    """The pipeline's source ``name`` (``RECORDS``, ``FRAMES``), built alone as a reader, not a run;
+    ``None`` when the pipeline has none of that name."""
+    try:
+        return PIPELINE.sources.build(name)  # type: ignore[attr-defined]
+    except (KeyError, AttributeError):
+        return None
 
 
 class LiveGrid:
@@ -244,10 +257,7 @@ class LiveGrid:
 
     def _records(self):
         """The pipeline's recorder of alarms, as a reader; ``None`` when the pipeline has none."""
-        try:
-            return PIPELINE.sources.build(RECORDS)  # type: ignore[attr-defined]
-        except (KeyError, AttributeError):
-            return None
+        return history_source(RECORDS)
 
     async def restore(self) -> int:
         """Replay the alarms and actions ``RECORDS`` kept over the last ``RESTORE_HOURS`` into the list

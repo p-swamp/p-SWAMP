@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from pswamp_models.pmu import PmuFrame, PmuHeader
-from pswamp_web.wire import Channel
+from pswamp_web.wire import Channel, channel_key
 
 #: Short names for the measurements the live simulation carries, for a channel's label.
 MEASUREMENT_LABELS = {
@@ -31,7 +31,12 @@ def describe(header: PmuHeader) -> list[Channel]:
         what = MEASUREMENT_LABELS.get(measurement, measurement)
         if channel not in ("V", "f"):
             what = f"{channel} {what.removeprefix('I ')}"
-        channels.append(Channel(idx=idx, station=station, channel=channel, measurement=measurement, label=f"{station} {what}"))
+        channels.append(
+            Channel(
+                idx=idx, station=station, channel=channel, measurement=measurement, label=f"{station} {what}",
+                key=channel_key(station, channel, measurement),
+            )
+        )
     return channels
 
 

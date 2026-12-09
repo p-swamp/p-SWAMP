@@ -545,6 +545,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/time-window/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description Some channels over a past window, read from the pipeline's recorder of frames: every frame
+         *     when the window holds no more than ``points``, otherwise each bucket's least and greatest value
+         *     (see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would
+         *     be over a million numbers; 422 for a window that is not one, or a key that is not a key.
+         */
+        get: operations["time_window_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/time-window/resync": {
         parameters: {
             query?: never;
@@ -818,6 +841,11 @@ export interface components {
             channel: string;
             /** Idx */
             idx: number;
+            /**
+             * Key
+             * @description The column by what it is, `station|channel|measurement`: unlike `idx`, it stays the same when the layout changes, so it is how a past window is asked for.
+             */
+            key: string;
             /** Label */
             label: string;
             /** Measurement */
@@ -2536,6 +2564,62 @@ export interface components {
             open: boolean;
         };
         /**
+         * TimeWindowHistory
+         * @description Body of ``GET /api/time-window/history``: some channels over a past window.
+         *
+         *     At most ``points`` long, whatever the window. When the window holds no more frames than that,
+         *     every frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of
+         *     ``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in
+         *     ``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a
+         *     frame's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per
+         *     channel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the
+         *     layout recorded then); a gap in time is a gap in ``t``.
+         */
+        TimeWindowHistory: {
+            /**
+             * Bucket S
+             * @description Seconds per bucket; null: every frame, in `series`.
+             */
+            bucket_s: number | null;
+            /**
+             * Channels
+             * @description The channels' keys, as asked for.
+             */
+            channels: string[];
+            /**
+             * End
+             * @description The window's end, epoch seconds, exclusive.
+             */
+            end: number;
+            /**
+             * High
+             * @description Each bucket's greatest value; null at full rate.
+             */
+            high?: (number | null)[][] | null;
+            /**
+             * Low
+             * @description Each bucket's least value; null at full rate.
+             */
+            low?: (number | null)[][] | null;
+            /**
+             * Missing
+             * @description The keys asked for that no layout recorded in the window has.
+             */
+            missing?: string[];
+            /**
+             * Series
+             * @description Every frame's value; null when thinned.
+             */
+            series?: (number | null)[][] | null;
+            /**
+             * Start
+             * @description The window's start, epoch seconds.
+             */
+            start: number;
+            /** T */
+            t: (number | null)[];
+        };
+        /**
          * TimeWindowSlice
          * @description A slice of the client's measurement window.
          *
@@ -3638,6 +3722,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+        };
+    };
+    time_window_history: {
+        parameters: {
+            query: {
+                /** @description From this instant, with a time zone. */
+                start: string;
+                /** @description Until this instant, exclusive, with a time zone. */
+                end: string;
+                /** @description The channels, by their `key` (GET /channels). */
+                channels: string[];
+                /** @description The most points per channel: about the chart's width. */
+                points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeWindowHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

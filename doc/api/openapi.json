@@ -401,6 +401,11 @@
             "title": "Idx",
             "type": "integer"
           },
+          "key": {
+            "description": "The column by what it is, `station|channel|measurement`: unlike `idx`, it stays the same when the layout changes, so it is how a past window is asked for.",
+            "title": "Key",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -419,7 +424,8 @@
           "station",
           "channel",
           "measurement",
-          "label"
+          "label",
+          "key"
         ],
         "title": "Channel",
         "type": "object"
@@ -3669,6 +3675,147 @@
         "title": "SwitchBody",
         "type": "object"
       },
+      "TimeWindowHistory": {
+        "description": "Body of ``GET /api/time-window/history``: some channels over a past window.\n\nAt most ``points`` long, whatever the window. When the window holds no more frames than that,\nevery frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of\n``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in\n``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a\nframe's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per\nchannel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the\nlayout recorded then); a gap in time is a gap in ``t``.",
+        "properties": {
+          "bucket_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds per bucket; null: every frame, in `series`.",
+            "title": "Bucket S"
+          },
+          "channels": {
+            "description": "The channels' keys, as asked for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "end": {
+            "description": "The window's end, epoch seconds, exclusive.",
+            "title": "End",
+            "type": "number"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each bucket's greatest value; null at full rate.",
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each bucket's least value; null at full rate.",
+            "title": "Low"
+          },
+          "missing": {
+            "description": "The keys asked for that no layout recorded in the window has.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every frame's value; null when thinned.",
+            "title": "Series"
+          },
+          "start": {
+            "description": "The window's start, epoch seconds.",
+            "title": "Start",
+            "type": "number"
+          },
+          "t": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "T",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "channels",
+          "bucket_s",
+          "t"
+        ],
+        "title": "TimeWindowHistory",
+        "type": "object"
+      },
       "TimeWindowSlice": {
         "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\".",
         "properties": {
@@ -5255,6 +5402,92 @@
           }
         },
         "summary": "List Channels",
+        "tags": [
+          "time-window"
+        ]
+      }
+    },
+    "/api/time-window/history": {
+      "get": {
+        "description": "Some channels over a past window, read from the pipeline's recorder of frames: every frame\nwhen the window holds no more than ``points``, otherwise each bucket's least and greatest value\n(see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would\nbe over a million numbers; 422 for a window that is not one, or a key that is not a key.",
+        "operationId": "time_window_history",
+        "parameters": [
+          {
+            "description": "From this instant, with a time zone.",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "From this instant, with a time zone.",
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Until this instant, exclusive, with a time zone.",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "Until this instant, exclusive, with a time zone.",
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channels, by their `key` (GET /channels).",
+            "in": "query",
+            "name": "channels",
+            "required": true,
+            "schema": {
+              "description": "The channels, by their `key` (GET /channels).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Channels",
+              "type": "array"
+            }
+          },
+          {
+            "description": "The most points per channel: about the chart's width.",
+            "in": "query",
+            "name": "points",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "description": "The most points per channel: about the chart's width.",
+              "maximum": 20000,
+              "minimum": 1,
+              "title": "Points",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeWindowHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
         "tags": [
           "time-window"
         ]
