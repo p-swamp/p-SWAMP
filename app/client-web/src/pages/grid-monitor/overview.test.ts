@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { bandPath, contains, endsAtNow, envelope, overviewSpan } from './overview.ts'
+import { bandPath, contains, envelope, overviewSpan, spanEnd } from './overview.ts'
 
 const NOW = 10_000
 
@@ -45,9 +45,9 @@ test('the path runs along the highs and back along the lows, inside the box', ()
 })
 
 test('a span cut short by now grows; one that ended does not', () => {
-  assert.ok(endsAtNow(9000, { t_start: 8000, t_end: null }, NOW)) // an open alarm
-  assert.ok(endsAtNow(9900, null, NOW)) // the playhead near the present
-  assert.ok(endsAtNow(9000, { t_start: 8000, t_end: 9950 }, NOW)) // ended, but its margin is still to come
-  assert.ok(!endsAtNow(5000, { t_start: 4000, t_end: 4300 }, NOW))
-  assert.ok(!endsAtNow(5000, null, NOW))
+  assert.ok(spanEnd(9000, { t_start: 8000, t_end: null }) >= NOW) // an open alarm
+  assert.ok(spanEnd(9900, null) >= NOW) // the playhead near the present
+  assert.ok(spanEnd(9000, { t_start: 8000, t_end: 9950 }) >= NOW) // ended, but its margin is still to come
+  assert.ok(spanEnd(5000, { t_start: 4000, t_end: 4300 }) < NOW)
+  assert.ok(spanEnd(5000, null) < NOW)
 })

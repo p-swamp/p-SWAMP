@@ -5,9 +5,10 @@ import { resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
 
 import { useIslandingData } from './islanding/islandingContext'
 import { ALARM_PARAM, useSetMonitorTime } from './monitorTime'
-import { bandPath, contains, endsAtNow, envelope, type Envelope, overviewSpan, type Span } from './overview'
+import { bandPath, contains, envelope, type Envelope, overviewSpan, type Span, spanEnd } from './overview'
 import { useChannelCatalogue } from './time-window/useChannelCatalogue'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
+import { useClock } from './useClock'
 
 /** Buckets of the overview: finer than the slider is wide on most screens, and a few KB a channel. */
 const OVERVIEW_POINTS = 600
@@ -37,24 +38,16 @@ export function TimeSlider({ at }: { at: number }) {
   const { state } = useIslandingData()
   const alarm = state?.alarms.alarms.find((each) => each.uuid === uuid) ?? null
 
-  // Moved on in steps, not every render: each new now is a new span, and a new overview fetch.
-  const [now, setNow] = useState(() => Date.now() / 1000)
   const [anchor, setAnchor] = useState(at)
+  // A span that ends at now (an open alarm, or a playhead near the present) grows while it is
+  // watched. One that ended stops, and so does the clock: an alarm that ends meanwhile says so
+  // in the live alarm list, and its span then settles a minute past its end.
+  const now = useClock(spanEnd(anchor, alarm), GROW_SECONDS)
   let span = overviewSpan(anchor, alarm, now)
   if (!alarm && !contains(span, at) && anchor !== at) {
     setAnchor(at) // the playhead left the span: move it on (a set during render, before anything is drawn)
     span = overviewSpan(at, null, now)
   }
-
-  // A span that ends at now (an open alarm, or a playhead near the present) grows while it is
-  // watched. One that ended stops, and so does the clock: an alarm that ends meanwhile says so
-  // in the live alarm list, and its span then settles a minute past its end.
-  const growing = endsAtNow(alarm ? at : anchor, alarm, now)
-  useEffect(() => {
-    if (!growing) return
-    const timer = setInterval(() => setNow(Date.now() / 1000), GROW_SECONDS * 1000)
-    return () => clearInterval(timer)
-  }, [growing])
 
   const band = useOverview(span)
   const [draft, setDraft] = useState<number | null>(null)
