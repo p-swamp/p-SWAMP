@@ -4,7 +4,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
-from pswamp_models.common import AlarmEvent, AppIdentity, recordable_models
+from pswamp_models.common import AlarmAction, AlarmEvent, AppIdentity, recordable_models
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_modules.recorder import Recorder
 from pswamp_modules.recorder import store as store_module
@@ -65,6 +65,32 @@ def test_frames_and_alarms_in_one_recorder_are_read_apart(tmp_path):
     recorder.flush()
     assert list(recorder.read()) == [frame]
     assert list(recorder.read_messages(topics=["alarm.event"])) == [alarm(1)]
+
+
+def note(i: int) -> AlarmAction:
+    return AlarmAction(
+        timestamp=T0 + timedelta(minutes=i, seconds=30), alarm_uuid=f"a{i}", type="user_message", message="seen", client_id="1"
+    )
+
+
+def test_a_recorder_of_two_classes_reads_one_while_the_other_has_none_yet(tmp_path):
+    # Each class is read by a query of its own, merged by time: on one connection, the reader
+    # of the class with no table yet dropped the other's result set (a 500 from the history).
+    recorder = Recorder(dir=tmp_path, messages="AlarmEvent,AlarmAction")
+    events = [alarm(i) for i in range(3)]
+    for each in events:
+        recorder.run(each)
+    recorder.flush()
+    assert list(recorder.read_messages()) == events
+
+
+def test_two_classes_in_one_segment_are_read_back_interleaved_by_time(tmp_path):
+    recorder = Recorder(dir=tmp_path, messages="AlarmEvent,AlarmAction")
+    written = [m for i in range(3) for m in (alarm(i), note(i))]
+    for each in written:
+        recorder.run(each)
+    recorder.flush()
+    assert list(recorder.read_messages()) == written
 
 
 def test_a_segment_last_written_longer_ago_than_max_age_goes(tmp_path):
