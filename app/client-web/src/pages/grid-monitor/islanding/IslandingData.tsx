@@ -1,6 +1,10 @@
 import { useMemo, type ReactNode } from 'react'
 
+import type { Wire } from '@/api/wire'
+import { ISLANDING_API_PATH } from '@/lib/servers'
+
 import { useMonitorTime } from '../monitorTime'
+import { usePastState } from '../usePastState'
 import { IslandingContext } from './islandingContext'
 import { useIslandingSocket } from './useIslandingSocket'
 
@@ -13,12 +17,24 @@ import { useIslandingSocket } from './useIslandingSocket'
  * that actually call `useIslandingData()` update. Hoisting the hook up into the
  * dashboard instead would re-render every panel at the sum of all four sockets'
  * rates.
+ *
+ * At a past time the assessment is the one in force then
+ * (`GET /api/islanding/past`), and the alarm list stays live: it is what an
+ * operator acts on now. So the status is the socket's, which the alarm list
+ * needs, either way.
  */
 export function IslandingData({ children }: { children: ReactNode }) {
-  const { state, status, connected, acknowledge, silence, annotate } = useIslandingSocket()
-  // Only live is implemented: the socket is the source. Another time picks
-  // another source here, and the panels beneath read it the same way.
+  const live = useIslandingSocket()
+  const { status, connected, acknowledge, silence, annotate } = live
   const time = useMonitorTime()
+  const past = usePastState<Wire['IslandingPast']>(ISLANDING_API_PATH, time)
+  const state = useMemo(
+    () =>
+      time.mode === 'past' && live.state
+        ? { ...live.state, islanding: past.state?.islanding ?? null }
+        : live.state,
+    [time.mode, live.state, past.state],
+  )
   const value = useMemo(
     () => ({ state, status, connected, acknowledge, silence, annotate, time }),
     [state, status, connected, acknowledge, silence, annotate, time],

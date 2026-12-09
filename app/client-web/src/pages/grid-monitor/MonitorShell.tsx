@@ -62,7 +62,8 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * Above them all is the time the monitor shows (`MonitorTimeData`), read from
  * the URL so that it survives a move between dashboards: live, or a past
  * instant (`MonitorTimeBar` shows which, and moves it). The providers are where
- * a time picks its source; so far only the measurement window reads the past.
+ * a time picks its source, and each reads the past but the alarm list and the
+ * modules' statuses.
  *
  * The map draws the base grid plus the overlay the active dashboard publishes
  * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,
