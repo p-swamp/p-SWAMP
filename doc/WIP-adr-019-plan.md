@@ -63,15 +63,83 @@ stacked on step 1. What they settled is below.
   `GET /api/islanding/alarms/history?start&end`, a pydantic reply, in the
   contract.
 
-**5. The shell's past time (with the GUI's author).** Next. Settle first, with
-the GUI's author, whether a provider fetches a window or plays the past over a
-socket; a fetch for the time window and islanding is the simplest start.
+**5. The shell's past time.** In progress (on `feat/adr-019-grid-monitor-records`).
+- **Done, to be tried: the frames endpoint.** `GET /api/time-window/history?start&end&channels&points`
+  reads the pipeline's source `frames` (a recorder fed by `rtsim`, opt-in in
+  `docker-compose.recording.yml`; 404 without it). Channels are asked for by a
+  new `Channel.key`, `station|channel|measurement`, since a column's index moves
+  when the simulation rebuilds its model. The reply (`TimeWindowHistory`) is
+  `series` at full rate, or `low`/`high` per bucket of `bucket_s`; `missing`
+  lists keys no recorded layout has. The thinning is the recorder's
+  (`read_envelope`), in DuckDB. Caps: `points` ≤ 20,000, and points × channels
+  × 2 ≤ 1,000,000 (413). Not done: a source without `read_envelope` (a
+  `remote-history`) gets 501.
+- **Done, to be tried: `MonitorTime` has `past`**, a playhead `at` in the URL
+  (`?time=past&at=<ISO>`). The time-window provider fetches the 30 s ending at
+  it, into the buffer the socket fills, so the frequency dock, the alarm's
+  chart, the oscillation traces and the grid view's island heights all show
+  the past with no change of their own. The shell shows `MonitorTimeBar` in the
+  past: the window, ±10 s steps, back to live, and that only the frequencies
+  are recorded yet. The alarm view's "Show the alarm's start" moves the
+  playhead to 20 s after it. The live socket stays open meanwhile.
+- **Done, to be tried: every provider reads the past.** `GET
+  /api/{islanding,line-outage,oscillations,phasors}/past?at=`, each in its
+  socket's message shape (islanding's without the alarm list:
+  `IslandingPast`), read by one client hook, `usePastState`. The server folds
+  the `results` recorder with `folds.py`, as the live follower does
+  (`grid_monitor/past.py`): the last islanding assessment of the 30 s before
+  `at`, the outage log of the hour before, the oscillation results of the
+  10 minutes before; phasors are the last frame of `frames`, coloured by the
+  islands then. The alarm list and the module statuses stay live. Each read
+  folds from scratch per playhead: cheap at these lookbacks, worth measuring
+  on Nordic44's results.
+- **Done, to be tried: the slider.** Under the time bar: a range input over
+  the open alarm's span, from a minute before its start to a minute after its
+  end (an open alarm: to now, growing), or with no alarm open ten
+  minutes before the playhead to five after, moved on when the playhead leaves
+  it. Behind it, the band of every station's frequency over the span (one
+  `history` fetch of 600 buckets, folded across channels), the alarm's start
+  and end, and the 30 s window. A drag commits on release; the keyboard
+  works. The ±10 s steps stay.
+- **Done: a span that ends at now grows** (an open alarm, or a playhead near
+  the present): every 10 s while watched, with the last band kept up while the
+  next loads. An alarm that ends meanwhile settles at a minute past its end.
+- **Open, from trying it:** reading the past at Nordic44's size is
+  unmeasured; the client has no Playwright spec for the past yet (CI's stack
+  records no frames).
 - `MonitorTime` gets `past`. The providers read a window from the recorder (the
-  recent tier) or a history source (frames). Whether that is a fetch or a socket
-  that plays is the GUI's choice. This side gives one endpoint per provider that
-  takes `start`/`end`.
+  recent tier) or a history source (frames). This side gives one endpoint per
+  provider that takes `start`/`end`.
 - The alarm view becomes the alarm's dashboard at a past time. The capture store
   is not carried over (step 2 above), so nothing has to be retired.
+- **A provider fetches a window, to start with.** This is a trial, not a
+  decision: it is tried on the time window and islanding first, and may change
+  (to a socket that plays the past, or something in between) once it has been
+  used. What follows is the first version to try.
+- **The frames are what is large; the results and alarms are not.** At 50
+  frames/s an hour is 180,000 frames: about 5 million values on the sample grid
+  (28 channels, over 100 MB as JSON), and roughly ten times that on Nordic44.
+  A module's results are about one a second (the mode bank's size is still to
+  be measured).
+- **So the frames endpoint thins what it returns.** It takes `start`, `end`,
+  `channels` and `points` (about the chart's width). When `(end − start) × 50 ≤
+  points` it returns every frame; otherwise the min and max of each time bucket,
+  so a spike stays visible. The recorder keeps a frame as `ts` and `vals
+  DOUBLE[]`, so DuckDB picks the channels and buckets them in one query and only
+  the thinned rows leave it. A reply over a fixed number of values is refused
+  (413), so a mistake is loud. An hour of 10 channels at 2,000 points is then
+  about 40,000 numbers.
+- **The alarm view makes two fetches:** an overview of the whole alarm,
+  thinned, once; and a 30 s window at full rate around the playhead (1,500
+  samples, as live), fetched again when the playhead moves, with its neighbours
+  fetched ahead if scrubbing needs it. Zooming is a narrower fetch, which
+  reaches full rate when the window is short enough.
+- **Two limits.** Only the recorder can thin today: a `remote-history` source of
+  frames needs a cap on the window, or the stored overview of ADR-019, until the
+  remote data contract has min/max decimation (step 6). And the grid monitor
+  records no frames by default (`docker-compose.recording.yml` opts in), so a
+  past time needs a source of frames configured; without one the monitor offers
+  none.
 
 **6. Older tier and scripts.** Recomputing a window off the loop and storing the
 result, the POST that imports a script's alarms, and min/max decimation in the
