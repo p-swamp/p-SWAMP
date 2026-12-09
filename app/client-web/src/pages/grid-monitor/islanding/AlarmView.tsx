@@ -32,9 +32,9 @@ const AFTER_START = 20
  *
  * Live, an alarm raised more than thirty seconds ago has scrolled out of the
  * window, so "Show the alarm's start" moves the shell's time to it: the window
- * is then read from the recording, and stepped from the shell's time bar. That
- * is Qt's time slider, as a playhead every view shares; a slider over the
- * alarm's whole span is still to come.
+ * is then read from the recording, and stepped or slid over the alarm's whole
+ * span from the shell's time bar (`TimeSlider`). That is Qt's time slider, as
+ * a playhead every view shares.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { buffer, subscribe, channels } = useTimeWindowData()
