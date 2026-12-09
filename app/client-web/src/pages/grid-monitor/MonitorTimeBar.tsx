@@ -3,6 +3,7 @@ import { HistoryIcon, RadioIcon, StepBackIcon, StepForwardIcon } from 'lucide-re
 import { Button } from '@/components/ui/button'
 
 import { useMonitorTime, useSetMonitorTime } from './monitorTime'
+import { TimeSlider } from './TimeSlider'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
 
 /** How far a step moves the playhead: a third of the window, so each step keeps some of what was shown. */
@@ -16,6 +17,10 @@ const STEP_SECONDS = 10
  * Every provider reads the past, but the alarm list and the modules' statuses
  * stay live (an operator acts on them now), and the bar says so rather than
  * letting them pass for the past.
+ *
+ * Under it, the slider over the open alarm's span (or the minutes around the
+ * playhead), with every station's frequency drawn behind it (`TimeSlider`);
+ * the steps are for moving by a few seconds.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
@@ -67,6 +72,7 @@ export function MonitorTimeBar() {
           Back to live
         </Button>
       </div>
+      <TimeSlider at={time.at} />
     </div>
   )
 }
