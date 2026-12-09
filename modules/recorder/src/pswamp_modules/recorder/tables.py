@@ -142,13 +142,22 @@ class ModelCodec(Codec[M]):
         con.executemany(f'INSERT INTO "{self.table}" VALUES ({marks})', rows)
 
     def read_entries(self, con: duckdb.DuckDBPyConnection, start: datetime | None, end: datetime | None) -> Iterator[Entry[M]]:
+        # A cursor of its own: readers of several classes are merged over one connection, and any
+        # execute on a cursor drops the result set the last one left open there.
+        cursor = con.cursor()
         try:
-            stored = {row[0] for row in con.execute(f'DESCRIBE "{self.table}"').fetchall()}
+            yield from self._read_entries(cursor, start, end)
+        finally:
+            cursor.close()
+
+    def _read_entries(self, cursor: duckdb.DuckDBPyConnection, start: datetime | None, end: datetime | None) -> Iterator[Entry[M]]:
+        try:
+            stored = {row[0] for row in cursor.execute(f'DESCRIBE "{self.table}"').fetchall()}
         except duckdb.CatalogException:  # nothing of this class in the segment, or not made yet
             return
         names = [name for name in self.fields if name in stored]  # a model that gained a field still reads an older segment
         selected = ", ".join(f'"{name}"' for name in names)
-        cursor = con.execute(
+        cursor.execute(
             f'SELECT ts, arrived, {selected} FROM "{self.table}" '
             "WHERE (? IS NULL OR ts >= ?) AND (? IS NULL OR ts < ?) ORDER BY ts",
             [naive(start) if start else None] * 2 + [naive(end) if end else None] * 2,
