@@ -11,6 +11,7 @@ import logging
 import threading
 import time
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -19,9 +20,32 @@ from pswamp_models.common import DataModel
 from pswamp_models.pmu import PmuFrame
 
 from . import codecs
-from .codecs import Codec, Entry, FrameCodec
+from .codecs import Codec, Entry, FrameCodec, epoch_us
 
-__all__ = ["Store"]
+__all__ = ["Column", "Envelope", "Store"]
+
+#: A column of the frames, by its labels: ``(station, channel, measurement)``. Its index is no use
+#: across a window, since a new layout (the simulation rebuilt its model) moves it.
+Column = tuple[str, str, str]
+
+
+@dataclass(frozen=True)
+class Envelope:
+    """Some columns of the frames over a window, thinned to at most a number of points.
+
+    Column-major: ``low[i]`` and ``high[i]`` are column ``i``'s, parallel to ``times``. At full rate
+    (``bucket`` is ``None``) there is one point per frame and ``low`` *is* ``high``; thinned, one point
+    per bucket of ``bucket`` seconds that holds a frame, at the bucket's start, with the least and the
+    greatest value in it. ``None`` where a column has no value (not in that layout, NaN, or missing)."""
+
+    #: Epoch seconds: a frame's timestamp, or a bucket's start.
+    times: list[float]
+    low: list[list[float | None]]
+    high: list[list[float | None]]
+    #: Seconds per bucket; ``None``: every frame.
+    bucket: float | None
+    #: Per column: whether any layout of the window has it.
+    found: list[bool]
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +257,72 @@ class Store:
                     yield entry.message
             finally:
                 con.close()
+
+    def read_envelope(self, start: datetime, end: datetime, columns: Sequence[Column], points: int) -> Envelope:
+        """``columns`` of the frames with ``start <= timestamp < end``: every frame when the window holds
+        no more than ``points`` of them at the fastest rate it was recorded at, otherwise the least and
+        greatest value of each of ``points`` equal buckets, computed by DuckDB as it reads (see
+        ``Envelope``). The reply is at most ``points`` long either way, whatever the window."""
+        if points < 1:
+            raise ValueError("points must be at least 1")
+        if end <= start:
+            raise ValueError("end must be after start")
+        self.flush()
+        codec = self.codecs.get(PmuFrame)
+        found = [False] * len(columns)
+        if not isinstance(codec, FrameCodec):
+            return Envelope([], [[] for _ in columns], [[] for _ in columns], None, found)
+        # Each segment's layouts first: the fastest rate decides between every frame and buckets.
+        plans: list[tuple[Path, str, list[int | None]]] = []
+        rate = 0.0
+        for segment in self.segments():
+            con = self._open(segment)
+            if con is None:
+                continue
+            try:
+                for layout, header in codec.layouts(con).items():
+                    where = {key: i for i, key in enumerate(zip(header.station, header.channel, header.measurement))}
+                    positions = [where.get(tuple(column)) for column in columns]
+                    found = [was or p is not None for was, p in zip(found, positions)]
+                    plans.append((segment, layout, positions))
+                    rate = max(rate, header.data_rate)
+            finally:
+                con.close()
+        span_us = epoch_us(end) - epoch_us(start)
+        thinned = rate > 0 and span_us * rate / 1e6 > points
+        bucket_us = -(-span_us // points) if thinned else None  # rounded up: never more than ``points`` buckets
+        rows: list[tuple] = []
+        for segment, layout, positions in plans:
+            con = self._open(segment)
+            if con is None:
+                continue
+            try:
+                rows += codec.read_columns(con, layout, positions, start, end, bucket_us)
+            except duckdb.CatalogException:  # made, and its table not yet
+                continue
+            finally:
+                con.close()
+        rows.sort(key=lambda row: row[0])
+        n = len(columns)
+        if bucket_us is None:
+            times = [row[0] / 1e6 for row in rows]
+            values = [[row[1 + i] for row in rows] for i in range(n)]
+            return Envelope(times, values, values, None, found)
+        # A bucket a segment boundary cuts is in two segments' rows: fold them.
+        merged: dict[int, list[float | None]] = {}
+        for bucket, *extremes in rows:
+            held = merged.get(bucket)
+            if held is None:
+                merged[bucket] = list(extremes)
+                continue
+            for k, value in enumerate(extremes):
+                if value is not None and (held[k] is None or (value < held[k] if k % 2 == 0 else value > held[k])):
+                    held[k] = value
+        origin = epoch_us(start)
+        times = [(origin + bucket * bucket_us) / 1e6 for bucket in merged]
+        low = [[extremes[2 * i] for extremes in merged.values()] for i in range(n)]
+        high = [[extremes[2 * i + 1] for extremes in merged.values()] for i in range(n)]
+        return Envelope(times, low, high, bucket_us / 1e6, found)
 
     def bounds(self) -> tuple[datetime, datetime] | None:
         """The first and last instants of frames held, or ``None``."""
