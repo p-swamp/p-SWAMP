@@ -1,14 +1,23 @@
-# Opt-in recording (ADR-018): add the recorder as a source of the PMU test streamer,
-# recording the synthetic live feed into a named volume. Without this file the stack
-# keeps nothing, as before.
+# Opt-in recording (ADR-018, ADR-019), into one named volume:
+# - the grid monitor's two recorders, `records` (its alarms and the operators' actions
+#   on them) and `results` (its modules' results), which always run but without this
+#   file write to a scratch folder that a restart of the container empties. With it, the
+#   alarm list survives a restart;
+# - a recorder of the synthetic live feed, added as a source of the PMU test streamer.
+# Each recorder keeps its files in a subfolder named after itself. Without this file
+# the stack keeps nothing past the container.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.recording.yml up --build
 #
 # Pick `recorded` in the streamer's source list to play back what it holds. The
-# volume survives `down`; `docker compose ... down -v` deletes the recordings.
+# volume survives `down`; `docker compose ... down -v` deletes the recordings and
+# the grid monitor's records.
 services:
   server:
     environment:
+      # The grid monitor's recorders (pipelines/grid-monitor.toml): only where they write.
+      RECORDS_DIR: "/data/recordings"
+      RESULTS_DIR: "/data/recordings"
       PMU_TEST_STREAMER_SOURCES: "sample:sample-replay,live:live-synthetic,remote:remote-history,recorded:recorder"
       RECORDED_DIR: "/data/recordings"
       RECORDED_FEED: "live"

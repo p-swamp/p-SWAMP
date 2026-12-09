@@ -17,7 +17,7 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
 
 ## Steps
 
-**1. The recorder keeps records (branch `feat/adr-019-alarm-records`).**
+**1. The recorder keeps records (branch `feat/adr-019-alarm-records`).** Done.
 - `AlarmEvent.recordable = True`.
 - `MAX_AGE_DAYS`: a segment last written longer ago goes. It is swept also while
   nothing is written, since a recorder of alarms can be quiet for days.
@@ -29,15 +29,15 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   `MESSAGES` and `MAX_AGE_DAYS`. That needs no rewriting of segments to drop one
   table. If the ADR agrees, its consequence line can say so.
 
-**2. An operator's action is a message.**
+**2. An operator's action is a message.** Done, without `origin`.
 - Carry over `AlarmAction` (`7babfb7`) and publishing it on the live run
   (`0784865`, `LIVE.act`). In `live.py`, the action is applied in the same
   fold as an `AlarmEvent`. `AlarmAction` is `recordable = True`.
 - `AlarmEvent.origin` (live run, or an offline run with its id and who started
   it), optional within `v1`, as ADR-020 expects. It can wait for step 6 if
-  nothing reads it before.
+  nothing reads it before. Deferred to step 6: nothing reads it yet.
 
-**3. The grid monitor always runs a recorder of records.**
+**3. The grid monitor always runs a recorder of records.** Done.
 - A pipeline file cannot give a source settings today; they come only from the
   environment. Either `[[sources]]` gets a `settings` table (the environment
   still overrides), or `DIR` gets a default. Prefer the first: it is a decision
@@ -49,7 +49,10 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   mounted", and the recorder's paragraph changes with it. ADR-018 is amended by
   ADR-019 here.
 
-**4. The alarm list survives a restart.**
+**4. The alarm list survives a restart.** Done.
+
+Steps 2 to 4 are one pull request (branch `feat/adr-019-grid-monitor-records`),
+stacked on step 1. What they settled is below.
 - At start, `LiveGrid` replays `read_messages(cutoff, ["alarm.event",
   "alarm.action"])` into a fresh `AlarmStore`, before it follows the run. It runs
   off the loop, since it is a DuckDB read.
@@ -60,7 +63,9 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   `GET /api/islanding/alarms/history?start&end`, a pydantic reply, in the
   contract.
 
-**5. The shell's past time (with the GUI's author).**
+**5. The shell's past time (with the GUI's author).** Next. Settle first, with
+the GUI's author, whether a provider fetches a window or plays the past over a
+socket; a fetch for the time window and islanding is the simplest start.
 - `MonitorTime` gets `past`. The providers read a window from the recorder (the
   recent tier) or a history source (frames). Whether that is a fetch or a socket
   that plays is the GUI's choice. This side gives one endpoint per provider that
@@ -73,14 +78,11 @@ result, the POST that imports a script's alarms, and min/max decimation in the
 remote data contract. Each is its own pull request, and the last is a change to
 the contract.
 
-## The prototype of steps 2 to 4
+## What steps 2 to 4 settled
 
-Branch `proto/adr-019-grid-monitor` (local): the GUI stack (`gui-5`) with
-the recorder and step 1 merged in, then the prototype in four commits
-(`603c198`..`80e6301`), which apply cleanly on top of step 1 on `main`; the
-contract needs regenerating there. Every test passes, and an alarm and an
-operator's note raised under one server come back under the next
-(`test_grid_monitor_records.py`). What it settled, beyond the steps above:
+They were prototyped on the GUI stack before it was merged (branch
+`proto/adr-019-grid-monitor`, local, to be deleted), then carried onto step 1
+by cherry-pick. Beyond the steps above:
 
 - **A pipeline file gives a source settings**: `[sources.settings]`, written as
   the environment writes them (a list is a list), refused when the source does
@@ -89,10 +91,13 @@ operator's note raised under one server come back under the next
   not a run (the server reading `records`).
 - **`DIR` defaults to `<tempdir>/pswamp-recorder`**, so the grid monitor records
   in every deployment with no compose or k8s edit (`/tmp` is writable in the
-  pod). A volume is a deployment's `RECORDS_DIR`/`RESULTS_DIR`.
+  pod). A volume is a deployment's `RECORDS_DIR`/`RESULTS_DIR`;
+  `docker-compose.recording.yml` points both at its volume. Each recorder writes
+  in a subfolder named after itself, so they can share one.
 - **`grid-monitor.toml` has two recorders on `rtsim`**: `records` (alarm events
   and actions, 365 days, a segment a day) and `results` (the four modules'
-  results, 30 days).
+  results, 30 days). Two, not one with an age per topic, which is how this
+  settles the ADR's "retention by age, separately per topic".
 - **Dashboards come from the pipeline file**, by its modules' output classes, at
   start. A restored alarm has its dashboard before its module speaks, with no
   read of the recorded results. A module that is recorded but no longer in the
@@ -101,8 +106,8 @@ operator's note raised under one server come back under the next
 - **A restored open alarm is cleared when its module is next heard**, as for a
   module restarted under a running server ("Alarm cleared: the server was
   restarted."). That clearing is made by the server, not published, so it is
-  not recorded: after another restart the alarm opens and clears again. To
-  settle: publish it as an `AlarmEvent` of the server's, or accept it.
+  not recorded: after another restart the alarm opens and clears again.
+  Accepted for now.
 - **`AlarmStore` is fed messages only** (`event`, `act`) and applies an event
   it already holds once, so restoring can overlap the live run. The follower
   subscribes before it restores.
@@ -113,8 +118,7 @@ operator's note raised under one server come back under the next
   both (`pswamp_web__wire__AlarmEvent`), and the client used neither. The
   contract merge ignores a `"default": null` that FastAPI leaves out of a
   reply's schema and pydantic writes in the socket's.
-- **Not in it:** `origin`, the shell's past time, any client change, the AGENTS.md
-  rewrite of "persists nothing", the ADR edits.
+- **Not in it:** `origin`, the shell's past time, any client change.
 
 ## Alignment with the GUI
 
