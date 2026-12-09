@@ -14,6 +14,15 @@ export const BEFORE_PLAYHEAD = 600
 export const AFTER_PLAYHEAD = 300
 
 /**
+ * Where the slider's span would end were now no limit: a minute past an open
+ * alarm's end (an alarm not yet over has none), otherwise `AFTER_PLAYHEAD`
+ * past the playhead. While now has not reached it, the span grows.
+ */
+export function spanEnd(at: number, alarm: { t_start: number; t_end: number | null } | null): number {
+  return alarm ? (alarm.t_end ?? Infinity) + ALARM_MARGIN : at + AFTER_PLAYHEAD
+}
+
+/**
  * The span the slider covers. An open alarm's, from `ALARM_MARGIN` before its
  * start to as long after its end (an alarm not yet over ends at `now`);
  * otherwise around the playhead. Never past `now`, where nothing is recorded.
@@ -23,23 +32,8 @@ export function overviewSpan(
   alarm: { t_start: number; t_end: number | null } | null,
   now: number,
 ): Span {
-  const span = alarm
-    ? { start: alarm.t_start - ALARM_MARGIN, end: (alarm.t_end ?? now) + ALARM_MARGIN }
-    : { start: at - BEFORE_PLAYHEAD, end: at + AFTER_PLAYHEAD }
-  return { start: span.start, end: Math.max(Math.min(span.end, now), span.start + 1) }
-}
-
-/**
- * Whether the span is cut short by `now`: an open alarm, or a playhead near the
- * present. Such a span grows as time passes, so the slider refreshes it.
- */
-export function endsAtNow(
-  at: number,
-  alarm: { t_start: number; t_end: number | null } | null,
-  now: number,
-): boolean {
-  const end = alarm ? (alarm.t_end ?? Infinity) + ALARM_MARGIN : at + AFTER_PLAYHEAD
-  return end >= now
+  const start = alarm ? alarm.t_start - ALARM_MARGIN : at - BEFORE_PLAYHEAD
+  return { start, end: Math.max(Math.min(spanEnd(at, alarm), now), start + 1) }
 }
 
 /** Whether `at` lies in `span`. */
