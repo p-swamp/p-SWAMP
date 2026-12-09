@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useMemo } from 'react'
 
 import { useMonitorTime } from '../monitorTime'
 import { TimeWindowContext } from './timeWindowContext'
+import { useTimeWindowHistory } from './useTimeWindowHistory'
 import { useTimeWindowSocket } from './useTimeWindowSocket'
 
 /**
@@ -19,6 +20,11 @@ import { useTimeWindowSocket } from './useTimeWindowSocket'
  * default, so the selection is asked for whenever what is shown is not every
  * channel of `measurement` in the catalogue — which also makes it
  * self-correcting, with nothing to remember.
+ *
+ * At a past time (`useMonitorTime`) it provides the window ending at the
+ * playhead instead, fetched from the recording (`useTimeWindowHistory`), in
+ * the same shape: the views read the one or the other without knowing. The
+ * socket stays open meanwhile, so going back to live is immediate.
  */
 export function TimeWindowData({
   measurement,
@@ -27,42 +33,45 @@ export function TimeWindowData({
   measurement: string
   children: ReactNode
 }) {
-  const socket = useTimeWindowSocket()
-  const { buffer, subscribe, channels, samplingRate, catalogue, status, connected } = socket
-  const { selectChannels, selectMeasurement } = socket
+  const live = useTimeWindowSocket()
+  const { channels, catalogue, connected, selectChannels, selectMeasurement } = live
 
-  const wanted = useMemo(
-    () => catalogue.filter((channel) => channel.measurement === measurement).map((channel) => channel.idx),
+  const wantedChannels = useMemo(
+    () => catalogue.filter((channel) => channel.measurement === measurement),
     [catalogue, measurement],
   )
-  const ready =
+  const wanted = useMemo(() => wantedChannels.map((channel) => channel.idx), [wantedChannels])
+  const liveReady =
     connected &&
     wanted.length > 0 &&
     channels.length === wanted.length &&
     channels.every((channel, i) => channel.idx === wanted[i])
 
   useEffect(() => {
-    if (connected && channels.length > 0 && wanted.length > 0 && !ready) {
+    if (connected && channels.length > 0 && wanted.length > 0 && !liveReady) {
       selectMeasurement(measurement)
     }
-  }, [connected, channels, wanted, ready, measurement, selectMeasurement])
+  }, [connected, channels, wanted, liveReady, measurement, selectMeasurement])
 
   const time = useMonitorTime()
+  const past = useTimeWindowHistory(time, wantedChannels)
+  const source = time.mode === 'past' ? past : live
+  const ready = time.mode === 'past' ? past.connected : liveReady
   const value = useMemo(
     () => ({
-      buffer,
-      subscribe,
-      channels,
-      samplingRate,
+      buffer: source.buffer,
+      subscribe: source.subscribe,
+      channels: source.channels,
+      samplingRate: source.samplingRate,
       catalogue,
-      status,
-      connected,
+      status: source.status,
+      connected: source.connected,
       selectChannels,
       selectMeasurement,
       ready,
       time,
     }),
-    [buffer, subscribe, channels, samplingRate, catalogue, status, connected, selectChannels, selectMeasurement, ready, time],
+    [source.buffer, source.subscribe, source.channels, source.samplingRate, catalogue, source.status, source.connected, selectChannels, selectMeasurement, ready, time],
   )
   return <TimeWindowContext value={value}>{children}</TimeWindowContext>
 }

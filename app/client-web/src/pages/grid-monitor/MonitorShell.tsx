@@ -12,6 +12,7 @@ import {
 } from './dashboardPlacement'
 import { ALARM_PARAM } from './monitorTime'
 
+import { MonitorTimeBar } from './MonitorTimeBar'
 import { MonitorTimeData } from './MonitorTimeData'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
 import { GridViewPanel } from './grid-view/GridViewPanel'
@@ -64,8 +65,10 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  *
  * Above them all are the player (`PlayerData`), which holds this browser's run
  * on the server, and the time the monitor shows (`MonitorTimeData`): a replay
- * while the player is on a history, else the time in the URL (live, so far),
- * which survives a move between dashboards.
+ * while the player is on a history, else the time in the URL, so that it
+ * survives a move between dashboards: live, or a past instant (`MonitorTimeBar`
+ * shows which, and moves it). The providers are where a time picks its source;
+ * so far only the measurement window reads the past.
  *
  * The map draws the base grid plus the overlay the active dashboard publishes
  * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,
@@ -92,6 +95,8 @@ export function MonitorShell() {
                       everything scrolls inside its own dock. Below that there is no
                       room for a window, so the docks stack and the page scrolls. */}
                   <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
+                    <MonitorTimeBar />
+
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
                       {/* The map, and the dashboard under or beside it. The
                           alarm list that opens an alarm stays where it was, in
