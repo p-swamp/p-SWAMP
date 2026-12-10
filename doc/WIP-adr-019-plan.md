@@ -80,7 +80,7 @@ stacked on step 1. What they settled is below.
   chart, the oscillation traces and the grid view's island heights all show
   the past with no change of their own. The shell shows `MonitorTimeBar` in the
   past: the window, ±10 s steps, back to live, and that only the frequencies
-  are recorded yet. The alarm view's "Show the alarm's start" moves the
+  are recorded yet. The alarm dock's "Show details" moves the
   playhead to 20 s after it. The live socket stays open meanwhile.
 - **Done, to be tried: every provider reads the past.** `GET
   /api/{islanding,line-outage,oscillations,phasors}/past?at=`, each in its
@@ -116,7 +116,7 @@ stacked on step 1. What they settled is below.
   where both have a time, live wins, and a stretch neither has is drawn as a
   gap. Once the alarm is over the window settles a minute past its end. With
   no `frames` recorder the chart says so and shows the live 30 s. The
-  playhead stays for the detail: "Show the alarm's start".
+  playhead stays for the detail: "Show details".
 - **Open, from trying it:** reading the past at Nordic44's size is
   unmeasured; the client has no Playwright spec for the past yet (CI's stack
   records no frames).

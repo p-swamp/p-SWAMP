@@ -94,9 +94,9 @@ function ModeDashboard() {
           />
         )}
       />
+      <GroupTracesPanel groups={groups} alarm={alarm} />
       <OscillationsPanel selected={selected} onSelect={setPicked} />
       <ModeShapePanel mode={selected} groups={groups} />
-      <GroupTracesPanel groups={groups} alarm={alarm} />
     </DashboardGrid>
   )
 }

@@ -1,9 +1,8 @@
 import { useCallback, useMemo } from 'react'
-import { HistoryIcon, LayersIcon } from 'lucide-react'
+import { LayersIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-import { useMonitorTime, useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { alarmMarkers } from '../time-window/alarmWindow'
@@ -15,8 +14,6 @@ import type { Alarm } from './useIslandingSocket'
 
 // A constant: the height is a dependency of the effect that builds the plot.
 const CHART_HEIGHT = 208
-/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
-const AFTER_START = 20
 
 /**
  * The view that goes with an alarm — the right-hand side of the Qt
@@ -34,18 +31,17 @@ const AFTER_START = 20
  *
  * Live, the traces run from a minute before the alarm to now, and grow while
  * it lasts (`useAlarmWindow`): what the live window no longer holds read from
- * the recording, thinned, the rest live. "Show the alarm's start" moves the
- * shell's time to it instead, for the detail: the thirty seconds around a
- * playhead, at full rate, stepped and slid from the shell's time bar. There,
+ * the recording, thinned, the rest live. The dock's "Show details" moves the
+ * shell's time to its start instead, for the detail: the thirty seconds around
+ * a playhead, at full rate, stepped and slid from the shell's time bar. There,
  * "Whole alarm" draws the alarm's whole span in grey behind that window
  * (`useAlarmBackdrop`), so it shows where in the event the window sits. On a
  * replay the alarm is the replay's, in the history's time, so the chart is the
- * replay's window and the button is left out: the player finds its start.
+ * replay's window, and the dock leaves "Show details" out: the player finds
+ * its start.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { buffer, subscribe, channels, recorded } = useAlarmWindow(alarm)
-  const time = useMonitorTime()
-  const setTime = useSetMonitorTime()
   const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
 
@@ -67,17 +63,6 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
         <div className="flex items-center gap-1">
           {backdrop.available && (
             <WholeAlarmToggle shown={backdrop.shown} onChange={backdrop.setShown} />
-          )}
-          {/* A replay's alarm is the replay's: its start is found with the player, not in the live recording. */}
-          {time.mode !== 'replay' && (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
-            >
-              <HistoryIcon />
-              Show the alarm's start
-            </Button>
           )}
         </div>
       </div>

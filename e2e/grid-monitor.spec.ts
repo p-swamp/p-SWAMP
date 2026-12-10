@@ -288,12 +288,13 @@ test.describe('Grid monitor', () => {
         await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
 
         // The island colours and legend are the islanding dashboard's overlay:
-        // on the map here, and gone once Overview is showing. Waited for: the island
+        // on the map here, and gone once the dashboard is closed. Waited for: the island
         // seen at the start may be an earlier test's, and the detector's 10 s window
         // holds both splits, and the reset between them, for a while: it finds none then.
         const legend = page.getByRole('region', { name: 'Grid view' }).getByLabel('Map legend')
         await expect(legend.getByText('Island 1', { exact: true })).toBeVisible({ timeout: 30_000 })
-        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await page.getByRole('button', { name: 'Close the dashboard' }).click()
+        await expect(page).toHaveURL(/\/$/)
         await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
         await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
     })
