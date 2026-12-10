@@ -629,6 +629,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/time-window/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coverage
+         * @description The span the pipeline's recorder of frames holds: how far back ``GET /history`` can read. 404
+         *     when the pipeline records no frames.
+         */
+        get: operations["time_window_coverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/time-window/history": {
         parameters: {
             query?: never;
@@ -2658,6 +2679,24 @@ export interface components {
             open: boolean;
         };
         /**
+         * TimeWindowCoverage
+         * @description Body of ``GET /api/time-window/coverage``: the span the recorder of frames holds, which is how
+         *     far back the time bar's overview and a past window can go. Both ``null`` while nothing is recorded
+         *     yet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``.
+         */
+        TimeWindowCoverage: {
+            /**
+             * End
+             * @description The last recorded frame's time, epoch seconds.
+             */
+            end: number | null;
+            /**
+             * Start
+             * @description The first recorded frame's time, epoch seconds.
+             */
+            start: number | null;
+        };
+        /**
          * TimeWindowHistory
          * @description Body of ``GET /api/time-window/history``: some channels over a past window.
          *
@@ -3944,6 +3983,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+        };
+    };
+    time_window_coverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeWindowCoverage"];
                 };
             };
         };

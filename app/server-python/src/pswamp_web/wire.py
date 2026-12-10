@@ -287,6 +287,15 @@ class TimeWindowHistory(BaseModel):
     )
 
 
+class TimeWindowCoverage(BaseModel):
+    """Body of ``GET /api/time-window/coverage``: the span the recorder of frames holds, which is how
+    far back the time bar's overview and a past window can go. Both ``null`` while nothing is recorded
+    yet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``."""
+
+    start: float | None = Field(description="The first recorded frame's time, epoch seconds.")
+    end: float | None = Field(description="The last recorded frame's time, epoch seconds.")
+
+
 # --- phasors ----------------------------------------------------------------
 
 

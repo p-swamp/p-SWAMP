@@ -92,6 +92,17 @@ def test_what_is_not_a_window_is_refused(client, recording):
 def test_without_a_recorder_of_frames_there_is_no_past(client, monkeypatch):
     monkeypatch.delenv("GRID_MONITOR_SOURCES", raising=False)
     assert get(client, T0, T0 + timedelta(seconds=1), V).status_code == 404
+    assert client.get("/api/time-window/coverage").status_code == 404
+
+
+def test_the_coverage_is_the_span_of_the_recorded_frames(client, recording):
+    body = client.get("/api/time-window/coverage").json()
+    assert body["start"] == pytest.approx(T0.timestamp())
+    assert body["end"] == pytest.approx((T0 + timedelta(milliseconds=20 * 499)).timestamp(), abs=1e-3)
+
+
+def test_an_empty_recorder_covers_nothing(client, frames_dir):
+    assert client.get("/api/time-window/coverage").json() == {"start": None, "end": None}
 
 
 def test_the_live_grid_s_frames_are_recorded_and_read_back(frames_dir, monkeypatch):

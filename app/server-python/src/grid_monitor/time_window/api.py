@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from shared import ClientId, CommandAck, SessionRegistry, read_client_id
 
 from pswamp_web.pump import serve_ticks
-from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowHistory, TimeWindowSlice, series
+from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowCoverage, TimeWindowHistory, TimeWindowSlice, series
 
 from ..live import FRAMES, LIVE, accept, history_source
 
@@ -171,6 +171,19 @@ MAX_POINTS = 20_000
 #: The most numbers one past read may return (points × channels × 2, low and high): a request over it
 #: is refused (413) rather than slow, so a mistake is loud.
 MAX_VALUES = 1_000_000
+
+
+@router.get("/coverage", operation_id="time_window_coverage")
+async def coverage() -> TimeWindowCoverage:
+    """The span the pipeline's recorder of frames holds: how far back ``GET /history`` can read. 404
+    when the pipeline records no frames."""
+    frames = history_source(FRAMES)
+    if frames is None:
+        raise HTTPException(status_code=404, detail=f"this pipeline records no frames (no source named {FRAMES!r})")
+    span = await asyncio.to_thread(frames.coverage)
+    if span is None or span.start is None or span.end is None:
+        return TimeWindowCoverage(start=None, end=None)
+    return TimeWindowCoverage(start=span.start.timestamp(), end=span.end.timestamp())
 
 
 @router.get("/history", operation_id="time_window_history")

@@ -3692,6 +3692,41 @@
         "title": "SwitchBody",
         "type": "object"
       },
+      "TimeWindowCoverage": {
+        "description": "Body of ``GET /api/time-window/coverage``: the span the recorder of frames holds, which is how\nfar back the time bar's overview and a past window can go. Both ``null`` while nothing is recorded\nyet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last recorded frame's time, epoch seconds.",
+            "title": "End"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first recorded frame's time, epoch seconds.",
+            "title": "Start"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "TimeWindowCoverage",
+        "type": "object"
+      },
       "TimeWindowHistory": {
         "description": "Body of ``GET /api/time-window/history``: some channels over a past window.\n\nAt most ``points`` long, whatever the window. When the window holds no more frames than that,\nevery frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of\n``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in\n``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a\nframe's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per\nchannel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the\nlayout recorded then); a gap in time is a gap in ``t``.",
         "properties": {
@@ -5603,6 +5638,28 @@
           }
         },
         "summary": "List Channels",
+        "tags": [
+          "time-window"
+        ]
+      }
+    },
+    "/api/time-window/coverage": {
+      "get": {
+        "description": "The span the pipeline's recorder of frames holds: how far back ``GET /history`` can read. 404\nwhen the pipeline records no frames.",
+        "operationId": "time_window_coverage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeWindowCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Coverage",
         "tags": [
           "time-window"
         ]
