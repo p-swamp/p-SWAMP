@@ -104,9 +104,28 @@ stacked on step 1. What they settled is below.
 - **Done: a span that ends at now grows** (an open alarm, or a playhead near
   the present): every 10 s while watched, with the last band kept up while the
   next loads. An alarm that ends meanwhile settles at a minute past its end.
+- **Done, to be tried: any time, not only an alarm's.** A History button in
+  the map's title bar opens the past just behind now; the playhead can be
+  typed; the slider zooms from 5 min to 24 h around the playhead, to the open
+  alarm's span, or to everything recorded (`GET /api/time-window/coverage`,
+  the `frames` recorder's first and last frame), and pans by half its width.
+  A gap in the recording is left empty in the band. A playhead panned out of
+  the span is dimmed and the label says which way it is.
+- **Done, to be tried: alarms marked on the band.** Each alarm over the span,
+  from the `records` recorder (`GET /api/islanding/alarms/history`, read
+  again when the span moves by a minute) and the live list: a tick at its
+  start and a strip as long as it lasted, strong for the dashboard showing.
+  A mark opens the alarm on its dashboard, with the playhead 20 s after its
+  start (`AFTER_ALARM_START`, which "Show the alarm's start" uses too). An
+  alarm with no event recorded inside the span (one that began before it and
+  ended after) is not marked, and a span with more than 2000 alarms marks the
+  newest 2000 (`MAX_HISTORY`).
 - **Open, from trying it:** reading the past at Nordic44's size is
-  unmeasured; the client has no Playwright spec for the past yet (CI's stack
-  records no frames).
+  unmeasured beyond the overview: 15 h of 43 stations' frequency takes about
+  5 s to thin, on a laptop. Playwright covers reaching the past and moving
+  the playhead (`grid-monitor.spec.ts`), not what is read there (CI's stack
+  records no frames). Nothing marks the simulation's events or operators'
+  actions on the band yet, only alarms.
 - `MonitorTime` gets `past`. The providers read a window from the recorder (the
   recent tier) or a history source (frames). This side gives one endpoint per
   provider that takes `start`/`end`.

@@ -1091,12 +1091,21 @@ of the module's results), so:
   list and the modules' statuses stay live, since they are acted on now, and
   the shell's `MonitorTimeBar` says so. Fetching per playhead, rather than a
   socket that plays, is a trial (`doc/WIP-adr-019-plan.md`, step 5). What is
-  not recorded is a 404 whose reason the dock shows. The bar's `TimeSlider`
-  moves the playhead over the open alarm's span (or the minutes around it),
-  over a band of every station's frequency fetched once per span, thinned to
-  600 buckets; a span that ends at now (an open alarm) grows every 10 s
-  while watched; a drag moves the playhead when it is let go, not on every
-  pixel. The span and the band are `overview.ts`, unit tested.
+  not recorded is a 404 whose reason the dock shows. The past is reached
+  from live by the map's History button (`GoToPastButton`), or from an
+  alarm; the bar's playhead can be typed (local time), stepped, or dragged on
+  its `TimeSlider`, over a span of 5 min to 24 h around the playhead, the
+  open alarm's, or everything the `frames` recorder holds
+  (`GET /api/time-window/coverage`), panned by half its width. Behind it is
+  a band of every station's frequency, fetched once per span and thinned to
+  600 buckets, so a day costs what a minute does; a gap in the recording is
+  a gap in the band. Every alarm over the span is marked on the band (the
+  recorded ones, `GET /api/islanding/alarms/history`, with the live list's
+  state winning): a button that opens it on its dashboard with the playhead
+  at its start, strong for the dashboard showing and faint for the others.
+  A span that ends at now grows every 10 s while watched;
+  a drag moves the playhead when it is let go, not on every pixel. The span
+  and the band are `overview.ts`, unit tested.
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
