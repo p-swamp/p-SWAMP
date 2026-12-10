@@ -54,9 +54,9 @@ The people who have contributed to p-SWAMP are on the
 p-SWAMP is developed with the help of AI coding assistants, and contributions
 made with them are welcome. Whoever submits a change is responsible for it as
 for any other: they understand it, test it and sign it off. Parts of the code
-that were largely generated and are not yet fully reviewed say so, as the
-monitor's banner does. `AGENTS.md` sets out the project's conventions for
-people and coding agents alike.
+that were largely generated and are not yet fully reviewed say so.
+`AGENTS.md` sets out the project's conventions for people and coding agents
+alike.
 
 ## Status
 
