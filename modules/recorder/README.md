@@ -63,8 +63,11 @@ files, one per **segment**:
 - a write the disk refuses is logged and retried at the next flush. Meanwhile at most
   100 000 frames are held (the oldest are dropped past it), and the run's queue for
   the recorder holds 10 000 messages (the newest are dropped past it);
-- over `MAX_BYTES` (write-ahead logs counted) the segment written longest ago is
-  deleted, never the open one, so a single open segment can exceed it until it rolls.
+- a segment last written more than `MAX_AGE_DAYS` ago is deleted, and then, over
+  `MAX_BYTES` (write-ahead logs counted), the segment written longest ago, until the
+  folder fits; never the open one, so a single open segment can exceed `MAX_BYTES` until
+  it rolls. A segment goes whole, so data is kept between `MAX_AGE_DAYS` and that plus
+  `ROLL_HOURS`. Age is also swept, at most once a minute, while nothing is written.
 
 A connection is opened per write and per read, so a reader never meets a
 writer's open file. `coverage` and `read` span every segment, in time order.
@@ -79,6 +82,7 @@ writer's open file. `coverage` and `read` span every segment, in time order.
 | `ROLL_HOURS` | Hours of frames after which a new segment starts | 6 |
 | `FLUSH_SECONDS` | Seconds between writes to disk | 1 |
 | `MAX_BYTES` | Bytes kept | 5 GiB |
+| `MAX_AGE_DAYS` | Days a segment is kept after it was last written (0: no age limit) | 0 |
 
 ## In a pipeline
 
@@ -91,6 +95,23 @@ It is opt-in, because it needs a place to write. Name it like any source, in
 It is not in `pipelines/pmu-test-streamer.toml`: `DIR` is required, so every
 default run would fail without it.
 
+## Records, not frames
+
+A recorder need not keep frames. One whose `MESSAGES` names only records (the
+alarms, `AlarmEvent`, and module results) has nothing to play (`coverage` is
+`None`), and is read with `read_messages`. Its records are kept by their own
+retention: a run feeds any number of recorders, each with its own `MESSAGES`,
+folder and limits, so records kept for a year and frames kept for a day are two
+recorders on one feed, not one table each with an age of its own (ADR-019):
+
+    RECORDS_FEED=rtsim
+    RECORDS_MESSAGES=alarm.event,islanding.detection.result
+    RECORDS_MAX_AGE_DAYS=365
+    RECORDS_ROLL_HOURS=24
+
+`read_messages(since, topics=["alarm.event"])` gives a restarted server the alarms
+since a cutoff.
+
 ## From a script
 
     uv run python modules/recorder/examples/record_and_replay.py [folder]
@@ -100,7 +121,7 @@ half-open range: no server, no event loop.
 
 ## Not in v1
 
-Replaying messages other than frames onto a run, a recordings page, an age limit.
+Replaying messages other than frames onto a run, a recordings page, an age limit per topic.
 
 ## Grids
 
