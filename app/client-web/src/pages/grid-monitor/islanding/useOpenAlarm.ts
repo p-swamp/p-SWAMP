@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { dashboardOf } from '../dashboards'
-import { ALARM_PARAM, useShellHref } from '../monitorTime'
+import { ALARM_PARAM, LIVE, useShellHref, withMonitorTime } from '../monitorTime'
 import type { Alarm } from './useIslandingSocket'
 
 /**
@@ -16,6 +16,9 @@ import type { Alarm } from './useIslandingSocket'
  *
  * In the URL rather than in state, so that an open alarm survives a reload and
  * can be linked to, and so that the back button closes it.
+ *
+ * Closing one goes back to live as well: a past time is for looking into the
+ * alarm, and done with it the operator is back watching the grid now.
  */
 export function useOpenAlarm() {
   const [search, setSearch] = useSearchParams()
@@ -32,7 +35,7 @@ export function useOpenAlarm() {
   )
   const close = useCallback(() => {
     setSearch((current) => {
-      const next = new URLSearchParams(current)
+      const next = withMonitorTime(current, LIVE)
       next.delete(ALARM_PARAM)
       return next
     })

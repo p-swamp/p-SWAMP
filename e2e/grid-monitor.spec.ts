@@ -287,10 +287,11 @@ test.describe('Grid monitor', () => {
         await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
 
         // The island colours and legend are the islanding dashboard's overlay:
-        // on the map here, and gone once Overview is showing.
+        // on the map here, and gone once the dashboard is closed.
         const legend = page.getByRole('region', { name: 'Grid view' }).getByLabel('Map legend')
         await expect(legend.getByText('Island 1', { exact: true })).toBeVisible()
-        await page.getByRole('link', { name: 'Monitor', exact: true }).click()
+        await page.getByRole('button', { name: 'Close the dashboard' }).click()
+        await expect(page).toHaveURL(/\/$/)
         await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
         await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
     })

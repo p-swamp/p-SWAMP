@@ -1070,7 +1070,9 @@ of the module's results), so:
   dashboard does).
 - **Lay out its docks with `DashboardGrid`**, which puts them side by side under
   the map or one above the other beside it, as the viewer chose
-  (`dashboardPlacement.ts`).
+  (`dashboardPlacement.ts`), and gives a module's dashboard a title
+  bar whose close button goes back to the map alone. Closing an alarm (its
+  dock's ✕, or a dashboard it is open on) goes back to live as well.
 - **A dashboard opens no socket.** It reads the shell's providers through their
   hooks, and mounts a provider of its own for anything else.
 - **Links keep the time.** The shell reads the time it shows from the URL

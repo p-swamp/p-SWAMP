@@ -1,16 +1,20 @@
 import type { ReactNode } from 'react'
-import { XIcon } from 'lucide-react'
+import { HistoryIcon, XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
+import { useSetMonitorTime } from '../monitorTime'
 import { useDashboardPlacement } from '../dashboardPlacement'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
 import type { Alarm } from './useIslandingSocket'
 import { useOpenAlarm } from './useOpenAlarm'
+
+/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
+const AFTER_START = 20
 
 /**
  * One alarm, opened — the Qt main window's "Alarm details" dock, which sits
@@ -22,7 +26,10 @@ import { useOpenAlarm } from './useOpenAlarm'
  *
  * Shown by a dashboard while an alarm is open on it (`?alarm=<uuid>`, see
  * `useOpenAlarm`): the alarm view is the dashboard plus this dock. Closing it
- * takes the alarm out of the URL and leaves the dashboard as it was.
+ * takes the alarm out of the URL, and the time back to live, and leaves the
+ * dashboard as it was. "Show details" moves the shell's time to the alarm's
+ * start instead: the thirty seconds around it at full rate, as the views
+ * showed them then, stepped and slid from the shell's time bar.
  *
  * Under the map the two halves sit side by side, in a dock of its own
  * height; in the narrow column beside the map the view goes below the
@@ -46,6 +53,7 @@ export function AlarmDetailsDock({
     useIslandingData()
   const { uuid, close } = useOpenAlarm()
   const beside = useDashboardPlacement() === 'beside'
+  const setTime = useSetMonitorTime()
   const alarm = uuid
     ? state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
     : undefined
@@ -61,6 +69,16 @@ export function AlarmDetailsDock({
       className={cn(!beside && 'lg:h-[272px] lg:flex-none', className)}
       contentClassName="overflow-hidden"
       actions={
+        <div className="flex items-center gap-1">
+        <Button
+          size="xs"
+          variant="outline"
+          title="The alarm's start at full rate: the window the views analysed then"
+          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
+        >
+          <HistoryIcon />
+          Show details
+        </Button>
         <Button
           size="icon-xs"
           variant="ghost"
@@ -69,6 +87,7 @@ export function AlarmDetailsDock({
         >
           <XIcon />
         </Button>
+        </div>
       }
     >
       <div
