@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
+import { useDashboardPlacement } from '../dashboardPlacement'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
@@ -23,6 +24,10 @@ import { useOpenAlarm } from './useOpenAlarm'
  * `useOpenAlarm`): the alarm view is the dashboard plus this dock. Closing it
  * takes the alarm out of the URL and leaves the dashboard as it was.
  *
+ * Under the map the two halves sit side by side, in a dock of its own
+ * height; in the narrow column beside the map the view goes below the
+ * details, as wide as the column, and the dock is as tall as both.
+ *
  * The alarm is looked up in the live list by id rather than handed in, so the
  * dock keeps up with events landing on it — and renders nothing once the alarm
  * has gone, the store being bounded.
@@ -40,6 +45,7 @@ export function AlarmDetailsDock({
   const { state, status, connected, acknowledge, silence, annotate } =
     useIslandingData()
   const { uuid, close } = useOpenAlarm()
+  const beside = useDashboardPlacement() === 'beside'
   const alarm = uuid
     ? state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
     : undefined
@@ -50,9 +56,9 @@ export function AlarmDetailsDock({
       title="Alarm details"
       status={status}
       ready={connected}
-      fill
+      fill={!beside}
       // A height of its own rather than a share of the dashboard's.
-      className={cn('lg:h-[272px] lg:flex-none', className)}
+      className={cn(!beside && 'lg:h-[272px] lg:flex-none', className)}
       contentClassName="overflow-hidden"
       actions={
         <Button
@@ -65,14 +71,19 @@ export function AlarmDetailsDock({
         </Button>
       }
     >
-      <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
+      <div
+        className={cn(
+          'flex min-h-0 flex-col gap-3',
+          !beside && 'h-full lg:flex-row',
+        )}
+      >
         <AlarmDetails
           alarm={alarm}
           onAcknowledge={acknowledge}
           onSilence={silence}
           onAnnotate={annotate}
           variant="dashboard"
-          className="shrink-0 overflow-y-auto lg:w-[340px]"
+          className={cn('shrink-0 overflow-y-auto', !beside && 'lg:w-[340px]')}
         />
         {view ? view(alarm) : <AlarmView alarm={alarm} />}
       </div>

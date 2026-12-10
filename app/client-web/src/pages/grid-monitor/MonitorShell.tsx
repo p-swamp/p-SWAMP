@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useOutlet } from 'react-router'
-import { PanelBottomIcon, PanelRightIcon } from 'lucide-react'
+import { useLocation, useNavigate, useOutlet } from 'react-router'
+import { PanelBottomIcon, PanelRightIcon, XIcon } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import {
@@ -10,7 +11,7 @@ import {
   loadPlacement,
   savePlacement,
 } from './dashboardPlacement'
-import { ALARM_PARAM } from './monitorTime'
+import { ALARM_PARAM, useShellHref } from './monitorTime'
 
 import { MonitorTimeBar } from './MonitorTimeBar'
 import { MonitorTimeData } from './MonitorTimeData'
@@ -40,7 +41,8 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * same on every dashboard. The dashboard's own docks go under the map, or in a
  * column beside it (`DashboardPlacement`, a toggle in the grid view's title
  * bar, kept per browser). On Overview with no alarm open there are none, and
- * the map has the window.
+ * the map has the window; the close button beside that toggle goes there,
+ * keeping the time.
  *
  * These are not loosely related pages: they are views of a *single* server-side
  * timeline. One simulation of the grid drives one measurement window and one
@@ -102,7 +104,10 @@ export function MonitorShell() {
                           variant="dashboard"
                           toolbar={
                             showDashboard && (
-                              <PlacementToggle placement={placement} onChange={setPlacement} />
+                              <>
+                                <PlacementToggle placement={placement} onChange={setPlacement} />
+                                <CloseDashboard />
+                              </>
                             )
                           }
                         />
@@ -138,6 +143,23 @@ export function MonitorShell() {
         </IslandingData>
       </MapOverlayData>
     </MonitorTimeData>
+  )
+}
+
+/** Back to the map alone: Overview, with no alarm open and the time kept. */
+function CloseDashboard() {
+  const navigate = useNavigate()
+  const href = useShellHref()
+  return (
+    <Button
+      size="icon-xs"
+      variant="ghost"
+      aria-label="Close the dashboard"
+      title="Close the dashboard"
+      onClick={() => navigate(href('/'))}
+    >
+      <XIcon />
+    </Button>
   )
 }
 
