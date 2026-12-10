@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
 
 import { resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
 
-import { useIslandingData } from './islanding/islandingContext'
-import { ALARM_PARAM, useSetMonitorTime } from './monitorTime'
-import { bandPath, contains, envelope, type Envelope, overviewSpan, type Span, spanEnd } from './overview'
+import { useSetMonitorTime } from './monitorTime'
+import { bandPath, envelope, type Envelope, type Span } from './overview'
+import type { TimelineEvent } from './timeline'
 import { useChannelCatalogue } from './time-window/useChannelCatalogue'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
-import { useClock } from './useClock'
 
 /** Buckets of the overview: finer than the slider is wide on most screens, and a few KB a channel. */
 const OVERVIEW_POINTS = 600
-/** How often a span that ends at now grows. */
-const GROW_SECONDS = 10
 /** The overview's drawing box; stretched to the slider's width. */
 const BOX = { width: OVERVIEW_POINTS, height: 36 }
 
@@ -21,34 +17,27 @@ const BOX = { width: OVERVIEW_POINTS, height: 36 }
  * The playhead over a span, with the band of every station's frequency
  * behind it: Qt's alarm time slider, as the shell's time.
  *
- * With an alarm open (`?alarm=`) the span is the alarm's, with a minute either
- * side; otherwise ten minutes before the playhead and five after, moved on only
- * when the playhead leaves it (`overview.ts`). A span that ends at now (an
- * open alarm) grows every `GROW_SECONDS` while it is watched. The overview is one fetch per
- * span, thinned by the server to `OVERVIEW_POINTS` buckets of least and
- * greatest value, so an hour costs what a minute does.
+ * The span and its events are the bar's (`useTimeline`). The overview is one
+ * fetch per span, thinned by the server to `OVERVIEW_POINTS` buckets of least
+ * and greatest value, so an hour costs what a minute does. Each event is a
+ * mark across it, named on hover: the alarm's start (red) and clearing (red,
+ * dashed), a line out (orange) or back (green, dashed), and an operator's
+ * action (a flag at the top: amber while the alarm was raised, violet after
+ * it cleared).
  *
  * A drag moves a marker; letting go moves the playhead, so a drag is one fetch
  * per provider, not one per pixel. A native range input, so the keyboard works.
  */
-export function TimeSlider({ at }: { at: number }) {
+export function TimeSlider({
+  at,
+  span,
+  events,
+}: {
+  at: number
+  span: Span
+  events: TimelineEvent[]
+}) {
   const setTime = useSetMonitorTime()
-  const [search] = useSearchParams()
-  const uuid = search.get(ALARM_PARAM)
-  const { state } = useIslandingData()
-  const alarm = state?.alarms.alarms.find((each) => each.uuid === uuid) ?? null
-
-  const [anchor, setAnchor] = useState(at)
-  // A span that ends at now (an open alarm, or a playhead near the present) grows while it is
-  // watched. One that ended stops, and so does the clock: an alarm that ends meanwhile says so
-  // in the live alarm list, and its span then settles a minute past its end.
-  const now = useClock(spanEnd(anchor, alarm), GROW_SECONDS)
-  let span = overviewSpan(anchor, alarm, now)
-  if (!alarm && !contains(span, at) && anchor !== at) {
-    setAnchor(at) // the playhead left the span: move it on (a set during render, before anything is drawn)
-    span = overviewSpan(at, null, now)
-  }
-
   const band = useOverview(span)
   const [draft, setDraft] = useState<number | null>(null)
   const commit = () => {
@@ -65,7 +54,8 @@ export function TimeSlider({ at }: { at: number }) {
         viewBox={`0 0 ${BOX.width} ${BOX.height}`}
         preserveAspectRatio="none"
         className="h-9 w-full rounded-sm bg-[#1f3f40]"
-        aria-hidden
+        role="img"
+        aria-label={`${events.length} events in this span`}
       >
         <rect
           x={x(shown - PAST_WINDOW_SECONDS)}
@@ -82,8 +72,11 @@ export function TimeSlider({ at }: { at: number }) {
             vectorEffect="non-scaling-stroke"
           />
         )}
-        {alarm && <Marker x={x(alarm.t_start)} className="stroke-red-400" />}
-        {alarm?.t_end != null && <Marker x={x(alarm.t_end)} className="stroke-red-400" dashed />}
+        {events.map((event, k) =>
+          event.t < span.start || event.t > span.end ? null : (
+            <EventMark key={k} event={event} x={x(event.t)} />
+          ),
+        )}
         <Marker x={x(shown)} className="stroke-white" />
       </svg>
       <input
@@ -105,6 +98,39 @@ export function TimeSlider({ at }: { at: number }) {
         <span>{new Date(span.end * 1000).toLocaleTimeString()}</span>
       </div>
     </div>
+  )
+}
+
+const EVENT_STYLE: Record<TimelineEvent['kind'], { className: string; dashed?: boolean }> = {
+  'alarm-start': { className: 'stroke-red-400' },
+  'alarm-end': { className: 'stroke-red-400', dashed: true },
+  disconnect: { className: 'stroke-orange-400' },
+  connect: { className: 'stroke-emerald-400', dashed: true },
+  action: { className: '' },
+}
+
+/** One event across the overview, named on hover (a wider, invisible line takes the pointer). */
+function EventMark({ event, x }: { event: TimelineEvent; x: number }) {
+  const when = new Date(event.t * 1000).toLocaleTimeString()
+  if (event.kind === 'action') {
+    const fill = event.phase === 'active' ? 'fill-amber-300' : 'fill-violet-300'
+    return (
+      <g>
+        <title>{`${when} ${event.label}`}</title>
+        <Marker x={x} className={event.phase === 'active' ? 'stroke-amber-300/60' : 'stroke-violet-300/60'} dashed />
+        {/* A flag: narrow in the stretched box, but still a mark. */}
+        <rect x={x} y={0} width={6} height={8} className={fill} />
+        <line x1={x} x2={x} y1={0} y2={BOX.height} stroke="transparent" strokeWidth={8} vectorEffect="non-scaling-stroke" />
+      </g>
+    )
+  }
+  const style = EVENT_STYLE[event.kind]
+  return (
+    <g>
+      <title>{`${when} ${event.label}`}</title>
+      <Marker x={x} className={style.className} dashed={style.dashed} />
+      <line x1={x} x2={x} y1={0} y2={BOX.height} stroke="transparent" strokeWidth={8} vectorEffect="non-scaling-stroke" />
+    </g>
   )
 }
 

@@ -1919,6 +1919,23 @@
         "title": "LineOutageEvent",
         "type": "object"
       },
+      "LineOutageEvents": {
+        "description": "The outage events of a span of time, oldest first, all of them: what the time bar marks over\nan alarm's span, and steps through.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LineOutageEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "LineOutageEvents",
+        "type": "object"
+      },
       "LineOutageLog": {
         "description": "Newest first. The detector is silent unless something changes, so\n``events`` is a log of transitions; ``disconnected`` is the present state\nthey add up to.",
         "properties": {
@@ -4853,6 +4870,64 @@
         "summary": "Past",
         "tags": [
           "islanding"
+        ]
+      }
+    },
+    "/api/line-outage/events": {
+      "get": {
+        "description": "Every outage event recorded from ``start`` to ``end``, oldest first: what the time bar marks over\nan alarm's span. 404 when the results are not recorded; 422 for a span longer than a day.",
+        "operationId": "line_outage_events",
+        "parameters": [
+          {
+            "description": "The span's start, with a time zone.",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "The span's start, with a time zone.",
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The span's end, with a time zone.",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "The span's end, with a time zone.",
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineOutageEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events",
+        "tags": [
+          "line-outage"
         ]
       }
     },

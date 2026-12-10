@@ -343,6 +343,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/line-outage/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Events
+         * @description Every outage event recorded from ``start`` to ``end``, oldest first: what the time bar marks over
+         *     an alarm's span. 404 when the results are not recorded; 422 for a span longer than a day.
+         */
+        get: operations["line_outage_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/line-outage/past": {
         parameters: {
             query?: never;
@@ -1719,6 +1740,15 @@ export interface components {
             stations: string[];
             /** T */
             t: number;
+        };
+        /**
+         * LineOutageEvents
+         * @description The outage events of a span of time, oldest first, all of them: what the time bar marks over
+         *     an alarm's span, and steps through.
+         */
+        LineOutageEvents: {
+            /** Events */
+            events: components["schemas"]["LineOutageEvent"][];
         };
         /**
          * LineOutageLog
@@ -3307,6 +3337,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IslandingPast"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    line_outage_events: {
+        parameters: {
+            query: {
+                /** @description The span's start, with a time zone. */
+                start: string;
+                /** @description The span's end, with a time zone. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineOutageEvents"];
                 };
             };
             /** @description Validation Error */

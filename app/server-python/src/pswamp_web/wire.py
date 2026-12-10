@@ -373,6 +373,13 @@ class LineOutageLog(BaseModel):
     disconnected: list[str] = []
 
 
+class LineOutageEvents(BaseModel):
+    """The outage events of a span of time, oldest first, all of them: what the time bar marks over
+    an alarm's span, and steps through."""
+
+    events: list[LineOutageEvent]
+
+
 # --- oscillations -----------------------------------------------------------
 
 

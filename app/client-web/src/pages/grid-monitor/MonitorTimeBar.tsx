@@ -1,10 +1,19 @@
-import { HistoryIcon, RadioIcon, StepBackIcon, StepForwardIcon } from 'lucide-react'
+import {
+  HistoryIcon,
+  RadioIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  StepBackIcon,
+  StepForwardIcon,
+} from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
 import { useMonitorTime, useSetMonitorTime } from './monitorTime'
+import { stepToEvent } from './timeline'
 import { TimeSlider } from './TimeSlider'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
+import { useTimeline } from './useTimeline'
 
 /** How far a step moves the playhead: a third of the window, so each step keeps some of what was shown. */
 const STEP_SECONDS = 10
@@ -20,16 +29,26 @@ const STEP_SECONDS = 10
  *
  * Under it, the slider over the open alarm's span (or the minutes around the
  * playhead), with every station's frequency drawn behind it (`TimeSlider`);
- * the steps are for moving by a few seconds.
+ * the steps are for moving by a few seconds, and the skips go to the previous
+ * or next event on it (`useTimeline`: the alarm's start and end, its
+ * operators' actions, the line outages).
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
-  const setTime = useSetMonitorTime()
   if (time.mode !== 'past') return null
+  return <PastTimeBar at={time.at} />
+}
 
-  const step = (seconds: number) => setTime({ mode: 'past', at: time.at + seconds })
-  const start = new Date((time.at - PAST_WINDOW_SECONDS) * 1000)
-  const end = new Date(time.at * 1000)
+function PastTimeBar({ at }: { at: number }) {
+  const setTime = useSetMonitorTime()
+  const { span, events } = useTimeline(at)
+  const previous = stepToEvent(events, at, -1, PAST_WINDOW_SECONDS)
+  const next = stepToEvent(events, at, 1, PAST_WINDOW_SECONDS)
+  const go = (place: number | null) => place !== null && setTime({ mode: 'past', at: place })
+
+  const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
+  const start = new Date((at - PAST_WINDOW_SECONDS) * 1000)
+  const end = new Date(at * 1000)
 
   return (
     <div className="flex shrink-0 flex-col gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-100">
@@ -40,6 +59,16 @@ export function MonitorTimeBar() {
           {start.toLocaleDateString()} {start.toLocaleTimeString()} – {end.toLocaleTimeString()}
         </span>
         <div className="flex items-center gap-1">
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="Previous event"
+            title="Previous event"
+            disabled={previous === null}
+            onClick={() => go(previous)}
+          >
+            <SkipBackIcon className="size-3.5" />
+          </Button>
           <Button
             size="xs"
             variant="outline"
@@ -58,6 +87,16 @@ export function MonitorTimeBar() {
           >
             <StepForwardIcon className="size-3.5" />
           </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="Next event"
+            title="Next event"
+            disabled={next === null}
+            onClick={() => go(next)}
+          >
+            <SkipForwardIcon className="size-3.5" />
+          </Button>
         </div>
         <span className="min-w-0 truncate text-sky-900/80 dark:text-sky-100/70">
           From the recording; the alarm list and the module statuses stay live.
@@ -72,7 +111,7 @@ export function MonitorTimeBar() {
           Back to live
         </Button>
       </div>
-      <TimeSlider at={time.at} />
+      <TimeSlider at={at} span={span} events={events} />
     </div>
   )
 }

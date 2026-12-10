@@ -6,15 +6,13 @@ import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
 import { useSetMonitorTime } from '../monitorTime'
+import { EVENT_LEAD } from '../timeline'
 import { useDashboardPlacement } from '../dashboardPlacement'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
 import type { Alarm } from './useIslandingSocket'
 import { useOpenAlarm } from './useOpenAlarm'
-
-/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
-const AFTER_START = 20
 
 /**
  * One alarm, opened — the Qt main window's "Alarm details" dock, which sits
@@ -74,7 +72,7 @@ export function AlarmDetailsDock({
           size="xs"
           variant="outline"
           title="The alarm's start at full rate: the window the views analysed then"
-          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
+          onClick={() => setTime({ mode: 'past', at: alarm.t_start + EVENT_LEAD })}
         >
           <HistoryIcon />
           Show details

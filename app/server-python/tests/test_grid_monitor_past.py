@@ -122,6 +122,18 @@ def test_the_outage_log_is_what_was_out_then_and_how_it_got_there(recorded):
     assert [(e["kind"], e["branches"], e["t"]) for e in after["events"]] == [("disconnect", ["Alpha-Beta"], at(12).timestamp())]
 
 
+def test_the_outage_events_of_a_span_are_every_one_in_it(recorded):
+    params = {"start": iso(at(0)), "end": iso(at(20))}
+    events = recorded.get("/api/line-outage/events", params=params).json()["events"]
+    assert [(e["kind"], e["branches"], e["t"]) for e in events] == [("disconnect", ["Alpha-Beta"], at(12).timestamp())]
+    params = {"start": iso(at(13)), "end": iso(at(20))}
+    assert recorded.get("/api/line-outage/events", params=params).json() == {"events": []}
+    backwards = {"start": iso(at(20)), "end": iso(at(0))}
+    assert recorded.get("/api/line-outage/events", params=backwards).status_code == 422
+    too_long = {"start": iso(at(0)), "end": iso(at(2 * 86400))}
+    assert recorded.get("/api/line-outage/events", params=too_long).status_code == 422
+
+
 def test_the_oscillation_estimates_are_those_up_to_then(recorded):
     state = past(recorded, "oscillations", at(5.5)).json()
     assert state["estimates"]["t"] == [at(t).timestamp() for t in range(6)]

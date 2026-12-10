@@ -1098,7 +1098,13 @@ of the module's results), so:
   over a band of every station's frequency fetched once per span, thinned to
   600 buckets; a span that ends at now (an open alarm) grows every 10 s
   while watched; a drag moves the playhead when it is let go, not on every
-  pixel. The span and the band are `overview.ts`, unit tested. With an
+  pixel. The span and the band are `overview.ts`, unit tested. The span's
+  events are marked on it, and the bar's skip buttons step through them
+  (`useTimeline`; `timeline.ts`, unit tested): the open alarm's start and
+  end and its operators' actions (said to be during the alarm or after it
+  cleared), and the line outages, read per span from the `results` recorder
+  (`GET /api/line-outage/events`). A step puts its event at the beginning of
+  the window ("Show details" puts the alarm's start 20 s into it). With an
   alarm open, its traces at a past time can show the alarm's whole span in
   grey behind the analysed window ("Whole alarm", `useAlarmBackdrop`, the
   chart's `backdrop`).
