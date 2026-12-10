@@ -73,17 +73,11 @@ const AT_EVENT = 0.5
 
 /**
  * The playhead that shows the next event after `at` (`direction` 1) or the one
- * before (-1), at the beginning of the window: the playhead is the window's
- * end, `window` seconds after the event, so what followed it shows. `null`
- * when there is none that way.
+ * before (-1), at the end of the window: the playhead is the event itself, so
+ * the window shows what led up to it. `null` when there is none that way.
  */
-export function stepToEvent(
-  events: TimelineEvent[],
-  at: number,
-  direction: 1 | -1,
-  window: number,
-): number | null {
-  const places = events.map((event) => event.t + window)
+export function stepToEvent(events: TimelineEvent[], at: number, direction: 1 | -1): number | null {
+  const places = events.map((event) => event.t)
   if (direction === 1) return places.find((place) => place > at + AT_EVENT) ?? null
   return places.findLast((place) => place < at - AT_EVENT) ?? null
 }

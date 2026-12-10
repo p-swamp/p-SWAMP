@@ -3,8 +3,6 @@ import { test } from 'node:test'
 
 import { stepToEvent, timelineEvents } from './timeline.ts'
 
-const WINDOW = 30
-
 const ALARM = {
   t_start: 100,
   t_end: 200,
@@ -46,12 +44,12 @@ test('with no alarm open there are only the outages', () => {
   assert.deepEqual(timelineEvents(null, OUTAGES).map((e) => e.kind), ['disconnect', 'connect'])
 })
 
-test('a step goes to the next or the previous event, at the beginning of the window', () => {
+test('a step goes to the next or the previous event, at the end of the window', () => {
   const events = timelineEvents(ALARM, OUTAGES)
-  assert.equal(stepToEvent(events, 0, 1, WINDOW), 98 + WINDOW)
+  assert.equal(stepToEvent(events, 0, 1), 98)
   // At an event, the next one is the one after it, and the previous the one before.
-  assert.equal(stepToEvent(events, 150 + WINDOW, 1, WINDOW), 200 + WINDOW)
-  assert.equal(stepToEvent(events, 150 + WINDOW, -1, WINDOW), 100 + WINDOW)
-  assert.equal(stepToEvent(events, 1000, 1, WINDOW), null)
-  assert.equal(stepToEvent(events, 0, -1, WINDOW), null)
+  assert.equal(stepToEvent(events, 150, 1), 200)
+  assert.equal(stepToEvent(events, 150, -1), 100)
+  assert.equal(stepToEvent(events, 1000, 1), null)
+  assert.equal(stepToEvent(events, 0, -1), null)
 })

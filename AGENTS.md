@@ -1103,8 +1103,8 @@ of the module's results), so:
   (`useTimeline`; `timeline.ts`, unit tested): the open alarm's start and
   end and its operators' actions (said to be during the alarm or after it
   cleared), and the line outages, read per span from the `results` recorder
-  (`GET /api/line-outage/events`). A step puts its event at the beginning of
-  the window ("Show details" puts the alarm's start 20 s into it). With an
+  (`GET /api/line-outage/events`). A step puts its event at the end of the
+  window, the playhead ("Show details" puts the alarm's start 20 s into it). With an
   alarm open, its traces at a past time can show the alarm's whole span in
   grey behind the analysed window ("Whole alarm", `useAlarmBackdrop`, the
   chart's `backdrop`).

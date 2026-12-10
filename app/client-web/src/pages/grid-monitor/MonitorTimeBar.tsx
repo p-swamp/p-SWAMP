@@ -42,8 +42,8 @@ export function MonitorTimeBar() {
 function PastTimeBar({ at }: { at: number }) {
   const setTime = useSetMonitorTime()
   const { span, events } = useTimeline(at)
-  const previous = stepToEvent(events, at, -1, PAST_WINDOW_SECONDS)
-  const next = stepToEvent(events, at, 1, PAST_WINDOW_SECONDS)
+  const previous = stepToEvent(events, at, -1)
+  const next = stepToEvent(events, at, 1)
   const go = (place: number | null) => place !== null && setTime({ mode: 'past', at: place })
 
   const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
