@@ -293,6 +293,16 @@ test.describe('Grid monitor', () => {
         await page.getByRole('link', { name: 'Monitor', exact: true }).click()
         await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
         await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
+
+        // In the past, the alarm is a mark on the time bar's band, which opens it at its start.
+        await page.getByRole('button', { name: 'History' }).click()
+        const mark = page.getByRole('button', { name: /^islanding-detection alarm at / }).last()
+        await expect(mark).toBeVisible()
+        await mark.click()
+        await expect(page).toHaveURL(/\/islanding\?time=past&at=[^&]+&alarm=[\w-]+$/)
+        await expect(details).toBeVisible()
+        await page.getByRole('button', { name: 'Back to live' }).click()
+        await expect(page).toHaveURL(/\/islanding\?alarm=[\w-]+$/)
     })
 
     test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {

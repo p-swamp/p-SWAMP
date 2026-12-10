@@ -115,6 +115,36 @@ export function widthLabel(seconds: number): string {
   return seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`
 }
 
+/**
+ * Seconds of the 30 s window after an alarm's start, when the playhead is put
+ * at the alarm: the rest of the window is before it, so its onset shows.
+ */
+export const AFTER_ALARM_START = 20
+
+/** What the band marks of an alarm: when, and enough to open it and to say what it is. */
+export type AlarmMark = {
+  uuid: string
+  app_name: string
+  dashboard: string | null
+  t_start: number
+  t_end: number | null
+  status: string
+}
+
+/**
+ * The alarms to mark on `span`: the recorded ones (`GET
+ * /api/islanding/alarms/history`) and the live list, one per alarm, the live
+ * one's state winning (it is the newer). Those that overlap the span, an alarm
+ * not over running to now; oldest first, so a later mark is drawn above.
+ */
+export function alarmMarks(recorded: readonly AlarmMark[], live: readonly AlarmMark[], span: Span): AlarmMark[] {
+  const byUuid = new Map<string, AlarmMark>()
+  for (const alarm of [...recorded, ...live]) byUuid.set(alarm.uuid, alarm)
+  return [...byUuid.values()]
+    .filter((alarm) => alarm.t_start <= span.end && (alarm.t_end ?? Infinity) >= span.start)
+    .sort((a, b) => a.t_start - b.t_start)
+}
+
 /** A thinned (or full-rate) history reply, as the server sends it. */
 export type HistoryReply = {
   bucket_s?: number | null

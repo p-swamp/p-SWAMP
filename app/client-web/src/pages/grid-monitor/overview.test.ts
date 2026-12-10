@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+  type AlarmMark,
+  alarmMarks,
   bandPath,
   contains,
   DEFAULT_WIDTH,
@@ -92,4 +94,30 @@ test('a span cut short by now grows; one that ended does not', () => {
   assert.ok(endsAtNow(RECORDED, 5000, null, NOW, { start: 1000, end: 9990 }))
   assert.ok(!endsAtNow(ALARM, 5000, { t_start: 4000, t_end: 4300 }, NOW, null))
   assert.ok(!endsAtNow(widthAround(5000, 900), 5000, null, NOW, null))
+})
+
+const mark = (uuid: string, t_start: number, t_end: number | null, status = 'unseen'): AlarmMark => ({
+  uuid,
+  app_name: 'islanding-detection',
+  dashboard: 'islanding',
+  t_start,
+  t_end,
+  status,
+})
+
+test('an alarm is marked once, as the live list has it', () => {
+  const marks = alarmMarks([mark('a', 100, 200), mark('b', 300, 400)], [mark('b', 300, 400, 'acknowledged')], {
+    start: 0,
+    end: 1000,
+  })
+  assert.deepEqual(marks.map((m) => [m.uuid, m.status]), [['a', 'unseen'], ['b', 'acknowledged']])
+})
+
+test('only the alarms that overlap the span are marked, oldest first; one not over runs to now', () => {
+  const marks = alarmMarks(
+    [mark('late', 900, 950), mark('before', 10, 50), mark('across', 50, 150), mark('open', 20, null)],
+    [],
+    { start: 100, end: 800 },
+  )
+  assert.deepEqual(marks.map((m) => m.uuid), ['open', 'across'])
 })

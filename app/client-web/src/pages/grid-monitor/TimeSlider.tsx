@@ -1,13 +1,17 @@
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 
-import { resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
+import { ISLANDING_API_PATH, resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
 import { cn } from '@/lib/utils'
 
 import { useIslandingData } from './islanding/islandingContext'
+import { useOpenAlarm } from './islanding/useOpenAlarm'
 import { ALARM_PARAM, useSetMonitorTime } from './monitorTime'
 import {
+  AFTER_ALARM_START,
+  type AlarmMark,
+  alarmMarks,
   bandPath,
   contains,
   DEFAULT_WIDTH,
@@ -50,6 +54,12 @@ const PAN_FRACTION = 0.5
  * buckets of least and greatest value, so a day costs what a minute does; a
  * gap in the recording is a gap in the band.
  *
+ * Every alarm that overlaps the span is marked on the band: a tick at its
+ * start and a strip for as long as it lasted (`AlarmMarks`), strong for the
+ * dashboard showing (every alarm, on Overview) and faint for the others. A
+ * mark is a button: it opens the alarm on its dashboard, with the playhead at
+ * its start.
+ *
  * A drag moves a marker; letting go moves the playhead, so a drag is one fetch
  * per provider, not one per pixel. A native range input, so the keyboard works.
  */
@@ -90,6 +100,11 @@ export function TimeSlider({ at, recorded }: { at: number; recorded: Recorded | 
   }, [growing])
 
   const { band, loading } = useOverview(span)
+  const recordedAlarms = useAlarmHistory(span)
+  const marks = useMemo(
+    () => alarmMarks(recordedAlarms, state?.alarms.alarms ?? [], span),
+    [recordedAlarms, state?.alarms.alarms, span.start, span.end], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const [draft, setDraft] = useState<number | null>(null)
   const commit = () => {
     if (draft !== null && draft !== at) setTime({ mode: 'past', at: draft })
@@ -140,35 +155,38 @@ export function TimeSlider({ at, recorded }: { at: number; recorded: Recorded | 
           <ChevronRightIcon className="size-3.5" />
         </SpanButton>
       </div>
-      <svg
-        viewBox={`0 0 ${BOX.width} ${BOX.height}`}
-        preserveAspectRatio="none"
-        className="h-9 w-full rounded-sm bg-[#1f3f40]"
-        aria-hidden
-      >
-        {firstRecorded !== null && firstRecorded > span.start && (
-          // Before the first recorded frame: nothing to show there, and nothing ever will be.
-          <rect x={0} width={Math.min(x(firstRecorded), BOX.width)} height={BOX.height} className="fill-black/40" />
-        )}
-        <rect
-          x={x(shown - PAST_WINDOW_SECONDS)}
-          width={Math.max(x(shown) - x(shown - PAST_WINDOW_SECONDS), 1)}
-          height={BOX.height}
-          className="fill-sky-300/20"
-        />
-        {/* Outlined as well as filled: a steady grid is a band of no height, and must still show. */}
-        {path && (
-          <path
-            d={path}
-            className="fill-sky-200/70 stroke-sky-200"
-            strokeWidth={1}
-            vectorEffect="non-scaling-stroke"
+      <div className="relative">
+        <svg
+          viewBox={`0 0 ${BOX.width} ${BOX.height}`}
+          preserveAspectRatio="none"
+          className="h-9 w-full rounded-sm bg-[#1f3f40]"
+          aria-hidden
+        >
+          {firstRecorded !== null && firstRecorded > span.start && (
+            // Before the first recorded frame: nothing to show there, and nothing ever will be.
+            <rect x={0} width={Math.min(x(firstRecorded), BOX.width)} height={BOX.height} className="fill-black/40" />
+          )}
+          <rect
+            x={x(shown - PAST_WINDOW_SECONDS)}
+            width={Math.max(x(shown) - x(shown - PAST_WINDOW_SECONDS), 1)}
+            height={BOX.height}
+            className="fill-sky-300/20"
           />
-        )}
-        {alarm && <Marker x={x(alarm.t_start)} className="stroke-red-400" />}
-        {alarm?.t_end != null && <Marker x={x(alarm.t_end)} className="stroke-red-400" dashed />}
-        {!outside && <Marker x={x(shown)} className="stroke-white" />}
-      </svg>
+          {/* Outlined as well as filled: a steady grid is a band of no height, and must still show. */}
+          {path && (
+            <path
+              d={path}
+              className="fill-sky-200/70 stroke-sky-200"
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          {alarm && <Marker x={x(alarm.t_start)} className="stroke-red-400" />}
+          {alarm?.t_end != null && <Marker x={x(alarm.t_end)} className="stroke-red-400" dashed />}
+          {!outside && <Marker x={x(shown)} className="stroke-white" />}
+        </svg>
+        <AlarmMarks marks={marks} span={span} openUuid={uuid} />
+      </div>
       <input
         type="range"
         aria-label="Time shown"
@@ -200,6 +218,51 @@ function edgeLabel(t: number, span: Span): string {
   const date = new Date(t * 1000)
   const oneDay = new Date(span.start * 1000).toDateString() === new Date(span.end * 1000).toDateString()
   return oneDay ? date.toLocaleTimeString() : date.toLocaleString()
+}
+
+/**
+ * The alarms over the band, as buttons laid over it: a tick at the start and a
+ * strip to the end (to the span's end, for one not over). Positioned in
+ * percent of the span, so they stretch with the band.
+ */
+function AlarmMarks({ marks, span, openUuid }: { marks: AlarmMark[]; span: Span; openUuid: string | null }) {
+  const { open } = useOpenAlarm()
+  const { pathname } = useLocation()
+  const showing = pathname.replace(/^\//, '') // '' on Overview, where every alarm is the dashboard's
+  const percent = (t: number) => ((Math.min(Math.max(t, span.start), span.end) - span.start) / (span.end - span.start)) * 100
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {marks.map((alarm) => {
+        const left = percent(alarm.t_start)
+        const right = percent(alarm.t_end ?? span.end)
+        const strong = showing === '' || alarm.dashboard === showing
+        const when = new Date(alarm.t_start * 1000).toLocaleString()
+        const label = `${alarm.app_name} alarm at ${when}${alarm.t_end === null ? ', not over' : ''}`
+        return (
+          <button
+            key={alarm.uuid}
+            type="button"
+            aria-label={label}
+            title={`${label} (${alarm.status}): open it`}
+            onClick={() => open(alarm, alarm.t_start + AFTER_ALARM_START)}
+            style={{ left: `${left}%`, width: `${right - left}%` }}
+            className={cn(
+              'group pointer-events-auto absolute inset-y-0 min-w-1.5 -translate-x-px border-l-2 border-red-400 hover:bg-red-400/15 focus-visible:outline-2 focus-visible:outline-white',
+              !strong && 'opacity-40 hover:opacity-100',
+            )}
+          >
+            {/* The strip: how long it lasted, at the top, out of the band's way. */}
+            <span
+              className={cn(
+                'block h-1.5 w-full bg-red-400/50 group-hover:bg-red-400',
+                alarm.uuid === openUuid && 'bg-red-400',
+              )}
+            />
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 function SpanButton({
@@ -289,3 +352,27 @@ function useOverview(span: Span): { band: Envelope | null; loading: boolean } {
   return { band: result?.band ?? null, loading: result?.request !== request && moved }
 }
 
+/**
+ * The alarms recorded over `span` (`GET /api/islanding/alarms/history`), read
+ * again when the span moves by a minute or more, not every time it grows.
+ * Empty until it answers, and when the pipeline records no alarms (a 404):
+ * the live list is still marked.
+ */
+function useAlarmHistory(span: Span): AlarmMark[] {
+  const start = Math.floor(span.start / 60) * 60
+  const end = Math.ceil(span.end / 60) * 60
+  const [alarms, setAlarms] = useState<AlarmMark[]>([])
+  useEffect(() => {
+    const query = new URLSearchParams({
+      start: new Date(start * 1000).toISOString(),
+      end: new Date(end * 1000).toISOString(),
+    })
+    const abort = new AbortController()
+    fetch(resolveApiUrl(`${ISLANDING_API_PATH}/alarms/history?${query}`), { signal: abort.signal })
+      .then((response) => (response.ok ? (response.json() as Promise<{ alarms: AlarmMark[] }>) : { alarms: [] }))
+      .then((body) => setAlarms(body.alarms))
+      .catch(() => {})
+    return () => abort.abort()
+  }, [start, end])
+  return alarms
+}

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 
 import { useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
+import { AFTER_ALARM_START } from '../overview'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { useTimeWindowData } from '../time-window/timeWindowContext'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
@@ -13,8 +14,6 @@ import type { Alarm } from './useIslandingSocket'
 
 // A constant: the height is a dependency of the effect that builds the plot.
 const CHART_HEIGHT = 208
-/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
-const AFTER_START = 20
 
 /**
  * The view that goes with an alarm — the right-hand side of the Qt
@@ -60,7 +59,7 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
         <Button
           size="xs"
           variant="outline"
-          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
+          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_ALARM_START })}
         >
           <HistoryIcon />
           Show the alarm's start
