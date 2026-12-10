@@ -9,37 +9,100 @@ export type Span = { start: number; end: number }
 
 /** Seconds shown before an alarm's start and after its end. */
 export const ALARM_MARGIN = 60
-/** With no alarm open: seconds before the playhead, and after it. */
-export const BEFORE_PLAYHEAD = 600
-export const AFTER_PLAYHEAD = 300
+
+/** The widths the slider can be zoomed to, in seconds: 5 min to a day. */
+export const WIDTHS = [300, 900, 3600, 6 * 3600, 24 * 3600] as const
+/** The width shown when the slider opens on no alarm. */
+export const DEFAULT_WIDTH = 900
+
+/** What is recorded: the first and last frame, as `GET /api/time-window/coverage` says. */
+export type Recorded = { start: number | null; end: number | null }
 
 /**
- * The span the slider covers. An open alarm's, from `ALARM_MARGIN` before its
- * start to as long after its end (an alarm not yet over ends at `now`);
- * otherwise around the playhead. Never past `now`, where nothing is recorded.
+ * What the slider covers. `width`: so many seconds, ending at `end` (or at now,
+ * if that is earlier). `alarm`: the open alarm's span. `recorded`: everything
+ * the recorder of frames holds, up to now.
  */
-export function overviewSpan(
-  at: number,
-  alarm: { t_start: number; t_end: number | null } | null,
-  now: number,
-): Span {
-  const span = alarm
-    ? { start: alarm.t_start - ALARM_MARGIN, end: (alarm.t_end ?? now) + ALARM_MARGIN }
-    : { start: at - BEFORE_PLAYHEAD, end: at + AFTER_PLAYHEAD }
-  return { start: span.start, end: Math.max(Math.min(span.end, now), span.start + 1) }
+export type OverviewView =
+  | { kind: 'width'; seconds: number; end: number }
+  | { kind: 'alarm' }
+  | { kind: 'recorded' }
+
+type Alarm = { t_start: number; t_end: number | null }
+
+/** `seconds` around the playhead: two thirds of it before, one third after. */
+export function widthAround(at: number, seconds: number): OverviewView {
+  return { kind: 'width', seconds, end: at + seconds / 3 }
 }
 
 /**
- * Whether the span is cut short by `now`: an open alarm, or a playhead near the
- * present. Such a span grows as time passes, so the slider refreshes it.
+ * The span `view` covers. An alarm's, from `ALARM_MARGIN` before its start to
+ * as long after its end (an alarm not yet over ends at `now`); everything
+ * recorded; or a width, which keeps its width when now cuts it short. An
+ * alarm view with no alarm, or a recorded one with nothing recorded, falls
+ * back to the default width around the playhead. Never past `now`, where
+ * nothing is recorded.
+ */
+export function overviewSpan(
+  view: OverviewView,
+  at: number,
+  alarm: Alarm | null,
+  now: number,
+  recorded: Recorded | null,
+): Span {
+  const shown = resolve(view, at, alarm, recorded)
+  let span: Span
+  switch (shown.kind) {
+    case 'alarm':
+      span = { start: alarm!.t_start - ALARM_MARGIN, end: (alarm!.t_end ?? now) + ALARM_MARGIN }
+      break
+    case 'recorded':
+      span = { start: recorded!.start!, end: now }
+      break
+    case 'width': {
+      const end = Math.min(shown.end, now)
+      span = { start: end - shown.seconds, end }
+    }
+  }
+  return { start: span.start, end: Math.max(Math.min(span.end, now), span.start + 1) }
+}
+
+function resolve(view: OverviewView, at: number, alarm: Alarm | null, recorded: Recorded | null): OverviewView {
+  if (view.kind === 'alarm' && !alarm) return widthAround(at, DEFAULT_WIDTH)
+  if (view.kind === 'recorded' && recorded?.start == null) return widthAround(at, DEFAULT_WIDTH)
+  return view
+}
+
+/**
+ * Whether the span is cut short by `now`: an open alarm, everything recorded,
+ * or a width that reaches the present. Such a span grows as time passes, so
+ * the slider refreshes it.
  */
 export function endsAtNow(
+  view: OverviewView,
   at: number,
-  alarm: { t_start: number; t_end: number | null } | null,
+  alarm: Alarm | null,
   now: number,
+  recorded: Recorded | null,
 ): boolean {
-  const end = alarm ? (alarm.t_end ?? Infinity) + ALARM_MARGIN : at + AFTER_PLAYHEAD
-  return end >= now
+  const shown = resolve(view, at, alarm, recorded)
+  switch (shown.kind) {
+    case 'alarm':
+      return (alarm!.t_end ?? Infinity) + ALARM_MARGIN >= now
+    case 'recorded':
+      return true
+    case 'width':
+      return shown.end >= now
+  }
+}
+
+/**
+ * The span moved by `fraction` of its width (negative: back), as a width view
+ * of the same width. Never further forward than now.
+ */
+export function pan(span: Span, fraction: number, now: number): OverviewView {
+  const seconds = span.end - span.start
+  return { kind: 'width', seconds, end: Math.min(span.end + fraction * seconds, now) }
 }
 
 /** Whether `at` lies in `span`. */
@@ -47,16 +110,30 @@ export function contains(span: Span, at: number): boolean {
   return at >= span.start && at <= span.end
 }
 
+/** A short label for a width: `5 min`, `6 h`. */
+export function widthLabel(seconds: number): string {
+  return seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`
+}
+
 /** A thinned (or full-rate) history reply, as the server sends it. */
 export type HistoryReply = {
+  bucket_s?: number | null
   t: (number | null)[]
   series?: (number | null)[][] | null
   low?: (number | null)[][] | null
   high?: (number | null)[][] | null
 }
 
-/** Every channel's least and greatest value at each point in time. */
-export type Envelope = { t: number[]; low: number[]; high: number[] }
+/**
+ * Every channel's least and greatest value at each point in time. `step`: the
+ * seconds between two points when nothing is missing (a bucket, or a frame).
+ */
+export type Envelope = { t: number[]; low: number[]; high: number[]; step: number }
+
+/** Seconds between two recorded frames: the simulation's 50 frames/s. */
+const FRAME_STEP = 0.02
+/** Two points further apart than this are not joined: the recording has a gap there. */
+const MIN_GAP = 0.2
 
 /**
  * The band of all channels: at each time, the least of their lows and the
@@ -65,7 +142,7 @@ export type Envelope = { t: number[]; low: number[]; high: number[] }
 export function envelope(reply: HistoryReply): Envelope {
   const lows = reply.low ?? reply.series ?? []
   const highs = reply.high ?? reply.series ?? []
-  const out: Envelope = { t: [], low: [], high: [] }
+  const out: Envelope = { t: [], low: [], high: [], step: reply.bucket_s ?? FRAME_STEP }
   reply.t.forEach((t, k) => {
     if (t == null) return
     let low = Infinity
@@ -88,8 +165,9 @@ export function envelope(reply: HistoryReply): Envelope {
 
 /**
  * The band as an SVG path in a `width` × `height` box: along the highs, back
- * along the lows. The vertical scale fits the band, with a little room.
- * Empty when there is nothing to draw.
+ * along the lows, one closed shape per stretch of recording, so a gap (the
+ * server was down) is left empty rather than bridged. The vertical scale fits
+ * the band, with a little room. Empty when there is nothing to draw.
  */
 export function bandPath(band: Envelope, span: Span, width: number, height: number): string {
   if (band.t.length === 0) return ''
@@ -99,7 +177,16 @@ export function bandPath(band: Envelope, span: Span, width: number, height: numb
   const x = (t: number) => ((t - span.start) / (span.end - span.start)) * width
   const y = (v: number) => height - ((v - (lowest - pad)) / (highest - lowest + 2 * pad)) * height
   const fmt = (n: number) => n.toFixed(1)
-  const top = band.t.map((t, k) => `${fmt(x(t))},${fmt(y(band.high[k]))}`)
-  const bottom = band.t.map((t, k) => `${fmt(x(t))},${fmt(y(band.low[k]))}`).reverse()
-  return `M${top.join('L')}L${bottom.join('L')}Z`
+  const gap = Math.max(1.5 * band.step, MIN_GAP)
+  const shapes: string[] = []
+  let first = 0
+  for (let k = 1; k <= band.t.length; k++) {
+    if (k < band.t.length && band.t[k] - band.t[k - 1] <= gap) continue
+    const run = band.t.slice(first, k).map((_, j) => first + j)
+    const top = run.map((i) => `${fmt(x(band.t[i]))},${fmt(y(band.high[i]))}`)
+    const bottom = run.map((i) => `${fmt(x(band.t[i]))},${fmt(y(band.low[i]))}`).reverse()
+    shapes.push(`M${top.join('L')}L${bottom.join('L')}Z`)
+    first = k
+  }
+  return shapes.join('')
 }

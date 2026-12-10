@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 
 import { useMonitorTime, useSetMonitorTime } from './monitorTime'
 import { TimeSlider } from './TimeSlider'
+import { useRecorded } from './time-window/useRecorded'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
 
 /** How far a step moves the playhead: a third of the window, so each step keeps some of what was shown. */
@@ -18,18 +19,24 @@ const STEP_SECONDS = 10
  * stay live (an operator acts on them now), and the bar says so rather than
  * letting them pass for the past.
  *
- * Under it, the slider over the open alarm's span (or the minutes around the
- * playhead), with every station's frequency drawn behind it (`TimeSlider`);
- * the steps are for moving by a few seconds.
+ * The playhead can be stepped a few seconds, or dragged on the slider under it
+ * (`TimeSlider`), over a span of five minutes to everything recorded, with
+ * every station's frequency drawn behind it.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
-  const setTime = useSetMonitorTime()
   if (time.mode !== 'past') return null
+  return <PastTimeBar at={time.at} />
+}
 
-  const step = (seconds: number) => setTime({ mode: 'past', at: time.at + seconds })
-  const start = new Date((time.at - PAST_WINDOW_SECONDS) * 1000)
-  const end = new Date(time.at * 1000)
+/** The bar while the monitor shows the past; split off so that its hooks run only then. */
+function PastTimeBar({ at }: { at: number }) {
+  const setTime = useSetMonitorTime()
+  const recorded = useRecorded()
+
+  const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
+  const start = new Date((at - PAST_WINDOW_SECONDS) * 1000)
+  const end = new Date(at * 1000)
 
   return (
     <div className="flex shrink-0 flex-col gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-100">
@@ -72,7 +79,7 @@ export function MonitorTimeBar() {
           Back to live
         </Button>
       </div>
-      <TimeSlider at={time.at} />
+      <TimeSlider at={at} recorded={recorded} />
     </div>
   )
 }
