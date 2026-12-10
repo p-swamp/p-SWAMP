@@ -1096,7 +1096,10 @@ of the module's results), so:
   over a band of every station's frequency fetched once per span, thinned to
   600 buckets; a span that ends at now (an open alarm) grows every 10 s
   while watched; a drag moves the playhead when it is let go, not on every
-  pixel. The span and the band are `overview.ts`, unit tested.
+  pixel. The span and the band are `overview.ts`, unit tested. With an
+  alarm open, its traces at a past time can show the alarm's whole span in
+  grey behind the analysed window ("Whole alarm", `useAlarmBackdrop`, the
+  chart's `backdrop`).
 - **An open alarm's traces grow, live.** With an alarm open and the time
   live, the alarm view's frequencies (`AlarmView`, and the oscillation
   dashboard's `GroupTracesPanel`) run from a minute before the alarm to now

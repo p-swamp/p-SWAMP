@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { HistoryIcon } from 'lucide-react'
+import { HistoryIcon, LayersIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
@@ -7,6 +7,7 @@ import { useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { alarmMarkers } from '../time-window/alarmWindow'
+import { useAlarmBackdrop } from '../time-window/useAlarmBackdrop'
 import { alarmWindowNote, useAlarmWindow } from '../time-window/useAlarmWindow'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
 import { useIslandColors } from './useIslandColors'
@@ -35,7 +36,9 @@ const AFTER_START = 20
  * it lasts (`useAlarmWindow`): what the live window no longer holds read from
  * the recording, thinned, the rest live. "Show the alarm's start" moves the
  * shell's time to it instead, for the detail: the thirty seconds around a
- * playhead, at full rate, stepped and slid from the shell's time bar.
+ * playhead, at full rate, stepped and slid from the shell's time bar. There,
+ * "Whole alarm" draws the alarm's whole span in grey behind that window
+ * (`useAlarmBackdrop`), so it shows where in the event the window sits.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { buffer, subscribe, channels, recorded } = useAlarmWindow(alarm)
@@ -52,19 +55,25 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
     [alarm.t_start, alarm.t_end],
   )
   const note = alarmWindowNote(recorded)
+  const backdrop = useAlarmBackdrop(alarm)
 
   return (
     <div className="min-w-0 flex-1">
       <div className="flex items-center justify-between gap-2 pb-1">
         <span className="text-[11px] text-muted-foreground">{note}</span>
-        <Button
+        <div className="flex items-center gap-1">
+          {backdrop.available && (
+            <WholeAlarmToggle shown={backdrop.shown} onChange={backdrop.setShown} />
+          )}
+          <Button
           size="xs"
           variant="outline"
           onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
         >
           <HistoryIcon />
           Show the alarm's start
-        </Button>
+          </Button>
+        </div>
       </div>
       <TimeWindowChart
         buffer={buffer}
@@ -75,7 +84,30 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
         strokeOf={strokeOf}
         markers={markers}
         yLabel="f [Hz]"
+        backdrop={backdrop.rows}
       />
     </div>
+  )
+}
+
+/** Whether the alarm's whole span is drawn in grey behind the analysed window. */
+export function WholeAlarmToggle({
+  shown,
+  onChange,
+}: {
+  shown: boolean
+  onChange: (shown: boolean) => void
+}) {
+  return (
+    <Button
+      size="xs"
+      variant={shown ? 'default' : 'outline'}
+      aria-pressed={shown}
+      title="Draw the alarm's whole span in grey behind the window analysed at this time"
+      onClick={() => onChange(!shown)}
+    >
+      <LayersIcon />
+      Whole alarm
+    </Button>
   )
 }

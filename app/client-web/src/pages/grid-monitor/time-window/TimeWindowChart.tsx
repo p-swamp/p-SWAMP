@@ -3,6 +3,7 @@ import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 
 import { PLOT_BACKGROUND } from '../palette'
+import type { Rows } from './alarmWindow'
 import type { ChannelInfo, WindowBuffer } from './useTimeWindowSocket'
 
 /**
@@ -27,6 +28,8 @@ const TRACE_COLORS = [
 
 const AXIS_COLOR = '#b9c8c8'
 const GRID_COLOR = 'rgba(255, 255, 255, 0.08)'
+/** The backdrop's traces: there, but under every coloured one. */
+const BACKDROP_COLOR = 'rgba(170, 180, 180, 0.45)'
 
 /** A moment worth marking on the time axis, e.g. when an alarm was raised. */
 export type TimeMarker = { t: number; label: string }
@@ -45,6 +48,10 @@ export type TimeMarker = { t: number; label: string }
  * read when the plot draws, not baked in when it is built, so a station changing
  * island recolours its trace on the next batch of samples instead of tearing the
  * plot down.
+ *
+ * A `backdrop` is drawn in grey under the traces, on times of its own (an
+ * alarm's whole span, thinned, behind the window analysed at a past time),
+ * and both axes stretch to hold it as well as the traces.
  */
 export function TimeWindowChart({
   buffer,
@@ -55,6 +62,7 @@ export function TimeWindowChart({
   strokeOf,
   markers,
   yLabel,
+  backdrop,
 }: {
   buffer: React.RefObject<WindowBuffer>
   subscribe: (notify: () => void) => () => void
@@ -68,6 +76,8 @@ export function TimeWindowChart({
   strokeOf?: (channel: ChannelInfo) => string
   markers?: TimeMarker[]
   yLabel?: string
+  /** Traces on times of their own, drawn grey under the others. */
+  backdrop?: Rows | null
 }) {
   const container = useRef<HTMLDivElement | null>(null)
   const plot = useRef<uPlot | null>(null)
@@ -81,6 +91,17 @@ export function TimeWindowChart({
     plot.current?.redraw(false)
   }, [strokeOf, markers])
 
+  // The backdrop, and its extent, which the scales' ranges take in.
+  const backdropRef = useRef<{ rows: Rows; extent: Extent } | null>(null)
+  useEffect(() => {
+    backdropRef.current = backdrop ? { rows: backdrop, extent: extentOf(backdrop) } : null
+    const buf = buffer.current
+    // Data set again, so the scales range again.
+    if (plot.current && buf && buf.series.length === plot.current.series.length - 1) {
+      plot.current.setData([buf.t, ...buf.series] as unknown as uPlot.AlignedData)
+    }
+  }, [backdrop, buffer])
+
   // Build (or rebuild) the plot when the channel set changes.
   useEffect(() => {
     const node = container.current
@@ -92,6 +113,18 @@ export function TimeWindowChart({
       {
         width: node.clientWidth || 640,
         height,
+        scales: {
+          x: {
+            time: true,
+            range: (_u, min, max) => widen(min, max, backdropRef.current?.extent.t),
+          },
+          y: {
+            range: (_u, min, max) => {
+              const [lo, hi] = widen(min, max, backdropRef.current?.extent.y)
+              return uPlot.rangeNum(lo, hi, 0.1, true)
+            },
+          },
+        },
         // Times are epoch seconds, uPlot's native x scale, so the axis formats
         // as wall-clock time with no extra configuration.
         series: [
@@ -127,6 +160,8 @@ export function TimeWindowChart({
         legend: { show: legend, live: true },
         cursor: { drag: { x: true, y: false } },
         hooks: {
+          // After the axes, before the series: under every trace.
+          drawAxes: [(u) => drawBackdrop(u, backdropRef.current?.rows)],
           draw: [
             (u) => {
               const list = markersRef.current
@@ -200,4 +235,69 @@ export function TimeWindowChart({
       style={{ background: PLOT_BACKGROUND }}
     />
   )
+}
+
+type Extent = { t: [number, number] | null; y: [number, number] | null }
+
+/** The least and greatest time and value of some rows; `null` where there are none. */
+function extentOf(rows: Rows): Extent {
+  let t0 = Infinity
+  let t1 = -Infinity
+  let y0 = Infinity
+  let y1 = -Infinity
+  for (const t of rows.t) {
+    if (!Number.isFinite(t)) continue
+    t0 = Math.min(t0, t)
+    t1 = Math.max(t1, t)
+  }
+  for (const series of rows.series) {
+    for (const v of series) {
+      if (v === null || !Number.isFinite(v)) continue
+      y0 = Math.min(y0, v)
+      y1 = Math.max(y1, v)
+    }
+  }
+  return { t: t0 <= t1 ? [t0, t1] : null, y: y0 <= y1 ? [y0, y1] : null }
+}
+
+/** A scale's data range, widened to hold `extra`. */
+function widen(
+  min: number | null,
+  max: number | null,
+  extra: [number, number] | null | undefined,
+): [number, number] {
+  const lo = Math.min(min ?? Infinity, extra?.[0] ?? Infinity)
+  const hi = Math.max(max ?? -Infinity, extra?.[1] ?? -Infinity)
+  if (lo > hi) return [0, 1]
+  return lo === hi ? [lo - 1, hi + 1] : [lo, hi]
+}
+
+/** Each of the rows' traces as a grey line, broken where a value is missing. */
+function drawBackdrop(u: uPlot, rows: Rows | null | undefined) {
+  if (!rows || rows.t.length === 0) return
+  const { ctx, bbox } = u
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height)
+  ctx.clip()
+  ctx.strokeStyle = BACKDROP_COLOR
+  ctx.lineWidth = devicePixelRatio
+  const xs = rows.t.map((t) => u.valToPos(t, 'x', true))
+  ctx.beginPath()
+  for (const series of rows.series) {
+    let pen = false
+    series.forEach((v, k) => {
+      const x = xs[k]
+      if (v === null || !Number.isFinite(v) || !Number.isFinite(x)) {
+        pen = false
+        return
+      }
+      const y = u.valToPos(v, 'y', true)
+      if (pen) ctx.lineTo(x, y)
+      else ctx.moveTo(x, y)
+      pen = true
+    })
+  }
+  ctx.stroke()
+  ctx.restore()
 }
