@@ -12,7 +12,7 @@ import {
 } from './dashboardPlacement'
 import { ALARM_PARAM } from './monitorTime'
 
-import { MonitorTimeBar } from './MonitorTimeBar'
+import { GoToPastButton, MonitorTimeBar } from './MonitorTimeBar'
 import { MonitorTimeData } from './MonitorTimeData'
 import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
@@ -61,7 +61,8 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  *
  * Above them all is the time the monitor shows (`MonitorTimeData`), read from
  * the URL so that it survives a move between dashboards: live, or a past
- * instant (`MonitorTimeBar` shows which, and moves it). The providers are where
+ * instant (`MonitorTimeBar` shows which, and moves it; `GoToPastButton`, in
+ * the map's title bar, is the way there from live). The providers are where
  * a time picks its source, and each reads the past but the alarm list and the
  * modules' statuses.
  *
@@ -101,9 +102,12 @@ export function MonitorShell() {
                         <GridViewPanel
                           variant="dashboard"
                           toolbar={
-                            showDashboard && (
-                              <PlacementToggle placement={placement} onChange={setPlacement} />
-                            )
+                            <>
+                              <GoToPastButton />
+                              {showDashboard && (
+                                <PlacementToggle placement={placement} onChange={setPlacement} />
+                              )}
+                            </>
                           }
                         />
                         {showDashboard && placement === 'under' && (

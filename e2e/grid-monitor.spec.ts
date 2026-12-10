@@ -336,6 +336,45 @@ test.describe('Grid monitor', () => {
         await expect(page.getByRole('button', { name: 'Dashboard under the map' })).toHaveAttribute('aria-pressed', 'true')
     })
 
+    test('the past is reached from live, chosen by typing or on the slider, and kept between dashboards', async ({ page }) => {
+        // Needs no recorder of frames: this is the way there, not what is read there (the
+        // compose stack records alarms and results, not frames).
+        await page.goto('/oscillations')
+        const bar = page.getByRole('button', { name: 'Back to live' }) // the time bar's, which shows only in the past
+        await expect(bar).toHaveCount(0)
+        await page.getByRole('button', { name: 'History' }).click()
+        await expect(page).toHaveURL(/\/oscillations\?time=past&at=/)
+        await expect(bar).toBeVisible()
+        await expect(page.getByRole('button', { name: 'History' })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: '15 min around the time shown' })).toHaveAttribute('aria-pressed', 'true')
+
+        // A typed time, in the browser's own time zone (the runner's, as this test's), moves the playhead.
+        const typed = page.getByLabel('Date and time shown')
+        const earlier = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000)
+        const two = (n: number) => String(n).padStart(2, '0')
+        const value = `${earlier.getFullYear()}-${two(earlier.getMonth() + 1)}-${two(earlier.getDate())}T${two(earlier.getHours())}:${two(earlier.getMinutes())}:${two(earlier.getSeconds())}`
+        await typed.fill(value)
+        await typed.press('Enter')
+        await expect(page).toHaveURL(new RegExp(`at=${encodeURIComponent(earlier.toISOString().slice(0, 19))}`))
+
+        // A wider span, panned back: the playhead is then out of it, and the way forward is open.
+        await page.getByRole('button', { name: '6 h around the time shown' }).click()
+        await expect(page.getByRole('button', { name: '6 h around the time shown' })).toHaveAttribute('aria-pressed', 'true')
+        await page.getByRole('button', { name: 'Earlier' }).click()
+        await expect(page.getByRole('button', { name: 'Later' })).toBeEnabled()
+        await expect(page.getByText('The time shown is later →')).toBeVisible()
+
+        // The time travels with a move to another dashboard, and live is one click away.
+        await page
+            .getByRole('region', { name: 'Status' })
+            .getByRole('link', { name: 'islanding-detection' })
+            .click({ timeout: 60_000 })
+        await expect(page).toHaveURL(/\/islanding\?time=past&at=/)
+        await bar.click()
+        await expect(page).toHaveURL(/\/islanding$/)
+        await expect(bar).toHaveCount(0)
+    })
+
     test('a panel that is not a dashboard opens full size from its expand icon', async ({ page }) => {
         await page.goto('/')
         await page.getByRole('link', { name: 'Open Frequency full size' }).click()

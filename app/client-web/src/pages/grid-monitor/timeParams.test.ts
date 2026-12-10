@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { LIVE, parseMonitorTime, withMonitorTime } from './timeParams.ts'
+import { fromLocalInput, LIVE, parseMonitorTime, toLocalInput, withMonitorTime } from './timeParams.ts'
 
 const params = (query: string) => new URLSearchParams(query)
 
@@ -31,4 +31,17 @@ test('a time written into the params reads back, and keeps the rest', () => {
   assert.deepEqual(parseMonitorTime(written), { mode: 'past', at })
   const live = withMonitorTime(written, LIVE)
   assert.equal(live.toString(), 'alarm=abc')
+})
+
+test('a typed time reads back as the instant it was written from', () => {
+  const at = Date.UTC(2026, 11, 10, 13, 32, 5) / 1000
+  assert.match(toLocalInput(at), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+  assert.equal(fromLocalInput(toLocalInput(at)), at)
+  assert.equal(fromLocalInput(toLocalInput(at).slice(0, 16)), at - 5) // a browser may leave the seconds out
+})
+
+test('what is not a time reads as none', () => {
+  assert.equal(fromLocalInput(''), null)
+  assert.equal(fromLocalInput('2026-12-10'), null)
+  assert.equal(fromLocalInput('2026-12-10T25:00'), null)
 })
