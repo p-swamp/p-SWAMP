@@ -17,7 +17,7 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
 
 ## Steps
 
-**1. The recorder keeps records (branch `feat/adr-019-alarm-records`).**
+**1. The recorder keeps records (branch `feat/adr-019-alarm-records`).** Done.
 - `AlarmEvent.recordable = True`.
 - `MAX_AGE_DAYS`: a segment last written longer ago goes. It is swept also while
   nothing is written, since a recorder of alarms can be quiet for days.
@@ -29,15 +29,15 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   `MESSAGES` and `MAX_AGE_DAYS`. That needs no rewriting of segments to drop one
   table. If the ADR agrees, its consequence line can say so.
 
-**2. An operator's action is a message.**
+**2. An operator's action is a message.** Done, without `origin`.
 - Carry over `AlarmAction` (`7babfb7`) and publishing it on the live run
   (`0784865`, `LIVE.act`). In `live.py`, the action is applied in the same
   fold as an `AlarmEvent`. `AlarmAction` is `recordable = True`.
 - `AlarmEvent.origin` (live run, or an offline run with its id and who started
   it), optional within `v1`, as ADR-020 expects. It can wait for step 6 if
-  nothing reads it before.
+  nothing reads it before. Deferred to step 6: nothing reads it yet.
 
-**3. The grid monitor always runs a recorder of records.**
+**3. The grid monitor always runs a recorder of records.** Done.
 - A pipeline file cannot give a source settings today; they come only from the
   environment. Either `[[sources]]` gets a `settings` table (the environment
   still overrides), or `DIR` gets a default. Prefer the first: it is a decision
@@ -49,7 +49,10 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   mounted", and the recorder's paragraph changes with it. ADR-018 is amended by
   ADR-019 here.
 
-**4. The alarm list survives a restart.**
+**4. The alarm list survives a restart.** Done.
+
+Steps 2 to 4 are one pull request (branch `feat/adr-019-grid-monitor-records`),
+stacked on step 1. What they settled is below.
 - At start, `LiveGrid` replays `read_messages(cutoff, ["alarm.event",
   "alarm.action"])` into a fresh `AlarmStore`, before it follows the run. It runs
   off the loop, since it is a DuckDB read.
@@ -60,27 +63,94 @@ commits (`7babfb7`, `0784865`) are carried over, in step 2.
   `GET /api/islanding/alarms/history?start&end`, a pydantic reply, in the
   contract.
 
-**5. The shell's past time (with the GUI's author).**
+**5. The shell's past time.** In progress (on `feat/adr-019-grid-monitor-records`).
+- **Done, to be tried: the frames endpoint.** `GET /api/time-window/history?start&end&channels&points`
+  reads the pipeline's source `frames` (a recorder fed by `rtsim`, opt-in in
+  `docker-compose.recording.yml`; 404 without it). Channels are asked for by a
+  new `Channel.key`, `station|channel|measurement`, since a column's index moves
+  when the simulation rebuilds its model. The reply (`TimeWindowHistory`) is
+  `series` at full rate, or `low`/`high` per bucket of `bucket_s`; `missing`
+  lists keys no recorded layout has. The thinning is the recorder's
+  (`read_envelope`), in DuckDB. Caps: `points` ≤ 20,000, and points × channels
+  × 2 ≤ 1,000,000 (413). Not done: a source without `read_envelope` (a
+  `remote-history`) gets 501.
+- **Done, to be tried: `MonitorTime` has `past`**, a playhead `at` in the URL
+  (`?time=past&at=<ISO>`). The time-window provider fetches the 30 s ending at
+  it, into the buffer the socket fills, so the frequency dock, the alarm's
+  chart, the oscillation traces and the grid view's island heights all show
+  the past with no change of their own. The shell shows `MonitorTimeBar` in the
+  past: the window, ±10 s steps, back to live, and that only the frequencies
+  are recorded yet. The alarm view's "Show the alarm's start" moves the
+  playhead to 20 s after it. The live socket stays open meanwhile.
+- **Done, to be tried: every provider reads the past.** `GET
+  /api/{islanding,line-outage,oscillations,phasors}/past?at=`, each in its
+  socket's message shape (islanding's without the alarm list:
+  `IslandingPast`), read by one client hook, `usePastState`. The server folds
+  the `results` recorder with `folds.py`, as the live follower does
+  (`grid_monitor/past.py`): the last islanding assessment of the 30 s before
+  `at`, the outage log of the hour before, the oscillation results of the
+  10 minutes before; phasors are the last frame of `frames`, coloured by the
+  islands then. The alarm list and the module statuses stay live. Each read
+  folds from scratch per playhead: cheap at these lookbacks, worth measuring
+  on Nordic44's results.
+- **Done, to be tried: the slider.** Under the time bar: a range input over
+  the open alarm's span, from a minute before its start to a minute after its
+  end (an open alarm: to now, growing), or with no alarm open ten
+  minutes before the playhead to five after, moved on when the playhead leaves
+  it. Behind it, the band of every station's frequency over the span (one
+  `history` fetch of 600 buckets, folded across channels), the alarm's start
+  and end, and the 30 s window. A drag commits on release; the keyboard
+  works. The ±10 s steps stay.
+- **Done: a span that ends at now grows** (an open alarm, or a playhead near
+  the present): every 10 s while watched, with the last band kept up while the
+  next loads. An alarm that ends meanwhile settles at a minute past its end.
+- **Open, from trying it:** reading the past at Nordic44's size is
+  unmeasured; the client has no Playwright spec for the past yet (CI's stack
+  records no frames).
 - `MonitorTime` gets `past`. The providers read a window from the recorder (the
-  recent tier) or a history source (frames). Whether that is a fetch or a socket
-  that plays is the GUI's choice. This side gives one endpoint per provider that
-  takes `start`/`end`.
+  recent tier) or a history source (frames). This side gives one endpoint per
+  provider that takes `start`/`end`.
 - The alarm view becomes the alarm's dashboard at a past time. The capture store
   is not carried over (step 2 above), so nothing has to be retired.
+- **A provider fetches a window, to start with.** This is a trial, not a
+  decision: it is tried on the time window and islanding first, and may change
+  (to a socket that plays the past, or something in between) once it has been
+  used. What follows is the first version to try.
+- **The frames are what is large; the results and alarms are not.** At 50
+  frames/s an hour is 180,000 frames: about 5 million values on the sample grid
+  (28 channels, over 100 MB as JSON), and roughly ten times that on Nordic44.
+  A module's results are about one a second (the mode bank's size is still to
+  be measured).
+- **So the frames endpoint thins what it returns.** It takes `start`, `end`,
+  `channels` and `points` (about the chart's width). When `(end − start) × 50 ≤
+  points` it returns every frame; otherwise the min and max of each time bucket,
+  so a spike stays visible. The recorder keeps a frame as `ts` and `vals
+  DOUBLE[]`, so DuckDB picks the channels and buckets them in one query and only
+  the thinned rows leave it. A reply over a fixed number of values is refused
+  (413), so a mistake is loud. An hour of 10 channels at 2,000 points is then
+  about 40,000 numbers.
+- **The alarm view makes two fetches:** an overview of the whole alarm,
+  thinned, once; and a 30 s window at full rate around the playhead (1,500
+  samples, as live), fetched again when the playhead moves, with its neighbours
+  fetched ahead if scrubbing needs it. Zooming is a narrower fetch, which
+  reaches full rate when the window is short enough.
+- **Two limits.** Only the recorder can thin today: a `remote-history` source of
+  frames needs a cap on the window, or the stored overview of ADR-019, until the
+  remote data contract has min/max decimation (step 6). And the grid monitor
+  records no frames by default (`docker-compose.recording.yml` opts in), so a
+  past time needs a source of frames configured; without one the monitor offers
+  none.
 
 **6. Older tier and scripts.** Recomputing a window off the loop and storing the
 result, the POST that imports a script's alarms, and min/max decimation in the
 remote data contract. Each is its own pull request, and the last is a change to
 the contract.
 
-## The prototype of steps 2 to 4
+## What steps 2 to 4 settled
 
-Branch `proto/adr-019-grid-monitor` (local): the GUI stack (`gui-5`) with
-the recorder and step 1 merged in, then the prototype in four commits
-(`603c198`..`80e6301`), which apply cleanly on top of step 1 on `main`; the
-contract needs regenerating there. Every test passes, and an alarm and an
-operator's note raised under one server come back under the next
-(`test_grid_monitor_records.py`). What it settled, beyond the steps above:
+They were prototyped on the GUI stack before it was merged (branch
+`proto/adr-019-grid-monitor`, local, to be deleted), then carried onto step 1
+by cherry-pick. Beyond the steps above:
 
 - **A pipeline file gives a source settings**: `[sources.settings]`, written as
   the environment writes them (a list is a list), refused when the source does
@@ -89,10 +159,13 @@ operator's note raised under one server come back under the next
   not a run (the server reading `records`).
 - **`DIR` defaults to `<tempdir>/pswamp-recorder`**, so the grid monitor records
   in every deployment with no compose or k8s edit (`/tmp` is writable in the
-  pod). A volume is a deployment's `RECORDS_DIR`/`RESULTS_DIR`.
+  pod). A volume is a deployment's `RECORDS_DIR`/`RESULTS_DIR`;
+  `docker-compose.recording.yml` points both at its volume. Each recorder writes
+  in a subfolder named after itself, so they can share one.
 - **`grid-monitor.toml` has two recorders on `rtsim`**: `records` (alarm events
   and actions, 365 days, a segment a day) and `results` (the four modules'
-  results, 30 days).
+  results, 30 days). Two, not one with an age per topic, which is how this
+  settles the ADR's "retention by age, separately per topic".
 - **Dashboards come from the pipeline file**, by its modules' output classes, at
   start. A restored alarm has its dashboard before its module speaks, with no
   read of the recorded results. A module that is recorded but no longer in the
@@ -101,8 +174,8 @@ operator's note raised under one server come back under the next
 - **A restored open alarm is cleared when its module is next heard**, as for a
   module restarted under a running server ("Alarm cleared: the server was
   restarted."). That clearing is made by the server, not published, so it is
-  not recorded: after another restart the alarm opens and clears again. To
-  settle: publish it as an `AlarmEvent` of the server's, or accept it.
+  not recorded: after another restart the alarm opens and clears again.
+  Accepted for now.
 - **`AlarmStore` is fed messages only** (`event`, `act`) and applies an event
   it already holds once, so restoring can overlap the live run. The follower
   subscribes before it restores.
@@ -113,8 +186,7 @@ operator's note raised under one server come back under the next
   both (`pswamp_web__wire__AlarmEvent`), and the client used neither. The
   contract merge ignores a `"default": null` that FastAPI leaves out of a
   reply's schema and pydantic writes in the socket's.
-- **Not in it:** `origin`, the shell's past time, any client change, the AGENTS.md
-  rewrite of "persists nothing", the ADR edits.
+- **Not in it:** `origin`, the shell's past time, any client change.
 
 ## Alignment with the GUI
 

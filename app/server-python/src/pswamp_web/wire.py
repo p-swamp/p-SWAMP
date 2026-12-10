@@ -79,6 +79,9 @@ def series(values, ndigits: int = 6) -> list[Sample]:
     """
     out: list[Sample] = []
     for value in values:
+        if value is None:  # a list read from a recording, rather than an array, says "no value" so
+            out.append(None)
+            continue
         value = float(value)
         # value != value is the NaN test, and the cheapest one.
         out.append(
@@ -209,6 +212,17 @@ class Channel(BaseModel):
     channel: str  # "Frequency" | "V_Magnitude" | "I[L3000-3020]_Angle"
     measurement: str  # "f" | "Df" | "v_Magnitude" | "v_Angle" | "i_..."
     label: str  # "3000 Frequency"
+    key: str = Field(
+        description=(
+            "The column by what it is, `station|channel|measurement`: unlike `idx`, it stays the "
+            "same when the layout changes, so it is how a past window is asked for."
+        ),
+    )
+
+
+def channel_key(station: str, channel: str, measurement: str) -> str:
+    """A column's ``Channel.key``."""
+    return f"{station}|{channel}|{measurement}"
 
 
 class ChannelCatalogue(BaseModel):
@@ -246,6 +260,31 @@ class TimeWindowSlice(BaseModel):
     channels: list[Channel] | None = None
     n_samples: int | None = None
     sampling_rate: float | None = None
+
+
+class TimeWindowHistory(BaseModel):
+    """Body of ``GET /api/time-window/history``: some channels over a past window.
+
+    At most ``points`` long, whatever the window. When the window holds no more frames than that,
+    every frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of
+    ``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in
+    ``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a
+    frame's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per
+    channel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the
+    layout recorded then); a gap in time is a gap in ``t``.
+    """
+
+    start: float = Field(description="The window's start, epoch seconds.")
+    end: float = Field(description="The window's end, epoch seconds, exclusive.")
+    channels: list[str] = Field(description="The channels' keys, as asked for.")
+    bucket_s: float | None = Field(description="Seconds per bucket; null: every frame, in `series`.")
+    t: list[Sample]
+    series: list[list[Sample]] | None = Field(default=None, description="Every frame's value; null when thinned.")
+    low: list[list[Sample]] | None = Field(default=None, description="Each bucket's least value; null at full rate.")
+    high: list[list[Sample]] | None = Field(default=None, description="Each bucket's greatest value; null at full rate.")
+    missing: list[str] = Field(
+        default_factory=list, description="The keys asked for that no layout recorded in the window has."
+    )
 
 
 # --- phasors ----------------------------------------------------------------
@@ -396,7 +435,10 @@ AlarmEventType = Literal[
 ]
 
 
-class AlarmEvent(BaseModel):
+class AlarmEntry(BaseModel):
+    """One step in an alarm's history, as the alarm list shows it: a module's event or an operator's
+    action (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these)."""
+
     t: float
     type: AlarmEventType
     message: str
@@ -409,7 +451,7 @@ class Alarm(BaseModel):
     t_start: float
     t_end: float | None = None
     status: Literal["unseen", "acknowledged", "silenced", "not_critical"]
-    events: list[AlarmEvent]
+    events: list[AlarmEntry]
     dashboard: str | None = Field(
         default=None, description="The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none."
     )
@@ -439,6 +481,15 @@ class IslandingState(BaseModel):
     type: Literal["state"] = "state"
     islanding: IslandingResult | None = None
     alarms: AlarmList
+
+
+class IslandingPast(BaseModel):
+    """Body of ``GET /api/islanding/past``: the assessment in force at a past time.
+
+    The detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,
+    so it stays live at a past time."""
+
+    islanding: IslandingResult | None = None
 
 
 # --- application status -----------------------------------------------------

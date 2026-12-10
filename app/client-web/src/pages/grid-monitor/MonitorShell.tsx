@@ -12,6 +12,7 @@ import {
 } from './dashboardPlacement'
 import { ALARM_PARAM } from './monitorTime'
 
+import { MonitorTimeBar } from './MonitorTimeBar'
 import { MonitorTimeData } from './MonitorTimeData'
 import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
@@ -59,8 +60,10 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * dashboard mounts (the oscillation dashboard's is a sixth).
  *
  * Above them all is the time the monitor shows (`MonitorTimeData`), read from
- * the URL so that it survives a move between dashboards. Only live exists so
- * far; the providers are where another time would pick another source.
+ * the URL so that it survives a move between dashboards: live, or a past
+ * instant (`MonitorTimeBar` shows which, and moves it). The providers are where
+ * a time picks its source, and each reads the past but the alarm list and the
+ * modules' statuses.
  *
  * The map draws the base grid plus the overlay the active dashboard publishes
  * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,
@@ -87,6 +90,7 @@ export function MonitorShell() {
                     room for a window, so the docks stack and the page scrolls. */}
                 <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
                   <PortCaveat />
+                  <MonitorTimeBar />
 
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
                     {/* The map, and the dashboard under or beside it. The

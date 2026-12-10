@@ -1,5 +1,9 @@
 import { useCallback, useMemo } from 'react'
+import { HistoryIcon } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
+
+import { useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
 import { useTimeWindowData } from '../time-window/timeWindowContext'
@@ -9,6 +13,8 @@ import type { Alarm } from './useIslandingSocket'
 
 // A constant: the height is a dependency of the effect that builds the plot.
 const CHART_HEIGHT = 208
+/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
+const AFTER_START = 20
 
 /**
  * The view that goes with an alarm — the right-hand side of the Qt
@@ -24,13 +30,15 @@ const CHART_HEIGHT = 208
  *
  * The alarm's start and end are marked on the time axis, as there.
  *
- * What this does not have is that view's time slider. Qt keeps every sample
- * from just before the alarm and lets an operator scrub back through it; this
- * shows the live window, so an alarm raised more than thirty seconds ago has
- * scrolled out of it.
+ * Live, an alarm raised more than thirty seconds ago has scrolled out of the
+ * window, so "Show the alarm's start" moves the shell's time to it: the window
+ * is then read from the recording, and stepped or slid over the alarm's whole
+ * span from the shell's time bar (`TimeSlider`). That is Qt's time slider, as
+ * a playhead every view shares.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
   const { buffer, subscribe, channels } = useTimeWindowData()
+  const setTime = useSetMonitorTime()
   const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
 
@@ -48,6 +56,16 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
 
   return (
     <div className="min-w-0 flex-1">
+      <div className="flex justify-end pb-1">
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
+        >
+          <HistoryIcon />
+          Show the alarm's start
+        </Button>
+      </div>
       <TimeWindowChart
         buffer={buffer}
         subscribe={subscribe}

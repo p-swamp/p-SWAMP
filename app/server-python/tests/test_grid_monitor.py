@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from pswamp_core.cim import SAMPLE_GRID, CimSettings, open_store, stage
-from pswamp_models.common import AlarmEvent, AppIdentity
+from pswamp_models.common import AlarmAction, AlarmEvent, AppIdentity
 from pswamp_models.islanding_detection import IslandGroup, IslandingDetectionBody, IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageBody, LineOutageChange, LineOutageResult, MeasuredCurrent
 from pswamp_models.mode_bank import BankMode, ModeBankBody, ModeBankResult
@@ -157,11 +157,11 @@ def test_a_status_row_and_an_alarm_name_the_dashboard_of_the_module_s_results():
         return ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid=uuid), parameters={}, result=body)
 
     grid = LiveGrid()
-    # The bank publishes a frame's alarms before its body: no result yet says which dashboard shows it.
+    # The bank publishes a frame's alarms before its body; the pipeline file already says what it publishes.
     grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="mode-bank", uuid="b-1"),
                            type="init", status="Alert", message="Mode 0 at 0.69 Hz: excited, Alert."))  # fmt: skip
-    assert [a.dashboard for a in grid.alarm_list()] == [None]
-    grid.handle(bank("b-1"))  # so it is looked up when the list is sent
+    assert [a.dashboard for a in grid.alarm_list()] == ["oscillations"]
+    grid.handle(bank("b-1"))
     assert [a.dashboard for a in grid.alarm_list()] == ["oscillations"]
     grid.handle(outage([], []))
     grid.handle(islanding([], [], stations=0))
@@ -201,7 +201,8 @@ def test_an_alarm_keeps_what_its_init_says_it_is_about():
     init = AlarmEvent(timestamp=T0, alarm_uuid="a1", app=app, type="init", status="Alert", message="Mode 3: excited.",
                       subject={"mode_id": 3})  # fmt: skip
     grid.handle(AlarmEvent.model_validate_json(init.model_dump_json()))  # as it crosses the transport
-    assert grid.alarms.annotate("a1", "acknowledge", "Seen.")  # an operator's action names no subject
+    seen = AlarmAction(timestamp=T0, alarm_uuid="a1", type="acknowledge", message="Seen.", client_id="1")
+    assert grid.alarms.act(seen)  # an operator's action names no subject
     grid.handle(init.model_copy(update={"type": "not_critical", "status": "OK", "subject": None}))
     grid.handle(ModeBankResult(timestamp=T0, app=app.model_copy(update={"uuid": "b-2"}), parameters={},
                                result=ModeBankBody(header_id="h", channels=[], modes=[], events=[], status="OK")))  # fmt: skip

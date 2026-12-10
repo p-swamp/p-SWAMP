@@ -78,17 +78,25 @@ which exist to keep the "adding a page" path honest:
   `uv run pswamp new module` (`doc/module-cookbook.md`), not
   an extension of the streamer.
 
-**The client-server stack persists nothing on purpose.** There is no persistent
-volume anywhere under `app/` or `k8s/`. Don't reintroduce one without an explicit
-ask. (The sample recordings are committed files, but read-only sample data the
+**The client-server stack persists nothing unless a volume is mounted.** There is
+no persistent volume anywhere under `app/` or `k8s/`. Don't reintroduce one without an
+explicit ask. (The sample recordings are committed files, but read-only sample data the
 server opens, not storage it writes to.) Kafka, in compose and k8s, is a transport between
 processes, not a store: its topics keep about a minute and have no volume.
-**The one exception is opt-in: the recorder** (`modules/recorder/`, ADR-018) keeps
-a live feed's messages (`PmuFrame` by default; any message whose class is
-`recordable`, chosen by `MESSAGES`) as DuckDB files under its `DIR`, which a deployment
-asks for by naming it in `<APP>_SOURCES` and mounting a volume
-(`docker-compose.recording.yml`; `k8s/base` still has none). Nothing else may
-write there, and nothing depends on the volume being present.
+**The one thing that writes files is the recorder** (`modules/recorder/`, ADR-018,
+ADR-019). It keeps a live feed's messages (any message whose class is `recordable`,
+chosen by `MESSAGES`; `PmuFrame` by default) as DuckDB files under its `DIR`, which
+defaults to a scratch folder under the system's temporary directory: gone with the
+container. **The grid monitor always runs two** (`pipelines/grid-monitor.toml`):
+`records`, the alarms and the operators' actions on them, and `results`, its modules'
+results, each with its own age limit (`MAX_AGE_DAYS`). History outlives the container
+only when a deployment mounts a volume and points `RECORDS_DIR`/`RESULTS_DIR` at it;
+a recorder of frames is still opt-in, named in `<APP>_SOURCES`
+(`docker-compose.recording.yml`). Nothing else may write there, and nothing depends on
+a volume being present. A past window of the monitor's measurements is read from a
+recorder of frames named `frames` (`GET /api/time-window/history`, thinned to the
+points asked for by the recorder's `read_envelope`); it too is opt-in, in
+`docker-compose.recording.yml`, and without it the monitor has no past.
 
 **The one database is the CIM graph's.** Every module can read the grid, held in
 one **Oxigraph** store (`oxigraph` in compose, `p-swamp-oxigraph` in k8s,
@@ -439,7 +447,8 @@ Key invariants to preserve:
   can reach the server can open a breaker for every visitor (ADR-014), and the
   grid monitor's alarm list is shared, so it can acknowledge or annotate an alarm
   for every viewer. Accepted for now (the grid is sample data, `POST
-  /api/cim-graph/reset` puts it back, and a restart clears the alarms); narrow CORS
+  /api/cim-graph/reset` puts it back, and the alarms outlive the container only when the
+  grid monitor's recorders have a volume); narrow CORS
   and add authentication before this serves anyone who should not drive the grid.
 - **One cheap probe.** `GET /healthz` is both the liveness and readiness probe (and
   the compose healthcheck): "is the process serving?". There is no `/readyz`. It
@@ -587,7 +596,9 @@ The rules to keep:
   which `<APP>_SOURCES` (`name:entry-point,...`) replaces when set
   (`[enrich] cim = true` ties every frame to the CIM graph; `<APP>_CIM_REFERENCE`
   replaces that with a fixed id, `none` with nothing), plus each source's
-  `{NAME}_{SETTING}` block (`LIVE_PATH`, `REMOTE_URL`). The old
+  `{NAME}_{SETTING}` block (`LIVE_PATH`, `REMOTE_URL`), which overrides what the
+  file's `[sources.settings]` table gives it (a setting the source does not declare
+  is refused when the file loads). The old
   `<APP>_DATA_CLIENTS` is an error naming its replacement. A new source is
   `uv run pswamp new module <slug> <label> --source [--playable]`.
   `<APP>_MAX_RUNS` (default 8, `run_registry` in `shared.py`) caps the app's
@@ -889,10 +900,17 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   `status: AppStatus` (`pswamp_models.common`: `OK`, `Alert`, `Emergency`) is
   recorded, with no edit here, so a new module (an extra module too) appears by
   adding that field. One that says none stays off the panel. The panels read that
-  state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`, and an
-  operator action on an alarm wakes every view (`LIVE.nudge()`). `accept(ws)` is
-  how every panel's socket opens: it checks `?client_id=` (1008 without one) and
-  accepts.
+  state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`.
+  **The alarm list is changed only by messages on the run**: a module's `AlarmEvent`,
+  and an operator's `AlarmAction`, which an alarm command publishes (`LIVE.act`) and
+  the follower applies when it hears it back, waking `ALARMS`. So the pipeline's
+  `records` recorder keeps every step of an alarm's life (ADR-019). Before it reads the
+  run, the follower restores the list from `records` (`restore`: the last
+  `RESTORE_HOURS`); an alarm restored open is cleared when its module is next heard
+  from, and that clearing is not recorded. Each module's dashboard is known from the
+  pipeline file at start. `GET /api/islanding/alarms/history` reads older alarms from
+  `records`. `accept(ws)` is how every panel's socket opens: it checks
+  `?client_id=` (1008 without one) and accepts.
 - **`window.py`** — `MeasurementWindow`: the last 30 s of every column of the
   frames, one ring buffer for every view. A frame with a new layout (the
   simulation rebuilt its model) starts it over and moves its `generation`, which
@@ -1062,10 +1080,29 @@ of the module's results), so:
 - **A dashboard opens no socket.** It reads the shell's providers through their
   hooks, and mounts a provider of its own for anything else.
 - **Links keep the time.** The shell reads the time it shows from the URL
-  (`monitorTime.ts`, `MonitorTimeData`; only live exists so far) and the
-  providers pass it on, so a dashboard reads the grid at that time without
-  knowing where the data comes from. Build links within the monitor with
-  `useShellHref`, which keeps every search param but the open alarm.
+  (`monitorTime.ts`, `MonitorTimeData`; the parsing is `timeParams.ts`, unit
+  tested) and the providers pass it on, so a dashboard reads the grid at that
+  time without knowing where the data comes from. Build links within the
+  monitor with `useShellHref`, which keeps every search param but the open
+  alarm; move the time with `useSetMonitorTime`.
+- **A past time is a playhead**, `?time=past&at=<ISO instant>`: the views show
+  the grid as it was then, and each provider picks its source by the time.
+  The measurement window fetches the 30 s ending there
+  (`GET /api/time-window/history`, `useTimeWindowHistory`, into a buffer of
+  the socket's shape); islanding, line outage, phasors and oscillations fetch
+  their state at the instant (`GET /api/<panel>/past?at=`, `usePastState`, in
+  the socket's message shape). The server folds the `results` recorder with
+  the live follower's own functions (`grid_monitor/folds.py`), in
+  `grid_monitor/past.py`; phasors come from the `frames` recorder. The alarm
+  list and the modules' statuses stay live, since they are acted on now, and
+  the shell's `MonitorTimeBar` says so. Fetching per playhead, rather than a
+  socket that plays, is a trial (`doc/WIP-adr-019-plan.md`, step 5). What is
+  not recorded is a 404 whose reason the dock shows. The bar's `TimeSlider`
+  moves the playhead over the open alarm's span (or the minutes around it),
+  over a band of every station's frequency fetched once per span, thinned to
+  600 buckets; a span that ends at now (an open alarm) grows every 10 s
+  while watched; a drag moves the playhead when it is let go, not on every
+  pixel. The span and the band are `overview.ts`, unit tested.
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
@@ -1176,8 +1213,10 @@ they arrive on no connection, which is what makes them different from the socket
 handler beside them:
 
 - **A command on the grid's state is everyone's.** The alarm list is one, so
-  `islanding/`'s commands change it for every viewer, and wake every view
-  (`LIVE.nudge()`). The command still takes `client_id`, as every command does.
+  `islanding/`'s commands change it for every viewer. They do not change it
+  themselves: each publishes an `AlarmAction` on the run, which the follower applies
+  and the recorder keeps. The command still takes `client_id`, as every command
+  does, and it is on the recorded action.
 - **If the command changes per-connection view state, publish that state.** The
   handler's local `ClientState` is unreachable from a request, so register it in a
   `SessionRegistry` (`pswamp_web/sessions.py`) for the life of the socket and let
@@ -1186,8 +1225,9 @@ handler beside them:
 - **Then decide how the result reaches the screen**, which follows from the
   delivery pattern above: a ticker-driven page needs *nothing* — the next tick
   sees the changed state (`time_window` sets `needs_full` and stops there). An
-  event-driven page must wake its push task explicitly, because an operator
-  action is not an application event; `LIVE.nudge()` is that.
+  event-driven page must wake its push task explicitly when the command changes
+  state no message on the run carries; `LIVE.nudge()` is that. (An alarm command
+  needs no nudge: its `AlarmAction` comes back on the run and wakes `ALARMS`.)
 
 ## Adding a page
 

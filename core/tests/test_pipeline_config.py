@@ -12,6 +12,8 @@ from test_modules import HalveCommand
 
 from pswamp_core.modules import Module
 from pswamp_core.pipeline import Pipeline
+from pswamp_core.settings import EnvSetting
+from pswamp_core.sources import SourceModule
 from pswamp_core.pipeline_config import ConfiguredSources, PipelineConfigError, load_pipeline, main, resolve_module
 from pswamp_models.pmu import PmuFrame
 
@@ -62,6 +64,24 @@ class AlsoHalves(Module):
         return None
 
 
+class Configured(SourceModule):
+    """A history with settings, and nothing to read."""
+
+    name = "configured"
+    kind = "history"
+    env_settings = (
+        EnvSetting("RATE", "A number", default="1", kind="float"),
+        EnvSetting("NAMES", "Some names", kind="list"),
+        EnvSetting("FLAG", "A switch", default="false"),
+    )
+
+    def coverage(self):
+        return None
+
+    def read(self, start=None, end=None):
+        return iter(())
+
+
 @pytest.fixture(autouse=True)
 def installed(monkeypatch):
     install_modules(
@@ -75,9 +95,10 @@ def installed(monkeypatch):
             "also-halves": "test_pipeline_config:AlsoHalves",
             "reads-frames": "test_pipeline_config:ReadsFrames",
             "misnamed": "test_modules:Halver",
+            "configured": "test_pipeline_config:Configured",
         },
     )
-    for variable in ("APP_SOURCES", "APP_DATA_CLIENTS", "APP_CIM_REFERENCE", "APP_EXTRA_MODULES"):
+    for variable in ("APP_SOURCES", "APP_DATA_CLIENTS", "APP_CIM_REFERENCE", "APP_EXTRA_MODULES", "CONF_RATE", "CONF_NAMES"):
         monkeypatch.delenv(variable, raising=False)
 
 
@@ -158,7 +179,7 @@ def test_no_enrich_table_means_no_reference(tmp_path):
 
 
 def test_an_unknown_module_lists_the_installed_ones(tmp_path):
-    with pytest.raises(PipelineConfigError, match=r"app.toml: .*'nope'.* installed: also-halves, counter, halver"):
+    with pytest.raises(PipelineConfigError, match=r"app.toml: .*'nope'.* installed: also-halves, configured, counter, halver"):
         load(tmp_path, PIPELINE.replace('"halver"', '"nope"'))
 
 
@@ -233,3 +254,45 @@ def test_a_source_is_listed_with_its_kind_and_is_not_an_analysis_module(monkeypa
     assert "kind:     module" in out
     with pytest.raises(PipelineConfigError, match="is a source"):
         resolve_module("list-source")
+
+
+CONFIGURED = PIPELINE.replace("[enrich]", """[[sources]]
+name = "conf"
+module = "configured"
+
+[sources.settings]
+rate = 2.5
+names = ["a", "b"]
+flag = true
+
+[enrich]""")
+
+
+def test_a_source_s_settings_come_from_the_file_under_the_environment(tmp_path, monkeypatch):
+    pipeline = load(tmp_path, CONFIGURED)
+    conf = pipeline.sources().instances["conf"]
+    assert (conf.settings.rate, conf.settings.names, conf.settings.flag) == (2.5, ["a", "b"], "true")
+    monkeypatch.setenv("CONF_RATE", "7")
+    monkeypatch.setenv("CONF_NAMES", "x,y")
+    conf = pipeline.sources().instances["conf"]
+    assert (conf.settings.rate, conf.settings.names) == (7.0, ["x", "y"])
+    assert pipeline.sources.build("conf").settings.rate == 7.0  # one source alone, built alike
+
+
+def test_a_setting_the_source_does_not_declare_is_refused(tmp_path):
+    with pytest.raises(PipelineConfigError, match=r"source 'conf' has no setting speed; it has flag, names, rate"):
+        load(tmp_path, CONFIGURED.replace("flag = true", "speed = 3"))
+
+
+def test_a_relay_has_no_settings(tmp_path):
+    text = PIPELINE.replace("[enrich]", """[[sources]]
+name = "other"
+from = "elsewhere"
+get = ["live"]
+
+[sources.settings]
+rate = 1
+
+[enrich]""")
+    with pytest.raises(PipelineConfigError, match="a relay has no settings"):
+        load(tmp_path, text)

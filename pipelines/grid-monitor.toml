@@ -21,7 +21,31 @@ modules = ["islanding-detection", "line-outage", "n4sid", "mode-bank"]
 name = "rtsim"
 module = "rtsim-from-cim"
 
-# What is added to every frame: the id of the grid in the CIM graph
-# (pswamp_core.cim.CimEnricher). The simulation's columns already carry their Analogs.
+# p-SWAMP's own records of the live grid (ADR-019), fed by rtsim's shared run: the
+# alarms and what operators did with them, kept a year, and the modules' results,
+# kept 30 days; two recorders, so each has its own age limit. They write under
+# RECORDS_DIR and RESULTS_DIR, a scratch folder unless set: history outlives the
+# container only when a deployment mounts a volume there. The grid monitor reads
+# `records` when it starts, so the alarm list survives a restart. RECORDS_{SETTING}
+# and RESULTS_{SETTING} override what is set here.
+[[sources]]
+name = "records"
+module = "recorder"
+
+[sources.settings]
+feed = "rtsim"
+messages = ["alarm.event", "alarm.action"]
+max_age_days = 365
+roll_hours = 24
+
+[[sources]]
+name = "results"
+module = "recorder"
+
+[sources.settings]
+feed = "rtsim"
+messages = ["islanding.detection.result", "line.outage.result", "mode.estimation.result", "mode.bank.result"]
+max_age_days = 30
+
 [enrich]
 cim = true

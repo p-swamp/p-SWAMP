@@ -237,6 +237,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/islanding/alarms/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alarm History
+         * @description The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as
+         *     the alarm list shows them: each with its operators' actions and its module's dashboard. The list
+         *     the socket sends holds the last day's; this reads further back. 404 when nothing is recorded.
+         */
+        get: operations["islanding_alarm_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/islanding/alarms/{alarm_uuid}/acknowledge": {
         parameters: {
             query?: never;
@@ -294,6 +316,90 @@ export interface paths {
          * @description Stop an alarm from asserting itself, without resolving it.
          */
         post: operations["islanding_silence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/islanding/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The islanding assessment in force at ``at``, from the recorded results: what the panels showed
+         *     then. The alarm list is not in it: it stays live. 404 when the results are not recorded.
+         */
+        get: operations["islanding_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/line-outage/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The log as it stood at ``at``, folded from the recorded results of the hour before: what is out
+         *     then, and the events that led there. 404 when the results are not recorded.
+         */
+        get: operations["line_outage_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oscillations/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description The mode bank and the estimates of its horizon as they stood at ``at``, folded from the
+         *     recorded results. 404 when the results are not recorded.
+         */
+        get: operations["oscillations_past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phasors/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Past
+         * @description Every station's voltage phasor at ``at``, from the recorded frames. 404 when the frames are not
+         *     recorded (a recorder of frames is opt-in), or none was at that time.
+         */
+        get: operations["phasors_past"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -523,6 +629,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/time-window/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description Some channels over a past window, read from the pipeline's recorder of frames: every frame
+         *     when the window holds no more than ``points``, otherwise each bucket's least and greatest value
+         *     (see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would
+         *     be over a million numbers; 422 for a window that is not one, or a key that is not a key.
+         */
+        get: operations["time_window_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/time-window/resync": {
         parameters: {
             query?: never;
@@ -605,7 +734,7 @@ export interface components {
              */
             dashboard: string | null;
             /** Events */
-            events: components["schemas"]["pswamp_web__wire__AlarmEvent"][];
+            events: components["schemas"]["AlarmEntry"][];
             /**
              * Status
              * @enum {string}
@@ -628,6 +757,77 @@ export interface components {
             t_start: number;
             /** Uuid */
             uuid: string;
+        };
+        /**
+         * AlarmEntry
+         * @description One step in an alarm's history, as the alarm list shows it: a module's event or an operator's
+         *     action (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these).
+         */
+        AlarmEntry: {
+            /** Message */
+            message: string;
+            /** T */
+            t: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "init" | "not_critical" | "acknowledge" | "silence" | "user_message";
+        };
+        /**
+         * AlarmEvent
+         * @description One step in an alarm's life, as the module that raised it sees it.
+         */
+        AlarmEvent: {
+            /**
+             * Alarm Uuid
+             * @description The alarm this event belongs to: every event of one alarm shares it.
+             */
+            alarm_uuid: string;
+            /** @description The module instance that raised the alarm. */
+            app: components["schemas"]["AppIdentity"];
+            /**
+             * Mrid
+             * @default null
+             */
+            mRID: string | null;
+            /**
+             * Message
+             * @description One line for a person.
+             */
+            message: string;
+            /**
+             * Status
+             * @description The module's status when the event was raised.
+             * @enum {string}
+             */
+            status: "OK" | "Alert" | "Emergency";
+            /**
+             * Subject
+             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
+             * @default null
+             */
+            subject: {
+                [key: string]: string | number;
+            } | null;
+            /**
+             * Timestamp
+             * Format: date-time
+             * @description The assessment the event comes from, in message time.
+             */
+            timestamp: string;
+            /**
+             * Type
+             * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
+             * @enum {string}
+             */
+            type: "init" | "not_critical";
+            /**
+             * Version
+             * @default v1
+             * @constant
+             */
+            version: "v1";
         };
         /** AlarmList */
         AlarmList: {
@@ -725,6 +925,11 @@ export interface components {
             channel: string;
             /** Idx */
             idx: number;
+            /**
+             * Key
+             * @description The column by what it is, `station|channel|measurement`: unlike `idx`, it stays the same when the layout changes, so it is how a past window is asked for.
+             */
+            key: string;
             /** Label */
             label: string;
             /** Measurement */
@@ -1277,7 +1482,7 @@ export interface components {
          */
         IslandingDetectionState: {
             /** @description The module's latest alarm event; null until the first. */
-            alarm: components["schemas"]["pswamp_models__common__alarms__AlarmEvent"] | null;
+            alarm: components["schemas"]["AlarmEvent"] | null;
             /** @description Which source is open, and where it is. */
             player: components["schemas"]["PlayerStatus"];
             /** @description The module's latest result; null until the first. */
@@ -1297,6 +1502,16 @@ export interface components {
             mean_threshold: number;
             /** Window Length */
             window_length: number;
+        };
+        /**
+         * IslandingPast
+         * @description Body of ``GET /api/islanding/past``: the assessment in force at a past time.
+         *
+         *     The detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,
+         *     so it stays live at a past time.
+         */
+        IslandingPast: {
+            islanding?: components["schemas"]["IslandingResult"] | null;
         };
         /** IslandingResult */
         IslandingResult: {
@@ -2443,6 +2658,62 @@ export interface components {
             open: boolean;
         };
         /**
+         * TimeWindowHistory
+         * @description Body of ``GET /api/time-window/history``: some channels over a past window.
+         *
+         *     At most ``points`` long, whatever the window. When the window holds no more frames than that,
+         *     every frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of
+         *     ``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in
+         *     ``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a
+         *     frame's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per
+         *     channel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the
+         *     layout recorded then); a gap in time is a gap in ``t``.
+         */
+        TimeWindowHistory: {
+            /**
+             * Bucket S
+             * @description Seconds per bucket; null: every frame, in `series`.
+             */
+            bucket_s: number | null;
+            /**
+             * Channels
+             * @description The channels' keys, as asked for.
+             */
+            channels: string[];
+            /**
+             * End
+             * @description The window's end, epoch seconds, exclusive.
+             */
+            end: number;
+            /**
+             * High
+             * @description Each bucket's greatest value; null at full rate.
+             */
+            high?: (number | null)[][] | null;
+            /**
+             * Low
+             * @description Each bucket's least value; null at full rate.
+             */
+            low?: (number | null)[][] | null;
+            /**
+             * Missing
+             * @description The keys asked for that no layout recorded in the window has.
+             */
+            missing?: string[];
+            /**
+             * Series
+             * @description Every frame's value; null when thinned.
+             */
+            series?: (number | null)[][] | null;
+            /**
+             * Start
+             * @description The window's start, epoch seconds.
+             */
+            start: number;
+            /** T */
+            t: (number | null)[];
+        };
+        /**
          * TimeWindowSlice
          * @description A slice of the client's measurement window.
          *
@@ -2503,73 +2774,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-        };
-        /**
-         * AlarmEvent
-         * @description One step in an alarm's life, as the module that raised it sees it.
-         */
-        pswamp_models__common__alarms__AlarmEvent: {
-            /**
-             * Alarm Uuid
-             * @description The alarm this event belongs to: every event of one alarm shares it.
-             */
-            alarm_uuid: string;
-            /** @description The module instance that raised the alarm. */
-            app: components["schemas"]["AppIdentity"];
-            /**
-             * Mrid
-             * @default null
-             */
-            mRID: string | null;
-            /**
-             * Message
-             * @description One line for a person.
-             */
-            message: string;
-            /**
-             * Status
-             * @description The module's status when the event was raised.
-             * @enum {string}
-             */
-            status: "OK" | "Alert" | "Emergency";
-            /**
-             * Subject
-             * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
-             * @default null
-             */
-            subject: {
-                [key: string]: string | number;
-            } | null;
-            /**
-             * Timestamp
-             * Format: date-time
-             * @description The assessment the event comes from, in message time.
-             */
-            timestamp: string;
-            /**
-             * Type
-             * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
-             * @enum {string}
-             */
-            type: "init" | "not_critical";
-            /**
-             * Version
-             * @default v1
-             * @constant
-             */
-            version: "v1";
-        };
-        /** AlarmEvent */
-        pswamp_web__wire__AlarmEvent: {
-            /** Message */
-            message: string;
-            /** T */
-            t: number;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "init" | "not_critical" | "acknowledge" | "silence" | "user_message";
         };
     };
     responses: never;
@@ -2944,6 +3148,40 @@ export interface operations {
             };
         };
     };
+    islanding_alarm_history: {
+        parameters: {
+            query?: {
+                /** @description From this instant (default: a week before `end`). */
+                start?: string | null;
+                /** @description Until this instant, exclusive (default: now). */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlarmList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     islanding_acknowledge: {
         parameters: {
             query: {
@@ -3037,6 +3275,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    islanding_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IslandingPast"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    line_outage_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineOutageLog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oscillations_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OscillationState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    phasors_past: {
+        parameters: {
+            query: {
+                /** @description The instant, with a time zone: the panel as it was then. */
+                at: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhasorSnapshot"];
                 };
             };
             /** @description Validation Error */
@@ -3578,6 +3944,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+        };
+    };
+    time_window_history: {
+        parameters: {
+            query: {
+                /** @description From this instant, with a time zone. */
+                start: string;
+                /** @description Until this instant, exclusive, with a time zone. */
+                end: string;
+                /** @description The channels, by their `key` (GET /channels). */
+                channels: string[];
+                /** @description The most points per channel: about the chart's width. */
+                points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeWindowHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

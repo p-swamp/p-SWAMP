@@ -1,0 +1,65 @@
+/**
+ * The monitor's time as the URL holds it: pure, so that it is unit tested
+ * (`timeParams.test.ts`). `monitorTime.ts` re-exports it beside the hooks.
+ *
+ * Every dashboard shows the grid at a chosen time. Live is the case where that
+ * time is now; past is a playhead, `at`, the instant the views' window ends
+ * at, read from the recording. The shell's data providers pick their source
+ * from it: the live socket, or a fetch of the window ending at `at`
+ * (`doc/WIP-adr-019-plan.md`, step 5; a trial, which may become a socket that
+ * plays). A dashboard never needs to know which: it reads through the
+ * providers' hooks either way.
+ */
+export type MonitorTime =
+  | { mode: 'live' }
+  /** `at`: epoch seconds, the end of the window the views show. */
+  | { mode: 'past'; at: number }
+
+export const LIVE: MonitorTime = { mode: 'live' }
+
+/** The search param naming the time's mode. Left out, the time is live. */
+export const TIME_PARAM = 'time'
+/** The past time's playhead, as an ISO 8601 instant: readable in a shared link. */
+export const AT_PARAM = 'at'
+
+/**
+ * The search params that say which alarm is open. Not part of the time, and
+ * not carried from one dashboard to the next: an alarm belongs to the
+ * dashboard it was opened on.
+ */
+export const ALARM_PARAM = 'alarm'
+
+let lastPast: MonitorTime | null = null
+
+/**
+ * The time in a page's search params. Anything this client does not know how
+ * to show (an unknown mode, a playhead that is not an instant) reads as live.
+ *
+ * Returns the same object for the same time, so a provider's value changes
+ * only when the time does, not whenever another search param (`alarm`) does.
+ */
+export function parseMonitorTime(search: URLSearchParams): MonitorTime {
+  switch (search.get(TIME_PARAM)) {
+    case 'past': {
+      const at = Date.parse(search.get(AT_PARAM) ?? '') / 1000
+      if (!Number.isFinite(at)) return LIVE
+      if (lastPast?.mode !== 'past' || lastPast.at !== at) lastPast = { mode: 'past', at }
+      return lastPast
+    }
+    default:
+      return LIVE
+  }
+}
+
+/** `search` with `time` written into it (live: the params left out); the rest kept. */
+export function withMonitorTime(search: URLSearchParams, time: MonitorTime): URLSearchParams {
+  const params = new URLSearchParams(search)
+  if (time.mode === 'live') {
+    params.delete(TIME_PARAM)
+    params.delete(AT_PARAM)
+  } else {
+    params.set(TIME_PARAM, 'past')
+    params.set(AT_PARAM, new Date(Math.round(time.at * 1000)).toISOString())
+  }
+  return params
+}

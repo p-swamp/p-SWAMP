@@ -26,7 +26,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/pswamp_web__wire__AlarmEvent"
+              "$ref": "#/components/schemas/AlarmEntry"
             },
             "title": "Events",
             "type": "array"
@@ -97,6 +97,135 @@
           "events"
         ],
         "title": "Alarm",
+        "type": "object"
+      },
+      "AlarmEntry": {
+        "description": "One step in an alarm's history, as the alarm list shows it: a module's event or an operator's\naction (not ``pswamp_models.common.AlarmEvent``, the module's message, which is one source of these).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "init",
+              "not_critical",
+              "acknowledge",
+              "silence",
+              "user_message"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "type",
+          "message"
+        ],
+        "title": "AlarmEntry",
+        "type": "object"
+      },
+      "AlarmEvent": {
+        "description": "One step in an alarm's life, as the module that raised it sees it.",
+        "properties": {
+          "alarm_uuid": {
+            "description": "The alarm this event belongs to: every event of one alarm shares it.",
+            "title": "Alarm Uuid",
+            "type": "string"
+          },
+          "app": {
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that raised the alarm."
+          },
+          "mRID": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mrid"
+          },
+          "message": {
+            "description": "One line for a person.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "description": "The module's status when the event was raised.",
+            "enum": [
+              "OK",
+              "Alert",
+              "Emergency"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "title": "Subject"
+          },
+          "timestamp": {
+            "description": "The assessment the event comes from, in message time.",
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "type": {
+            "description": "'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
+            "enum": [
+              "init",
+              "not_critical"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "const": "v1",
+            "default": "v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "alarm_uuid",
+          "app",
+          "type",
+          "status",
+          "message"
+        ],
+        "title": "AlarmEvent",
         "type": "object"
       },
       "AlarmList": {
@@ -272,6 +401,11 @@
             "title": "Idx",
             "type": "integer"
           },
+          "key": {
+            "description": "The column by what it is, `station|channel|measurement`: unlike `idx`, it stays the same when the layout changes, so it is how a past window is asked for.",
+            "title": "Key",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -290,7 +424,8 @@
           "station",
           "channel",
           "measurement",
-          "label"
+          "label",
+          "key"
         ],
         "title": "Channel",
         "type": "object"
@@ -1311,7 +1446,7 @@
           "alarm": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/pswamp_models__common__alarms__AlarmEvent"
+                "$ref": "#/components/schemas/AlarmEvent"
               },
               {
                 "type": "null"
@@ -1370,6 +1505,23 @@
           "eval_freq"
         ],
         "title": "IslandingParameters",
+        "type": "object"
+      },
+      "IslandingPast": {
+        "description": "Body of ``GET /api/islanding/past``: the assessment in force at a past time.\n\nThe detection half of ``IslandingState`` alone: the alarm list is what an operator acts on now,\nso it stays live at a past time.",
+        "properties": {
+          "islanding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IslandingResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "IslandingPast",
         "type": "object"
       },
       "IslandingResult": {
@@ -3540,6 +3692,147 @@
         "title": "SwitchBody",
         "type": "object"
       },
+      "TimeWindowHistory": {
+        "description": "Body of ``GET /api/time-window/history``: some channels over a past window.\n\nAt most ``points`` long, whatever the window. When the window holds no more frames than that,\nevery frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of\n``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in\n``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a\nframe's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per\nchannel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the\nlayout recorded then); a gap in time is a gap in ``t``.",
+        "properties": {
+          "bucket_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds per bucket; null: every frame, in `series`.",
+            "title": "Bucket S"
+          },
+          "channels": {
+            "description": "The channels' keys, as asked for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "end": {
+            "description": "The window's end, epoch seconds, exclusive.",
+            "title": "End",
+            "type": "number"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each bucket's greatest value; null at full rate.",
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Each bucket's least value; null at full rate.",
+            "title": "Low"
+          },
+          "missing": {
+            "description": "The keys asked for that no layout recorded in the window has.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every frame's value; null when thinned.",
+            "title": "Series"
+          },
+          "start": {
+            "description": "The window's start, epoch seconds.",
+            "title": "Start",
+            "type": "number"
+          },
+          "t": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "T",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "channels",
+          "bucket_s",
+          "t"
+        ],
+        "title": "TimeWindowHistory",
+        "type": "object"
+      },
       "TimeWindowSlice": {
         "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\".",
         "properties": {
@@ -3679,134 +3972,6 @@
           "type"
         ],
         "title": "ValidationError",
-        "type": "object"
-      },
-      "pswamp_models__common__alarms__AlarmEvent": {
-        "description": "One step in an alarm's life, as the module that raised it sees it.",
-        "properties": {
-          "alarm_uuid": {
-            "description": "The alarm this event belongs to: every event of one alarm shares it.",
-            "title": "Alarm Uuid",
-            "type": "string"
-          },
-          "app": {
-            "$ref": "#/components/schemas/AppIdentity",
-            "description": "The module instance that raised the alarm."
-          },
-          "mRID": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Mrid"
-          },
-          "message": {
-            "description": "One line for a person.",
-            "title": "Message",
-            "type": "string"
-          },
-          "status": {
-            "description": "The module's status when the event was raised.",
-            "enum": [
-              "OK",
-              "Alert",
-              "Emergency"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "subject": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "number"
-                    }
-                  ]
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
-            "title": "Subject"
-          },
-          "timestamp": {
-            "description": "The assessment the event comes from, in message time.",
-            "format": "date-time",
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "type": {
-            "description": "'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
-            "enum": [
-              "init",
-              "not_critical"
-            ],
-            "title": "Type",
-            "type": "string"
-          },
-          "version": {
-            "const": "v1",
-            "default": "v1",
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "timestamp",
-          "alarm_uuid",
-          "app",
-          "type",
-          "status",
-          "message"
-        ],
-        "title": "AlarmEvent",
-        "type": "object"
-      },
-      "pswamp_web__wire__AlarmEvent": {
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "t": {
-            "title": "T",
-            "type": "number"
-          },
-          "type": {
-            "enum": [
-              "init",
-              "not_critical",
-              "acknowledge",
-              "silence",
-              "user_message"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "t",
-          "type",
-          "message"
-        ],
-        "title": "AlarmEvent",
         "type": "object"
       }
     }
@@ -4398,6 +4563,78 @@
         ]
       }
     },
+    "/api/islanding/alarms/history": {
+      "get": {
+        "description": "The alarms the pipeline recorded an event of between ``start`` and ``end``, newest first, as\nthe alarm list shows them: each with its operators' actions and its module's dashboard. The list\nthe socket sends holds the last day's; this reads further back. 404 when nothing is recorded.",
+        "operationId": "islanding_alarm_history",
+        "parameters": [
+          {
+            "description": "From this instant (default: a week before `end`).",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From this instant (default: a week before `end`).",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "Until this instant, exclusive (default: now).",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Until this instant, exclusive (default: now).",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alarm History",
+        "tags": [
+          "islanding"
+        ]
+      }
+    },
     "/api/islanding/alarms/{alarm_uuid}/acknowledge": {
       "post": {
         "description": "Mark an alarm as seen by an operator.",
@@ -4570,6 +4807,190 @@
         "summary": "Silence",
         "tags": [
           "islanding"
+        ]
+      }
+    },
+    "/api/islanding/past": {
+      "get": {
+        "description": "The islanding assessment in force at ``at``, from the recorded results: what the panels showed\nthen. The alarm list is not in it: it stays live. 404 when the results are not recorded.",
+        "operationId": "islanding_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IslandingPast"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "islanding"
+        ]
+      }
+    },
+    "/api/line-outage/past": {
+      "get": {
+        "description": "The log as it stood at ``at``, folded from the recorded results of the hour before: what is out\nthen, and the events that led there. 404 when the results are not recorded.",
+        "operationId": "line_outage_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineOutageLog"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "line-outage"
+        ]
+      }
+    },
+    "/api/oscillations/past": {
+      "get": {
+        "description": "The mode bank and the estimates of its horizon as they stood at ``at``, folded from the\nrecorded results. 404 when the results are not recorded.",
+        "operationId": "oscillations_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OscillationState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "oscillations"
+        ]
+      }
+    },
+    "/api/phasors/past": {
+      "get": {
+        "description": "Every station's voltage phasor at ``at``, from the recorded frames. 404 when the frames are not\nrecorded (a recorder of frames is opt-in), or none was at that time.",
+        "operationId": "phasors_past",
+        "parameters": [
+          {
+            "description": "The instant, with a time zone: the panel as it was then.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The instant, with a time zone: the panel as it was then.",
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhasorSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Past",
+        "tags": [
+          "phasors"
         ]
       }
     },
@@ -5182,6 +5603,92 @@
           }
         },
         "summary": "List Channels",
+        "tags": [
+          "time-window"
+        ]
+      }
+    },
+    "/api/time-window/history": {
+      "get": {
+        "description": "Some channels over a past window, read from the pipeline's recorder of frames: every frame\nwhen the window holds no more than ``points``, otherwise each bucket's least and greatest value\n(see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would\nbe over a million numbers; 422 for a window that is not one, or a key that is not a key.",
+        "operationId": "time_window_history",
+        "parameters": [
+          {
+            "description": "From this instant, with a time zone.",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "From this instant, with a time zone.",
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Until this instant, exclusive, with a time zone.",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "Until this instant, exclusive, with a time zone.",
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The channels, by their `key` (GET /channels).",
+            "in": "query",
+            "name": "channels",
+            "required": true,
+            "schema": {
+              "description": "The channels, by their `key` (GET /channels).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Channels",
+              "type": "array"
+            }
+          },
+          {
+            "description": "The most points per channel: about the chart's width.",
+            "in": "query",
+            "name": "points",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "description": "The most points per channel: about the chart's width.",
+              "maximum": 20000,
+              "minimum": 1,
+              "title": "Points",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeWindowHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
         "tags": [
           "time-window"
         ]

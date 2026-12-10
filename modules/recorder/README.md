@@ -112,6 +112,18 @@ recorders on one feed, not one table each with an age of its own (ADR-019):
 `read_messages(since, topics=["alarm.event"])` gives a restarted server the alarms
 since a cutoff.
 
+## A window for a chart
+
+`read_envelope(start, end, columns, points)` reads some columns of the frames
+over a window, at most `points` long, whatever the window: every frame when the
+window holds no more than `points` of them, otherwise the least and the greatest
+value of each of `points` equal buckets, so a spike stays visible. A column is
+named by its labels, `(station, channel, measurement)`, since a new layout moves
+its index. DuckDB picks the columns out of `vals` and folds the buckets as it
+reads, so no frame is built: what the grid monitor's past window
+(`GET /api/time-window/history`) is read with. NaN and missing values count for
+neither extreme.
+
 ## From a script
 
     uv run python modules/recorder/examples/record_and_replay.py [folder]

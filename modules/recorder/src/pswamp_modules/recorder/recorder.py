@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from pswamp_core.playable import Playable
@@ -14,10 +16,14 @@ from pswamp_core.time_range import TimeRange
 from pswamp_models.common import DataModel, recordable_models
 from pswamp_models.pmu import PmuFrame
 
-from .store import Store
+from .store import Column, Envelope, Store
 from .tables import codec_for
 
-__all__ = ["Recorder"]
+__all__ = ["DEFAULT_DIR", "Recorder"]
+
+#: Where a recorder keeps what it holds when ``DIR`` is not set: scratch space, gone with the
+#: container. History outlives it only when a deployment mounts a volume and points ``DIR`` at it.
+DEFAULT_DIR = Path(tempfile.gettempdir()) / "pswamp-recorder"
 
 
 class Recorder(Playable, SourceModule):
@@ -29,7 +35,10 @@ class Recorder(Playable, SourceModule):
     inputs = (PmuFrame,)
     outputs = (PmuFrame,)
     env_settings = (
-        EnvSetting("DIR", "The folder the recordings are kept in", required=True, kind="path"),
+        EnvSetting(
+            "DIR", "The folder the recordings are kept in; unset, a scratch folder that a restart of the container empties",
+            default=str(DEFAULT_DIR), kind="path",
+        ),
         EnvSetting("FEED", "The live source it records; none: it only plays back what it holds"),
         EnvSetting(
             "MESSAGES",
@@ -113,6 +122,12 @@ class Recorder(Playable, SourceModule):
         """What was kept of ``topics`` (every recorded one when ``None``) between ``start`` and ``end``, in time
         order: for a script, whatever the player's ``read`` (frames only) leaves out."""
         return self.store.read_messages(start, end, topics)
+
+    def read_envelope(self, start: datetime, end: datetime, columns: Sequence[Column], points: int) -> Envelope:
+        """Some columns of the frames between ``start`` and ``end``, by their ``(station, channel,
+        measurement)``, at most ``points`` long: every frame, or each bucket's least and greatest value
+        (``Store.read_envelope``). What a chart of a long window wants, without reading every frame."""
+        return self.store.read_envelope(start, end, columns, points)
 
     def coverage(self) -> TimeRange | None:
         self.store.flush()

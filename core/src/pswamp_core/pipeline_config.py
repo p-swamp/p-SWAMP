@@ -11,6 +11,7 @@
     [[sources]]                                               # in order; the first is the default
     name = "sample"
     module = "sample-replay"                                  # a source module's entry point
+    settings = { speed = "2" }                                # optional: its settings, under the environment's
 
     [enrich]
     cim = true                                                # the CIM graph's id and each column's Analog
@@ -29,7 +30,10 @@
   replaces the file's sources; ``<APP>_CIM_REFERENCE`` overrides
   ``enrich.cim_reference`` (``none`` turns enrichment off, ``enrich.cim`` included);
   and each source reads its own ``{NAME}_{SETTING}``
-  block (``LIVE_PATH`` for the source named ``live``). ``<APP>`` is the app's
+  block (``LIVE_PATH`` for the source named ``live``). A source's ``settings``
+  table in the file gives values for those it leaves unset: written as the
+  environment writes them (a list is a list or a comma separated string), and
+  each must be a setting the source declares. ``<APP>`` is the app's
   name upper-cased, dashes as underscores (``PMU_TEST_STREAMER``). (The
   ``<APP>_DATA_CLIENTS`` variable of the old data clients is gone, and an
   error says so if it is still set.)
@@ -118,6 +122,10 @@ class SourceConfig(BaseModel):
         default_factory=list,
         description="With `from`: that pipeline's live source, and the modules running on it, whose output to take.",
     )
+    settings: dict[str, str | int | float | bool | list[str]] = Field(
+        default_factory=dict,
+        description="The source's settings, by lower-case name, for those {NAME}_{SETTING} leaves unset.",
+    )
 
     @model_validator(mode="after")
     def _one_way_to_be_served(self) -> SourceConfig:
@@ -125,7 +133,18 @@ class SourceConfig(BaseModel):
             raise ValueError("set `module` (a source module) or `from` (another pipeline), one of them")
         if (self.from_app is None) == bool(self.get):
             raise ValueError("`get` goes with `from`, and `from` needs it")
+        if self.settings and self.from_app is not None:
+            raise ValueError("a relay has no settings")
         return self
+
+    def setting_values(self) -> tuple[tuple[str, str], ...]:
+        """``settings`` as the environment would write them: strings, a list comma separated."""
+        def text(value: object) -> str:
+            if isinstance(value, list):
+                return ",".join(value)
+            return str(value).lower() if isinstance(value, bool) else str(value)
+
+        return tuple((key.lower(), text(value)) for key, value in self.settings.items())
 
     @property
     def spec(self) -> str:
@@ -179,7 +198,9 @@ class PipelineConfig(BaseModel):
             folder=folder,
             cim_reference=self.enrich.cim_reference,
             cim=self.enrich.cim,
+            settings=tuple((s.name, s.setting_values()) for s in self.sources if s.settings),
         )
+        sources.check_settings()
         return Pipeline(self.app, sources, modules=modules, source_models=sources.source_models())
 
 
@@ -208,6 +229,31 @@ class ConfiguredSources:
     folder: Path | None = None
     cim_reference: str | None = None
     cim: bool = False
+    #: The file's ``settings`` per source name: ``(name, ((keyword, value), ...))``.
+    settings: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+
+    def settings_of(self, name: str) -> dict[str, str]:
+        return dict(next((values for source, values in self.settings if source == name), ()))
+
+    def check_settings(self) -> None:
+        """Every setting the file gives a source is one that source declares."""
+        classes = dict(self.source_classes())
+        for name, values in self.settings:
+            cls = classes.get(name)
+            if cls is None:
+                continue  # <APP>_SOURCES replaced it
+            known = {setting.setting.lower() for setting in cls.env_settings}
+            unknown = sorted(key for key, _ in values if key not in known)
+            if unknown:
+                raise PipelineConfigError(
+                    f"{self.app}: source {name!r} has no setting {', '.join(unknown)}; it has {', '.join(sorted(known)) or 'none'}"
+                )
+
+    def build(self, name: str) -> SourceModule:
+        """The source called ``name`` alone, as the next ``SourceSet`` would build it: for a reader
+        that is not a run (the server reading a recorder). Raises ``KeyError`` for no such source."""
+        cls = dict(self.source_classes())[name]
+        return cls.from_env(name, defaults=self.settings_of(name))
 
     @property
     def sources_variable(self) -> str:
@@ -275,7 +321,9 @@ class ConfiguredSources:
             enrichers = [CimEnricher()]
         else:
             enrichers = [] if reference == "none" else [CimReferenceEnricher(reference)]
-        return SourceSet([cls.from_env(name) for name, cls in self.source_classes()], enrichers=enrichers)
+        return SourceSet(
+            [cls.from_env(name, defaults=self.settings_of(name)) for name, cls in self.source_classes()], enrichers=enrichers
+        )
 
 
 def available_modules() -> dict[str, EntryPoint]:
