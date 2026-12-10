@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 
 import { useMonitorTime, useSetMonitorTime } from './monitorTime'
-import { stepToEvent } from './timeline'
+import { eventsAt, stepToEvent } from './timeline'
 import { TimeSlider } from './TimeSlider'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
 import { useTimeline } from './useTimeline'
@@ -24,14 +24,14 @@ const STEP_SECONDS = 10
  * keeps the room.
  *
  * Every provider reads the past, but the alarm list and the modules' statuses
- * stay live (an operator acts on them now), and the bar says so rather than
- * letting them pass for the past.
+ * stay live (an operator acts on them now).
  *
  * Under it, the slider over the open alarm's span (or the minutes around the
  * playhead), with every station's frequency drawn behind it (`TimeSlider`);
  * the steps are for moving by a few seconds, and the skips go to the previous
  * or next event on it (`useTimeline`: the alarm's start and end, its
- * operators' actions, the line outages).
+ * operators' actions, the line outages). The event the playhead is at, after
+ * a skip, is named beside them.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
@@ -44,6 +44,7 @@ function PastTimeBar({ at }: { at: number }) {
   const { span, events } = useTimeline(at)
   const previous = stepToEvent(events, at, -1)
   const next = stepToEvent(events, at, 1)
+  const here = eventsAt(events, at)
   const go = (place: number | null) => place !== null && setTime({ mode: 'past', at: place })
 
   const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
@@ -98,9 +99,15 @@ function PastTimeBar({ at }: { at: number }) {
             <SkipForwardIcon className="size-3.5" />
           </Button>
         </div>
-        <span className="min-w-0 truncate text-sky-900/80 dark:text-sky-100/70">
-          From the recording; the alarm list and the module statuses stay live.
-        </span>
+        {here.length > 0 && (
+          <span
+            className="min-w-0 truncate font-medium"
+            role="status"
+            title={here.map((event) => event.label).join('\n')}
+          >
+            {here.map((event) => event.label).join(' · ')}
+          </span>
+        )}
         <Button
           size="xs"
           variant="outline"

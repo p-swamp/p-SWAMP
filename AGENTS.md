@@ -1090,8 +1090,8 @@ of the module's results), so:
   the socket's message shape). The server folds the `results` recorder with
   the live follower's own functions (`grid_monitor/folds.py`), in
   `grid_monitor/past.py`; phasors come from the `frames` recorder. The alarm
-  list and the modules' statuses stay live, since they are acted on now, and
-  the shell's `MonitorTimeBar` says so. Fetching per playhead, rather than a
+  list and the modules' statuses stay live, since they are acted on now.
+  Fetching per playhead, rather than a
   socket that plays, is a trial (`doc/WIP-adr-019-plan.md`, step 5). What is
   not recorded is a 404 whose reason the dock shows. The bar's `TimeSlider`
   moves the playhead over the open alarm's span (or the minutes around it),
@@ -1099,7 +1099,8 @@ of the module's results), so:
   600 buckets; a span that ends at now (an open alarm) grows every 10 s
   while watched; a drag moves the playhead when it is let go, not on every
   pixel. The span and the band are `overview.ts`, unit tested. The span's
-  events are marked on it, and the bar's skip buttons step through them
+  events are marked on it, and the bar's skip buttons step through them,
+  naming the event the playhead lands on
   (`useTimeline`; `timeline.ts`, unit tested): the open alarm's start and
   end and its operators' actions (said to be during the alarm or after it
   cleared), and the line outages, read per span from the `results` recorder

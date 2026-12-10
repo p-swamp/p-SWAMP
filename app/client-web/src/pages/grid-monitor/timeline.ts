@@ -71,6 +71,11 @@ export function timelineEvents(alarm: AlarmLike | null, outages: OutageLike[]): 
 /** Within this many seconds of an event's place, the playhead is at it: a step moves past it. */
 const AT_EVENT = 0.5
 
+/** The events the playhead is at, as a step to them leaves it: those within `AT_EVENT` of it. */
+export function eventsAt(events: TimelineEvent[], at: number): TimelineEvent[] {
+  return events.filter((event) => Math.abs(event.t - at) <= AT_EVENT)
+}
+
 /**
  * The playhead that shows the next event after `at` (`direction` 1) or the one
  * before (-1), at the end of the window: the playhead is the event itself, so

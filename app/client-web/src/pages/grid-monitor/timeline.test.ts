@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { stepToEvent, timelineEvents } from './timeline.ts'
+import { eventsAt, stepToEvent, timelineEvents } from './timeline.ts'
 
 const ALARM = {
   t_start: 100,
@@ -52,4 +52,10 @@ test('a step goes to the next or the previous event, at the end of the window', 
   assert.equal(stepToEvent(events, 150, -1), 100)
   assert.equal(stepToEvent(events, 1000, 1), null)
   assert.equal(stepToEvent(events, 0, -1), null)
+})
+
+test('the events at the playhead are those a step to it lands on, all of them', () => {
+  const events = timelineEvents(ALARM, [...OUTAGES, { t: 100.2, kind: 'disconnect' as const, branches: ['Alpha-Beta'], stations: [] }])
+  assert.deepEqual(eventsAt(events, 100).map((e) => e.label), ['Alarm raised', 'Out: Alpha-Beta'])
+  assert.deepEqual(eventsAt(events, 120), [])
 })
