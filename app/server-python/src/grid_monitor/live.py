@@ -39,7 +39,7 @@ from pswamp_models.player import PlayerStatus
 from pswamp_models.pmu import PmuFrame
 from pswamp_web.pump import Event, offer
 from pswamp_web.stores import STALE_AFTER, AlarmStore
-from pswamp_web.wire import Alarm, AppStatus, FeedStatus, IslandingResult, LineOutageLog, OscillationState
+from pswamp_web.wire import Alarm, AppStatus, AssistantNote, FeedStatus, IslandingResult, LineOutageLog, OscillationState
 
 from .folds import Oscillations, fold_bank, fold_estimate, fold_islanding, fold_outages, island_of
 from .topology import Topology, read_topology
@@ -117,6 +117,9 @@ class LiveGrid:
         self._instances: dict[str, str] = {}
         #: Each module's dashboard, by name, from the class of its results (``DASHBOARDS``).
         self._dashboards: dict[str, str] = {}
+        #: The alarm assistant's note on each alarm it explains, by alarm uuid (``grid_monitor.assistant``,
+        #: which writes them); empty while it is off. The alarms of one situation share one note.
+        self.notes: dict[str, AssistantNote] = {}
         self._header = asyncio.Event()
 
     # --- following the run --------------------------------------------------
@@ -283,7 +286,8 @@ class LiveGrid:
         now, not when the alarm arrived: a module may raise an alarm before its first result says
         which dashboard shows it (the mode bank publishes a frame's alarms before its body)."""
         return [
-            alarm.model_copy(update={"dashboard": self._dashboards.get(alarm.app_name)}) for alarm in self.alarms.list()
+            alarm.model_copy(update={"dashboard": self._dashboards.get(alarm.app_name), "assistant": self.notes.get(alarm.uuid)})
+            for alarm in self.alarms.list()
         ]
 
     def feed_status(self) -> FeedStatus:
@@ -309,6 +313,11 @@ class LiveGrid:
             yield queue
         finally:
             self._views.remove(view)
+
+    def wake(self, topic: str) -> None:
+        """Wake every view listening on ``topic``, for a change made beside the run: the alarm
+        assistant's note on an alarm."""
+        self._wake(topic)
 
     def _wake(self, topic: str) -> None:
         for queue, topics in self._views:

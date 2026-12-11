@@ -402,6 +402,23 @@ class AlarmEvent(BaseModel):
     message: str
 
 
+class AssistantNote(BaseModel):
+    """What the alarm assistant (a local language model, ``grid_monitor.assistant``) wrote about the
+    situation an alarm is part of. Alarms raised within a few seconds of each other are one situation,
+    and share one note. Generated text: it may be wrong, and the page says so."""
+
+    state: Literal["waiting", "writing", "done", "failed"] = Field(
+        description="waiting: gathering related alarms, or queued behind another situation; writing: the text grows; "
+        "done; failed: see `error`."
+    )
+    text: str = Field(default="", description="The explanation, as far as it is written.")
+    model: str = Field(description="The model that writes it, as Ollama names it (qwen2.5:3b).")
+    facts: str = Field(default="", description="Everything the model was given about the grid: what it saw, and all it saw.")
+    started_at: float | None = Field(default=None, description="When the model was asked [epoch s]; null while waiting.")
+    elapsed_s: float | None = Field(default=None, description="How long the model took [s], once it is done or failed.")
+    error: str | None = Field(default=None, description="Why there is no explanation, when it failed.")
+
+
 class Alarm(BaseModel):
     uuid: str
     app_uuid: str
@@ -415,6 +432,9 @@ class Alarm(BaseModel):
     )
     subject: dict[str, str | int | float] | None = Field(
         default=None, description="What the alarm is about, in the module's keys (the mode bank: {'mode_id': 3}); null if it names nothing."
+    )
+    assistant: AssistantNote | None = Field(
+        default=None, description="The alarm assistant's explanation of the alarm's situation; null when the assistant is off."
     )
 
 

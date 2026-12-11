@@ -11,6 +11,18 @@
             "title": "App Uuid",
             "type": "string"
           },
+          "assistant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The alarm assistant's explanation of the alarm's situation; null when the assistant is off."
+          },
           "dashboard": {
             "anyOf": [
               {
@@ -251,6 +263,84 @@
           "feed"
         ],
         "title": "AppStatusTable",
+        "type": "object"
+      },
+      "AssistantNote": {
+        "description": "What the alarm assistant (a local language model, ``grid_monitor.assistant``) wrote about the\nsituation an alarm is part of. Alarms raised within a few seconds of each other are one situation,\nand share one note. Generated text: it may be wrong, and the page says so.",
+        "properties": {
+          "elapsed_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How long the model took [s], once it is done or failed.",
+            "title": "Elapsed S"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why there is no explanation, when it failed.",
+            "title": "Error"
+          },
+          "facts": {
+            "default": "",
+            "description": "Everything the model was given about the grid: what it saw, and all it saw.",
+            "title": "Facts",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model that writes it, as Ollama names it (qwen2.5:3b).",
+            "title": "Model",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the model was asked [epoch s]; null while waiting.",
+            "title": "Started At"
+          },
+          "state": {
+            "description": "waiting: gathering related alarms, or queued behind another situation; writing: the text grows; done; failed: see `error`.",
+            "enum": [
+              "waiting",
+              "writing",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "The explanation, as far as it is written.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "model"
+        ],
+        "title": "AssistantNote",
         "type": "object"
       },
       "AutoPauseBody": {

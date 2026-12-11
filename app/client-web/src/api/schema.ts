@@ -599,6 +599,11 @@ export interface components {
             /** App Uuid */
             app_uuid: string;
             /**
+             * @description The alarm assistant's explanation of the alarm's situation; null when the assistant is off.
+             * @default null
+             */
+            assistant: components["schemas"]["AssistantNote"] | null;
+            /**
              * Dashboard
              * @description The slug of the dashboard that shows the module that raised it (`/<slug>`); null if none.
              * @default null
@@ -706,6 +711,55 @@ export interface components {
              * @constant
              */
             type: "state";
+        };
+        /**
+         * AssistantNote
+         * @description What the alarm assistant (a local language model, ``grid_monitor.assistant``) wrote about the
+         *     situation an alarm is part of. Alarms raised within a few seconds of each other are one situation,
+         *     and share one note. Generated text: it may be wrong, and the page says so.
+         */
+        AssistantNote: {
+            /**
+             * Elapsed S
+             * @description How long the model took [s], once it is done or failed.
+             * @default null
+             */
+            elapsed_s: number | null;
+            /**
+             * Error
+             * @description Why there is no explanation, when it failed.
+             * @default null
+             */
+            error: string | null;
+            /**
+             * Facts
+             * @description Everything the model was given about the grid: what it saw, and all it saw.
+             * @default
+             */
+            facts: string;
+            /**
+             * Model
+             * @description The model that writes it, as Ollama names it (qwen2.5:3b).
+             */
+            model: string;
+            /**
+             * Started At
+             * @description When the model was asked [epoch s]; null while waiting.
+             * @default null
+             */
+            started_at: number | null;
+            /**
+             * State
+             * @description waiting: gathering related alarms, or queued behind another situation; writing: the text grows; done; failed: see `error`.
+             * @enum {string}
+             */
+            state: "waiting" | "writing" | "done" | "failed";
+            /**
+             * Text
+             * @description The explanation, as far as it is written.
+             * @default
+             */
+            text: string;
         };
         /** AutoPauseBody */
         AutoPauseBody: {
