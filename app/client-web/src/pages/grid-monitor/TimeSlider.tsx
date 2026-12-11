@@ -22,6 +22,7 @@ import {
   widthAround,
   widthLabel,
 } from './overview'
+import type { TimelineEvent } from './timeline'
 import { useChannelCatalogue } from './time-window/useChannelCatalogue'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
 import { GROW_SECONDS, type useTimeline } from './useTimeline'
@@ -52,6 +53,11 @@ const PAN_FRACTION = 0.5
  * mark is a button: it opens the alarm on its dashboard, with the playhead at
  * its start.
  *
+ * Each event is a mark across the band, named on hover: the open alarm's start
+ * (red) and clearing (red, dashed), a line out (orange) or back (green,
+ * dashed), and an operator's action (a flag at the top: amber while the alarm
+ * was raised, violet after it cleared).
+ *
  * A drag moves a marker; letting go moves the playhead, so a drag is one fetch
  * per provider, not one per pixel. A native range input, so the keyboard works.
  */
@@ -65,7 +71,7 @@ export function TimeSlider({
   timeline: ReturnType<typeof useTimeline>
 }) {
   const setTime = useSetMonitorTime()
-  const { span, view, choose, now, alarm, alarms, uuid } = timeline
+  const { span, view, choose, now, alarm, alarms, uuid, events } = timeline
 
   const { band, loading } = useOverview(span)
   const recordedAlarms = useAlarmHistory(span)
@@ -149,8 +155,9 @@ export function TimeSlider({
               vectorEffect="non-scaling-stroke"
             />
           )}
-          {alarm && <Marker x={x(alarm.t_start)} className="stroke-red-400" />}
-          {alarm?.t_end != null && <Marker x={x(alarm.t_end)} className="stroke-red-400" dashed />}
+          {events.map((event, k) =>
+            event.t < span.start || event.t > span.end ? null : <EventMark key={k} event={event} x={x(event.t)} />,
+          )}
           {!outside && <Marker x={x(shown)} className="stroke-white" />}
         </svg>
         <AlarmMarks marks={marks} span={span} openUuid={uuid} />
@@ -263,6 +270,39 @@ function SpanButton({
     >
       {children}
     </button>
+  )
+}
+
+const EVENT_STYLE: Record<TimelineEvent['kind'], { className: string; dashed?: boolean }> = {
+  'alarm-start': { className: 'stroke-red-400' },
+  'alarm-end': { className: 'stroke-red-400', dashed: true },
+  disconnect: { className: 'stroke-orange-400' },
+  connect: { className: 'stroke-emerald-400', dashed: true },
+  action: { className: '' },
+}
+
+/** One event across the overview, named on hover (a wider, invisible line takes the pointer). */
+function EventMark({ event, x }: { event: TimelineEvent; x: number }) {
+  const when = new Date(event.t * 1000).toLocaleTimeString()
+  if (event.kind === 'action') {
+    const fill = event.phase === 'active' ? 'fill-amber-300' : 'fill-violet-300'
+    return (
+      <g>
+        <title>{`${when} ${event.label}`}</title>
+        <Marker x={x} className={event.phase === 'active' ? 'stroke-amber-300/60' : 'stroke-violet-300/60'} dashed />
+        {/* A flag: narrow in the stretched box, but still a mark. */}
+        <rect x={x} y={0} width={6} height={8} className={fill} />
+        <line x1={x} x2={x} y1={0} y2={BOX.height} stroke="transparent" strokeWidth={8} vectorEffect="non-scaling-stroke" />
+      </g>
+    )
+  }
+  const style = EVENT_STYLE[event.kind]
+  return (
+    <g>
+      <title>{`${when} ${event.label}`}</title>
+      <Marker x={x} className={style.className} dashed={style.dashed} />
+      <line x1={x} x2={x} y1={0} y2={BOX.height} stroke="transparent" strokeWidth={8} vectorEffect="non-scaling-stroke" />
+    </g>
   )
 }
 

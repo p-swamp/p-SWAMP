@@ -1,9 +1,17 @@
-import { HistoryIcon, RadioIcon, StepBackIcon, StepForwardIcon } from 'lucide-react'
+import {
+  HistoryIcon,
+  RadioIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  StepBackIcon,
+  StepForwardIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
 import { fromLocalInput, toLocalInput, useMonitorTime, useSetMonitorTime } from './monitorTime'
+import { eventsAt, stepToEvent } from './timeline'
 import { TimeSlider } from './TimeSlider'
 import { useRecorded } from './time-window/useRecorded'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
@@ -28,9 +36,11 @@ const STEP_SECONDS = 10
  * letting them pass for the past.
  *
  * The playhead can be typed (`AtInput`, the viewer's local time), stepped a
- * few seconds, or dragged on the slider under it (`TimeSlider`), over a span
- * of five minutes to everything recorded (`useTimeline`), with every
- * station's frequency drawn behind it.
+ * few seconds, skipped to the previous or next event (`useTimeline`: the open
+ * alarm's start and end, its operators' actions, the line outages), or dragged
+ * on the slider under it (`TimeSlider`), over a span of five minutes to
+ * everything recorded, with every station's frequency drawn behind it. The
+ * event the playhead is at, after a skip, is named beside the buttons.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
@@ -65,6 +75,11 @@ function PastTimeBar({ at }: { at: number }) {
   const setTime = useSetMonitorTime()
   const recorded = useRecorded()
   const timeline = useTimeline(at, recorded)
+  const { events } = timeline
+  const previous = stepToEvent(events, at, -1)
+  const next = stepToEvent(events, at, 1)
+  const here = eventsAt(events, at)
+  const go = (place: number | null) => place !== null && setTime({ mode: 'past', at: place })
 
   const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
   const start = new Date((at - PAST_WINDOW_SECONDS) * 1000)
@@ -83,6 +98,16 @@ function PastTimeBar({ at }: { at: number }) {
           <Button
             size="xs"
             variant="outline"
+            aria-label="Previous event"
+            title="Previous event"
+            disabled={previous === null}
+            onClick={() => go(previous)}
+          >
+            <SkipBackIcon className="size-3.5" />
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
             aria-label={`${STEP_SECONDS} s back`}
             title={`${STEP_SECONDS} s back`}
             onClick={() => step(-STEP_SECONDS)}
@@ -98,7 +123,26 @@ function PastTimeBar({ at }: { at: number }) {
           >
             <StepForwardIcon className="size-3.5" />
           </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="Next event"
+            title="Next event"
+            disabled={next === null}
+            onClick={() => go(next)}
+          >
+            <SkipForwardIcon className="size-3.5" />
+          </Button>
         </div>
+        {here.length > 0 && (
+          <span
+            className="min-w-0 truncate font-medium"
+            role="status"
+            title={here.map((event) => event.label).join('\n')}
+          >
+            {here.map((event) => event.label).join(' · ')}
+          </span>
+        )}
         <span className="min-w-0 truncate text-sky-900/80 dark:text-sky-100/70">
           From the recording; the alarm list and the module statuses stay live.
         </span>

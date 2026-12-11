@@ -1107,7 +1107,17 @@ of the module's results), so:
   at its start, strong for the dashboard showing and faint for the others.
   A span that ends at now grows every 10 s while watched;
   a drag moves the playhead when it is let go, not on every pixel. The span
-  and the band are `overview.ts`, unit tested.
+  and the band are `overview.ts`, unit tested. The
+  span's events are marked on it too, and the bar's skip buttons step through them,
+  naming the event the playhead lands on
+  (`useTimeline`; `timeline.ts`, unit tested): the open alarm's start and
+  end and its operators' actions (said to be during the alarm or after it
+  cleared), and the line outages, read per span from the `results` recorder
+  (`GET /api/line-outage/events`). A step puts its event at the end of the
+  window, the playhead ("Show details" puts the alarm's start 20 s into it). With an
+  alarm open, its traces at a past time can show the alarm's whole span in
+  grey behind the analysed window ("Whole alarm", `useAlarmBackdrop`, the
+  chart's `backdrop`).
 - **An open alarm's traces grow, live.** With an alarm open and the time
   live, the alarm view's frequencies (`AlarmView`, and the oscillation
   dashboard's `GroupTracesPanel`) run from a minute before the alarm to now
