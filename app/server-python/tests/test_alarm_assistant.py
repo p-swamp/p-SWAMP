@@ -279,7 +279,7 @@ def test_the_assistant_is_off_without_a_url(monkeypatch):
     monkeypatch.delenv("ASSISTANT_URL", raising=False)
     assert AssistantSettings.from_env() is None
     monkeypatch.setenv("ASSISTANT_URL", "http://ollama:11434/")
-    monkeypatch.setenv("ASSISTANT_THREADS", "2")
+    monkeypatch.setenv("ASSISTANT_THREADS", "2.5")  # the compose cpu cap, which may be fractional
     settings = AssistantSettings.from_env()
     assert (settings.url, settings.model, settings.group_s, settings.threads) == ("http://ollama:11434", "qwen2.5:3b", 5.0, 2)
     monkeypatch.setenv("ASSISTANT_GROUP_S", "soon")

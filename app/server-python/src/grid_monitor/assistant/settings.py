@@ -30,13 +30,14 @@ class AssistantSettings:
         if not url:
             return None
         model = os.environ.get("ASSISTANT_MODEL", "").strip() or DEFAULT_MODEL
-        threads = _number("ASSISTANT_THREADS", None, int)
+        # A cpu cap such as 1.5 (docker-compose.assistant.yml passes ASSISTANT_CPUS) is 1 thread.
+        threads = _number("ASSISTANT_THREADS", None, float)
         return cls(
             url=url,
             model=model,
             group_s=_number("ASSISTANT_GROUP_S", cls.group_s, float),
             timeout_s=_number("ASSISTANT_TIMEOUT_S", cls.timeout_s, float),
-            threads=threads if threads else None,
+            threads=max(1, int(threads)) if threads else None,
         )
 
 

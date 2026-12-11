@@ -1,0 +1,52 @@
+# Opt-in alarm assistant (a demonstration; doc/developers/alarm-assistant.md): a local
+# language model, served by Ollama, explains each alarm situation of the grid monitor
+# to the operator. Without this file the assistant is off and nothing below runs.
+#
+#   uv run pswamp dev server -f docker-compose.assistant.yml
+#   docker compose -f docker-compose.yml -f docker-compose.assistant.yml up --build
+#
+# The model (ASSISTANT_MODEL, ~2 GB for qwen2.5:3b) is pulled once by `ollama-pull`
+# into the `ollama-models` volume: the one thing this stack keeps besides the
+# recorder's volume. `docker compose ... down -v` deletes it. Until the pull is done
+# an alarm's Assistant box says the model is not available yet.
+#
+# CPU only. ASSISTANT_CPUS (2) caps what the model may take, so that it cannot
+# starve the live grid simulation, which paces 50 frames/s on the same machine
+# while the alarm is on screen. On a laptop with a GPU, run Ollama on the host
+# instead and point the server at it (ASSISTANT_URL=http://host.docker.internal:11434).
+services:
+  ollama:
+    image: ollama/ollama:0.40.22
+    environment:
+      # Keep the model loaded between alarms: loading it again takes seconds on a CPU.
+      OLLAMA_KEEP_ALIVE: "24h"
+    cpus: "${ASSISTANT_CPUS:-2}"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One download per machine: the image's entrypoint is `ollama`, so this is
+  # `ollama pull <model>` against the service above, and then it exits.
+  ollama-pull:
+    image: ollama/ollama:0.40.22
+    command: ["pull", "${ASSISTANT_MODEL:-qwen2.5:3b}"]
+    environment:
+      OLLAMA_HOST: "ollama:11434"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    environment:
+      ASSISTANT_URL: "http://ollama:11434"
+      ASSISTANT_MODEL: "${ASSISTANT_MODEL:-qwen2.5:3b}"
+      # The threads Ollama computes with, matched to its cpu cap above.
+      ASSISTANT_THREADS: "${ASSISTANT_CPUS:-2}"
+
+volumes:
+  ollama-models:
