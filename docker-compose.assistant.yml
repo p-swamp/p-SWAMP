@@ -1,4 +1,4 @@
-# Opt-in alarm assistant (a demonstration; doc/developers/alarm-assistant.md): a local
+# Opt-in alarm assistant (a demonstration; doc/alarm-assistant.md): a local
 # language model, served by Ollama, explains each alarm situation of the grid monitor
 # to the operator. Without this file the assistant is off and nothing below runs.
 #
@@ -13,7 +13,8 @@
 # CPU only. ASSISTANT_CPUS (2) caps what the model may take, so that it cannot
 # starve the live grid simulation, which paces 50 frames/s on the same machine
 # while the alarm is on screen. On a laptop with a GPU, run Ollama on the host
-# instead and point the server at it (ASSISTANT_URL=http://host.docker.internal:11434).
+# instead and point the server at it (ASSISTANT_URL=http://host.docker.internal:11434,
+# host.containers.internal under podman); the Ollama here then stays idle.
 services:
   ollama:
     image: ollama/ollama:0.40.22
@@ -43,7 +44,8 @@ services:
 
   server:
     environment:
-      ASSISTANT_URL: "http://ollama:11434"
+      # Another Ollama (one on the host, with its GPU) when set in the shell.
+      ASSISTANT_URL: "${ASSISTANT_URL:-http://ollama:11434}"
       ASSISTANT_MODEL: "${ASSISTANT_MODEL:-qwen2.5:3b}"
       # The threads Ollama computes with, matched to its cpu cap above.
       ASSISTANT_THREADS: "${ASSISTANT_CPUS:-2}"
