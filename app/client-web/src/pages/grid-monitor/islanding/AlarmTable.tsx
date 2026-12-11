@@ -10,6 +10,7 @@ import {
 import { cn } from '@/lib/utils'
 
 import { type PanelVariant, tableDensity } from '../variant'
+import { firstSentence } from './assistantText'
 import type { Alarm, AlarmStatus } from './useIslandingSocket'
 
 /**
@@ -93,7 +94,19 @@ export function AlarmTable({
               {clockTime(alarm.t_start)}
               {alarm.t_end !== null && <> – {clockTime(alarm.t_end)}</>}
             </TableCell>
-            <TableCell className="font-medium">{alarm.app_name}</TableCell>
+            <TableCell className="font-medium">
+              {alarm.app_name}
+              {alarm.assistant?.text && (
+                // The assistant's first sentence: the situation at a glance,
+                // the whole text in the details.
+                <span
+                  className="block max-w-[32ch] truncate text-[11px] font-normal opacity-75"
+                  title={alarm.assistant.text}
+                >
+                  {firstSentence(alarm.assistant.text)}
+                </span>
+              )}
+            </TableCell>
             <TableCell>{STATUS_LABELS[alarm.status]}</TableCell>
             {!compact && (
               <TableCell

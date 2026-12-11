@@ -12,6 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 
 import { type PanelVariant, tableDensity } from '../variant'
+import { AssistantNote } from './AssistantNote'
 import type { Alarm } from './useIslandingSocket'
 
 /**
@@ -89,6 +90,8 @@ export function AlarmDetails({
           </>
         )}
       </dl>
+
+      <AssistantNote note={alarm.assistant} compact={compact} />
 
       <div className="overflow-hidden rounded-md border bg-background">
         <Table className={tableDensity(variant)}>
