@@ -39,7 +39,12 @@ export function AssistantNote({
         <BotIcon className="size-3.5 text-muted-foreground" aria-hidden />
         Assistant
       </h3>
-      <Body note={note} />
+      {/* In the dock its column is 272 px high, shared with the events and
+          the operator's buttons: a long text scrolls rather than push them
+          out of sight. */}
+      <div className={cn(compact && 'max-h-24 overflow-y-auto')}>
+        <Body note={note} />
+      </div>
       <p className="text-[11px] text-muted-foreground">
         {[note.model, note.elapsed_s !== null ? `${note.elapsed_s.toFixed(0)} s` : null, 'generated, may be wrong']
           .filter(Boolean)
