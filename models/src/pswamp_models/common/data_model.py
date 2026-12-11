@@ -32,8 +32,9 @@ import re
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import BaseModel, PrivateAttr, field_validator
+from pydantic import BaseModel, ConfigDict, PrivateAttr, field_validator
 
+from .examples import Field, put_example
 from .utc import ensure_utc
 
 __all__ = ["DataModel", "sent_at", "stamp_sent_at", "topic_from_name"]
@@ -59,9 +60,14 @@ class _Topic:
 class DataModel(BaseModel):
     """Base class for every message. See the module docstring."""
 
-    version: str
-    mRID: str | None = None
-    timestamp: datetime | None = None
+    #: Its JSON Schema carries its example, assembled from its fields' (``examples.py``).
+    model_config = ConfigDict(json_schema_extra=put_example)
+
+    version: str = Field(description="The schema version: a payload of another version fails validation.", example="v1")
+    mRID: str | None = Field(default=None, description="What the message is about (a stream, a station), as a CIM mRID.")
+    timestamp: datetime | None = Field(
+        default=None, description="The instant the message refers to, UTC.", example="2026-03-14T09:26:53Z"
+    )
 
     #: This class's topic. A subclass may override it with a ``ClassVar[str]``.
     topic: ClassVar[_Topic] = _Topic()

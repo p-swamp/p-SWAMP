@@ -1,0 +1,6319 @@
+{
+  "catalogue_version": "1",
+  "description": "Every Kafka topic p-SWAMP's pipelines use, generated from the code by `python -m pswamp_core.catalogue dump` (`uv run pswamp api generate`). Do not edit by hand.",
+  "notes": {
+    "producers_and_consumers": "what each pipeline file declares, its modules, its sources and the run behind the web API. The web backend's pages also read a live run's topics outside the pipeline (the grid page reads cim.edits, sim.event and scada.scan), and anyone may subscribe to any topic: a topic with no consumer listed is read outside the pipeline",
+    "roles": "data: what a source serves; result: what a module publishes; command: an action, addressed by its class to its one receiver; control: the runs' and module hosts' own bookkeeping",
+    "acts_on": "every command says what it acts on (its acts_on): only a 'grid' command is something an operator does to a real grid; a 'simulation' command exists to stage a scenario in the live simulation (a trip, a short circuit) and has no real-world counterpart"
+  },
+  "acts_on": {
+    "grid": "an operation on the grid, as an operator performs it on the real grid too (open a breaker, take a line out of service); here the live simulation carries it out",
+    "simulation": "drives the simulation only, to stage a scenario (a line trip, a short circuit, a load step, a reset): it has no counterpart in operating a real grid",
+    "replay": "controls the replay of a recording (play, pause, seek, switch source); the grid is not touched",
+    "module": "a setting of an analysis module, or a question to it; the grid is not touched"
+  },
+  "transport": {
+    "enabled_by": "PSWAMP_TRANSPORT=kafka:pswamp_core.transport.kafka:KafkaTransport and KAFKA_BOOTSTRAP_SERVERS; without them every message stays in the server's process and nothing reaches a broker",
+    "topic": "<app>.<message topic>: the app is the pipeline's name, the message topic its class name dotted (PmuFrame -> pmu.frame)",
+    "record_key": "the run's key, UTF-8 (see keys)",
+    "record_value": "the message as UTF-8 JSON, the pydantic serialisation of its class; NaN is null. A consumer validates it against the message's schema; p-SWAMP drops a record that does not validate",
+    "record_headers": "none; the record's CreateTime is when it was sent",
+    "partitions": 1,
+    "replication_factor": "KAFKA_REPLICATION_FACTOR, 1 by default",
+    "topic_config": {
+      "retention.ms": "60000",
+      "retention.bytes": "268435456",
+      "segment.ms": "10000",
+      "segment.bytes": "33554432",
+      "file.delete.delay.ms": "1000"
+    },
+    "retention": "about a minute: a topic is a live hop, not a store. Read it as it happens; nothing older is kept",
+    "topic_creation": "p-SWAMP creates each topic on first use; the brokers it deploys have auto-create off",
+    "consumer": "p-SWAMP reads with no consumer group and commits no offset, from each topic's end. An outside consumer should do the same, or use a group of its own: it never affects p-SWAMP",
+    "versioning": "every message carries its schema version (the `version` field, pinned per class); a breaking change to a message bumps it, and the old version fails validation"
+  },
+  "keys": {
+    "format": "<run>[#<run id>.<stream>]",
+    "run": "what the run is isolated by: a client id (a browser's run of a recording), or live.<source> (the one shared run of a live source, every viewer's)",
+    "run_id": "milliseconds since the epoch when the run started, increasing: a new run of the same client has a larger one",
+    "stream": "counts the times the run's stream started over (a seek, a source switch, a loop); a consumer resets what it derived when it goes up",
+    "follow_one_run": "keep the records whose key is <run> or starts with <run>#",
+    "commands": "a command to a live source is keyed live.<source>; any other command carries the key of the run it is for",
+    "examples": [
+      "live.rtsim#1773480413580.0",
+      "4812937#1773480420001.2",
+      "live.rtsim"
+    ]
+  },
+  "apps": {
+    "grid-monitor": {
+      "pipeline": "pipelines/grid-monitor.toml",
+      "sources": [
+        {
+          "name": "rtsim",
+          "module": "rtsim-from-cim",
+          "relays": null,
+          "distribution": "pswamp-rtsim-from-cim",
+          "kind": "live",
+          "description": "",
+          "emits": [
+            "PmuFrame",
+            "CimEdits",
+            "SimEvent",
+            "ScadaScan"
+          ],
+          "accepts": [
+            "OperateSwitchCommand",
+            "OperateLineCommand",
+            "TripBranchCommand",
+            "ReconnectBranchCommand",
+            "ShortCircuitCommand",
+            "ClearShortCircuitCommand",
+            "FaultAndClearCommand",
+            "LoadStepCommand",
+            "ResetSimulationCommand"
+          ]
+        }
+      ],
+      "modules": [
+        {
+          "name": "islanding-detection",
+          "distribution": "pswamp-islanding-detection",
+          "description": "",
+          "reads": [
+            "PmuFrame"
+          ],
+          "emits": [
+            "IslandingDetectionResult",
+            "AlarmEvent"
+          ],
+          "sends": [],
+          "accepts": []
+        },
+        {
+          "name": "line-outage",
+          "distribution": "pswamp-line-outage",
+          "description": "",
+          "reads": [
+            "PmuFrame"
+          ],
+          "emits": [
+            "LineOutageResult"
+          ],
+          "sends": [],
+          "accepts": []
+        },
+        {
+          "name": "n4sid",
+          "distribution": "pswamp-n4sid",
+          "description": "",
+          "reads": [
+            "PmuFrame"
+          ],
+          "emits": [
+            "ModeEstimationResult"
+          ],
+          "sends": [],
+          "accepts": []
+        },
+        {
+          "name": "mode-bank",
+          "distribution": "pswamp-mode-bank",
+          "description": "",
+          "reads": [
+            "PmuFrame",
+            "ModeEstimationResult"
+          ],
+          "emits": [
+            "ModeBankResult",
+            "AlarmEvent"
+          ],
+          "sends": [],
+          "accepts": []
+        }
+      ],
+      "topics": [
+        {
+          "topic": "grid-monitor.alarm.event",
+          "message": "AlarmEvent",
+          "role": "result",
+          "producers": [
+            "islanding-detection",
+            "mode-bank"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.cim.edits",
+          "message": "CimEdits",
+          "role": "data",
+          "producers": [
+            "source rtsim"
+          ],
+          "consumers": [],
+          "on_kafka": "from the live sources' shared runs (key live.<source>)"
+        },
+        {
+          "topic": "grid-monitor.clear.short.circuit.command",
+          "message": "ClearShortCircuitCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.error.event",
+          "message": "ErrorEvent",
+          "role": "control",
+          "producers": [
+            "every module host",
+            "the run (web API)"
+          ],
+          "consumers": [
+            "the run (web API): the error tray"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.fault.and.clear.command",
+          "message": "FaultAndClearCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.islanding.detection.result",
+          "message": "IslandingDetectionResult",
+          "role": "result",
+          "producers": [
+            "islanding-detection"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.line.outage.result",
+          "message": "LineOutageResult",
+          "role": "result",
+          "producers": [
+            "line-outage"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.load.step.command",
+          "message": "LoadStepCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.mode.bank.result",
+          "message": "ModeBankResult",
+          "role": "result",
+          "producers": [
+            "mode-bank"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.mode.estimation.result",
+          "message": "ModeEstimationResult",
+          "role": "result",
+          "producers": [
+            "n4sid"
+          ],
+          "consumers": [
+            "mode-bank",
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.module.started",
+          "message": "ModuleStarted",
+          "role": "control",
+          "producers": [
+            "every module host"
+          ],
+          "consumers": [],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.operate.line.command",
+          "message": "OperateLineCommand",
+          "role": "command",
+          "acts_on": "grid",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.operate.switch.command",
+          "message": "OperateSwitchCommand",
+          "role": "command",
+          "acts_on": "grid",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.pause.command",
+          "message": "PauseCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.pipeline.closed",
+          "message": "PipelineClosed",
+          "role": "control",
+          "producers": [
+            "the run (web API)"
+          ],
+          "consumers": [
+            "every module host"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.play.command",
+          "message": "PlayCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.player.status",
+          "message": "PlayerStatus",
+          "role": "control",
+          "producers": [
+            "the run (web API)"
+          ],
+          "consumers": [
+            "the run (web API): the runs following a live source"
+          ],
+          "on_kafka": "from the live sources' shared runs"
+        },
+        {
+          "topic": "grid-monitor.pmu.frame",
+          "message": "PmuFrame",
+          "role": "data",
+          "producers": [
+            "source rtsim"
+          ],
+          "consumers": [
+            "islanding-detection",
+            "line-outage",
+            "mode-bank",
+            "n4sid"
+          ],
+          "on_kafka": "from the live sources' shared runs (key live.<source>), and from every run, as its modules read it"
+        },
+        {
+          "topic": "grid-monitor.reconnect.branch.command",
+          "message": "ReconnectBranchCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.reset.simulation.command",
+          "message": "ResetSimulationCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.scada.scan",
+          "message": "ScadaScan",
+          "role": "data",
+          "producers": [
+            "source rtsim"
+          ],
+          "consumers": [],
+          "on_kafka": "from the live sources' shared runs (key live.<source>)"
+        },
+        {
+          "topic": "grid-monitor.seek.command",
+          "message": "SeekCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.short.circuit.command",
+          "message": "ShortCircuitCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.sim.event",
+          "message": "SimEvent",
+          "role": "data",
+          "producers": [
+            "source rtsim"
+          ],
+          "consumers": [],
+          "on_kafka": "from the live sources' shared runs (key live.<source>)"
+        },
+        {
+          "topic": "grid-monitor.speed.command",
+          "message": "SpeedCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.step.command",
+          "message": "StepCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.switch.source.command",
+          "message": "SwitchSourceCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "grid-monitor.trip.branch.command",
+          "message": "TripBranchCommand",
+          "role": "command",
+          "acts_on": "simulation",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): source rtsim, on its shared run (key live.rtsim)"
+          ],
+          "on_kafka": "always"
+        }
+      ]
+    },
+    "pmu-test-streamer": {
+      "pipeline": "pipelines/pmu-test-streamer.toml",
+      "sources": [
+        {
+          "name": "sample",
+          "module": "sample-replay",
+          "relays": null,
+          "distribution": "pswamp-sample-replay",
+          "kind": "history",
+          "description": "The sample file as a history: ``coverage`` is its span, ``read`` its frames.",
+          "emits": [
+            "PmuFrame"
+          ],
+          "accepts": [
+            "PlayCommand",
+            "PauseCommand",
+            "StepCommand",
+            "SeekCommand",
+            "SpeedCommand"
+          ]
+        },
+        {
+          "name": "live",
+          "module": "live-synthetic",
+          "relays": null,
+          "distribution": "pswamp-live-synthetic",
+          "kind": "live",
+          "description": "The sample's frames, re-stamped now, at its data rate.",
+          "emits": [
+            "PmuFrame"
+          ],
+          "accepts": []
+        }
+      ],
+      "modules": [
+        {
+          "name": "frame-stats",
+          "distribution": "pswamp-frame-stats",
+          "description": "Mean, min and max frequency, voltage angle spread, mean voltage.",
+          "reads": [
+            "PmuFrame"
+          ],
+          "emits": [
+            "FrameStatsResult"
+          ],
+          "sends": [],
+          "accepts": []
+        },
+        {
+          "name": "excursion",
+          "distribution": "pswamp-excursion",
+          "description": "",
+          "reads": [
+            "FrameStatsResult"
+          ],
+          "emits": [
+            "ExcursionResult"
+          ],
+          "sends": [
+            "PauseCommand"
+          ],
+          "accepts": [
+            "AutoPauseCommand"
+          ]
+        },
+        {
+          "name": "range-summary",
+          "distribution": "pswamp-range-summary",
+          "description": "",
+          "reads": [],
+          "emits": [
+            "RangeSummaryResult"
+          ],
+          "sends": [],
+          "accepts": [
+            "SummarizeRangeCommand"
+          ]
+        }
+      ],
+      "topics": [
+        {
+          "topic": "pmu-test-streamer.auto.pause.command",
+          "message": "AutoPauseCommand",
+          "role": "command",
+          "acts_on": "module",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "excursion"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.error.event",
+          "message": "ErrorEvent",
+          "role": "control",
+          "producers": [
+            "every module host",
+            "the run (web API)"
+          ],
+          "consumers": [
+            "the run (web API): the error tray"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.excursion.result",
+          "message": "ExcursionResult",
+          "role": "result",
+          "producers": [
+            "excursion"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.frame.stats.result",
+          "message": "FrameStatsResult",
+          "role": "result",
+          "producers": [
+            "frame-stats"
+          ],
+          "consumers": [
+            "excursion",
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.module.started",
+          "message": "ModuleStarted",
+          "role": "control",
+          "producers": [
+            "every module host"
+          ],
+          "consumers": [
+            "the run (web API): sends the module's settings again"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.pause.command",
+          "message": "PauseCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "excursion",
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.pipeline.closed",
+          "message": "PipelineClosed",
+          "role": "control",
+          "producers": [
+            "the run (web API)"
+          ],
+          "consumers": [
+            "every module host"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.play.command",
+          "message": "PlayCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.player.status",
+          "message": "PlayerStatus",
+          "role": "control",
+          "producers": [
+            "the run (web API)"
+          ],
+          "consumers": [
+            "the run (web API): the runs following a live source"
+          ],
+          "on_kafka": "from the live sources' shared runs"
+        },
+        {
+          "topic": "pmu-test-streamer.pmu.frame",
+          "message": "PmuFrame",
+          "role": "data",
+          "producers": [
+            "source live",
+            "source sample"
+          ],
+          "consumers": [
+            "frame-stats"
+          ],
+          "on_kafka": "from the live sources' shared runs (key live.<source>), and from every run, as its modules read it"
+        },
+        {
+          "topic": "pmu-test-streamer.range.summary.result",
+          "message": "RangeSummaryResult",
+          "role": "result",
+          "producers": [
+            "range-summary"
+          ],
+          "consumers": [
+            "the run (web API)"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.seek.command",
+          "message": "SeekCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.speed.command",
+          "message": "SpeedCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.step.command",
+          "message": "StepCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.summarize.range.command",
+          "message": "SummarizeRangeCommand",
+          "role": "command",
+          "acts_on": "module",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "range-summary"
+          ],
+          "on_kafka": "always"
+        },
+        {
+          "topic": "pmu-test-streamer.switch.source.command",
+          "message": "SwitchSourceCommand",
+          "role": "command",
+          "acts_on": "replay",
+          "producers": [
+            "the web API"
+          ],
+          "consumers": [
+            "the run (web API): its player"
+          ],
+          "on_kafka": "always"
+        }
+      ]
+    }
+  },
+  "messages": {
+    "AlarmEvent": {
+      "topic": "alarm.event",
+      "version": "v1",
+      "package": "pswamp_models.common",
+      "description": "One step in an alarm's life, as the module that raised it sees it.",
+      "schema": {
+        "$ref": "#/$defs/AlarmEvent"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "alarm_uuid": "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+          "app": {
+            "name": "mode-bank",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "type": "init",
+          "status": "Alert",
+          "message": "Mode 3 at 0.62 Hz damped 4.1 %",
+          "subject": {
+            "mode_id": 3
+          }
+        }
+      ]
+    },
+    "AutoPauseCommand": {
+      "topic": "auto.pause.command",
+      "version": "v1",
+      "package": "pswamp_models.excursion",
+      "description": "Pause the player when the frequency leaves the band, or stop doing so.",
+      "acts_on": "module",
+      "schema": {
+        "$ref": "#/$defs/AutoPauseCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "enabled": true
+        }
+      ]
+    },
+    "CimEdits": {
+      "topic": "cim.edits",
+      "version": "v1",
+      "package": "pswamp_models.cim",
+      "description": "Edits a producer proposes, applied together or not at all.",
+      "schema": {
+        "$ref": "#/$defs/CimEdits"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": null,
+          "producer": "rtsim",
+          "cause": "protection",
+          "sim_time": 128.34,
+          "request_id": null,
+          "edits": [
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000031",
+              "attribute": "Switch.open",
+              "value": true
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000032",
+              "attribute": "Switch.open",
+              "value": true
+            }
+          ]
+        }
+      ]
+    },
+    "ClearShortCircuitCommand": {
+      "topic": "clear.short.circuit.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "The short circuit at a connectivity node goes.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/ClearShortCircuitCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000012",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    },
+    "ErrorEvent": {
+      "topic": "error.event",
+      "version": "v1",
+      "package": "pswamp_models.common",
+      "description": "An operational failure in a pipeline.",
+      "schema": {
+        "$ref": "#/$defs/ErrorEvent"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "source": "range-summary",
+          "message": "range-summary refused SummarizeRangeCommand",
+          "detail": "ValueError: no frames in [09:00:00, 09:00:10)",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+        }
+      ]
+    },
+    "ExcursionResult": {
+      "topic": "excursion.result",
+      "version": "v1",
+      "package": "pswamp_models.excursion",
+      "description": "``ExcursionResult`` (topic ``excursion.result``): is the mean frequency in its band.",
+      "schema": {
+        "$ref": "#/$defs/ExcursionResult"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "excursion",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {
+            "band_hz": 0.1,
+            "nominal_hz": 50.0
+          },
+          "request_id": null,
+          "result": {
+            "in_band": false,
+            "deviation_hz": -0.132,
+            "band_hz": 0.1,
+            "excursions": 2,
+            "auto_pause": true
+          }
+        }
+      ]
+    },
+    "FaultAndClearCommand": {
+      "topic": "fault.and.clear.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A fault at one end of a line, cleared by its protection.\n\nA short circuit at the bus of that end; after ``clear_ms`` the breakers that\nisolate the line open at both ends, and the fault goes. The breakers' new\nstate is reported to the CIM graph, the fault is not.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/FaultAndClearCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "end": 2,
+          "clear_ms": 120.0,
+          "y": 1000000.0
+        }
+      ]
+    },
+    "FrameStatsResult": {
+      "topic": "frame.stats.result",
+      "version": "v1",
+      "package": "pswamp_models.frame_stats",
+      "description": "``FrameStatsResult`` (topic ``frame.stats.result``): the statistics of one frame.",
+      "schema": {
+        "$ref": "#/$defs/FrameStatsResult"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "frame-stats",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "n_stations": 4,
+            "mean_frequency_hz": 49.998,
+            "min_frequency_hz": 49.996,
+            "max_frequency_hz": 50.001,
+            "angle_spread_deg": 12.4,
+            "mean_voltage_kv": 402.3
+          }
+        }
+      ]
+    },
+    "IslandingDetectionResult": {
+      "topic": "islanding.detection.result",
+      "version": "v2",
+      "package": "pswamp_models.islanding_detection",
+      "description": "``IslandingDetectionResult``: the Islanding module's result, one per evaluation.",
+      "schema": {
+        "$ref": "#/$defs/IslandingDetectionResult"
+      },
+      "examples": [
+        {
+          "version": "v2",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "islanding-detection",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {
+            "window_s": 10.0
+          },
+          "request_id": null,
+          "result": {
+            "header_id": "fa3f8ff01947",
+            "islands": [
+              {
+                "stations": [
+                  "Gamma_400",
+                  "Gamma_132"
+                ],
+                "mean_freq": 50.214
+              }
+            ],
+            "main_mean_freq": 49.873,
+            "unassigned": [],
+            "status": "Emergency"
+          }
+        }
+      ]
+    },
+    "LineOutageResult": {
+      "topic": "line.outage.result",
+      "version": "v1",
+      "package": "pswamp_models.line_outage",
+      "description": "``LineOutageResult``: the Line outage module's result, one per evaluation.",
+      "schema": {
+        "$ref": "#/$defs/LineOutageResult"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "line-outage",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "changes": [
+              {
+                "kind": "disconnect",
+                "currents": [
+                  {
+                    "station": "Alpha_400",
+                    "channel": "I_Alpha-Gamma_400_kV_line",
+                    "analog": "3f5e0000-0000-4000-8000-000000000122"
+                  }
+                ]
+              }
+            ],
+            "disconnected": [
+              {
+                "station": "Alpha_400",
+                "channel": "I_Alpha-Gamma_400_kV_line",
+                "analog": "3f5e0000-0000-4000-8000-000000000122"
+              }
+            ],
+            "status": "Alert"
+          }
+        }
+      ]
+    },
+    "LoadStepCommand": {
+      "topic": "load.step.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A load draws other power, as no one told the CIM graph.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/LoadStepCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000051",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "p_mw": 350.0,
+          "q_mvar": null
+        }
+      ]
+    },
+    "ModeBankResult": {
+      "topic": "mode.bank.result",
+      "version": "v1",
+      "package": "pswamp_models.mode_bank",
+      "description": "``ModeBankResult``: the mode bank module's result, after each update of the bank, and whenever a mode's alarm level changes.",
+      "schema": {
+        "$ref": "#/$defs/ModeBankResult"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "mode-bank",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "header_id": "fa3f8ff01947",
+            "channels": [
+              {
+                "station": "Alpha_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "used": true
+              },
+              {
+                "station": "Beta_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "used": true
+              },
+              {
+                "station": "Gamma_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "used": true
+              },
+              {
+                "station": "Gamma_132",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "used": true
+              }
+            ],
+            "modes": [
+              {
+                "id": 3,
+                "frequency_hz": 0.62,
+                "damping": 0.041,
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ],
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ],
+                "active": true,
+                "tentative": false,
+                "first_seen": "2026-03-14T09:21:10Z",
+                "last_seen": "2026-03-14T09:26:53Z",
+                "excitation": 0.0019,
+                "level": "Alert"
+              }
+            ],
+            "events": [
+              {
+                "kind": "confirmed",
+                "mode_id": 3
+              }
+            ],
+            "status": "Alert"
+          }
+        }
+      ]
+    },
+    "ModeEstimationResult": {
+      "topic": "mode.estimation.result",
+      "version": "v1",
+      "package": "pswamp_models.n4sid",
+      "description": "``ModeEstimationResult``: the N4SID module's result, one per evaluation.",
+      "schema": {
+        "$ref": "#/$defs/ModeEstimationResult"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "n4sid",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {
+            "window_s": 60.0,
+            "order": 8
+          },
+          "request_id": null,
+          "result": {
+            "header_id": "fa3f8ff01947",
+            "channels": [
+              {
+                "station": "Alpha_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "used": true
+              },
+              {
+                "station": "Beta_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "used": true
+              },
+              {
+                "station": "Gamma_400",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "used": true
+              },
+              {
+                "station": "Gamma_132",
+                "channel": "f",
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "used": true
+              }
+            ],
+            "modes": [
+              {
+                "frequency_hz": 0.62,
+                "damping": 0.041,
+                "eigenvalue_real": -0.16,
+                "eigenvalue_imag": 3.896,
+                "electromechanical": true,
+                "amplitude": 0.0021,
+                "forcing": 0.0008,
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ],
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ]
+              }
+            ],
+            "status": "Alert"
+          }
+        }
+      ]
+    },
+    "ModuleStarted": {
+      "topic": "module.started",
+      "version": "v1",
+      "package": "pswamp_models.common",
+      "description": "A module host started an instance for a run: its first, or a rebuilt\none (after a worker restart, or a failure). The run sends it the sticky\nsettings it has seen, which a rebuilt instance has lost.",
+      "schema": {
+        "$ref": "#/$defs/ModuleStarted"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "module": "islanding-detection"
+        }
+      ]
+    },
+    "OperateLineCommand": {
+      "topic": "operate.line.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "Take a line or a transformer that has no breaker out of service, or bring it back, by its\nterminal.",
+      "acts_on": "grid",
+      "schema": {
+        "$ref": "#/$defs/OperateLineCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "in_service": false
+        }
+      ]
+    },
+    "OperateSwitchCommand": {
+      "topic": "operate.switch.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "Open or close a breaker (any switch).",
+      "acts_on": "grid",
+      "schema": {
+        "$ref": "#/$defs/OperateSwitchCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000031",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "open": true
+        }
+      ]
+    },
+    "PauseCommand": {
+      "topic": "pause.command",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Pause the replay where it is.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/PauseCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    },
+    "PipelineClosed": {
+      "topic": "pipeline.closed",
+      "version": "v1",
+      "package": "pswamp_models.common",
+      "description": "A run stopped (idle, evicted, shut down). Module hosts drop their\ninstances for its key.",
+      "schema": {
+        "$ref": "#/$defs/PipelineClosed"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "reason": "idle"
+        }
+      ]
+    },
+    "PlayCommand": {
+      "topic": "play.command",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Start or resume the replay.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/PlayCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    },
+    "PlayerStatus": {
+      "topic": "player.status",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Where a run's player is and what it can do. A page renders its controls\nfrom this, so it never shows a button that would be refused.",
+      "schema": {
+        "$ref": "#/$defs/PlayerStatus"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "mode": "replay",
+          "source": "sample",
+          "sources": [
+            "sample",
+            "remote",
+            "live"
+          ],
+          "cursor": "2026-03-14T09:26:52.980000Z",
+          "speed": 1.0,
+          "paused": false,
+          "loop": true,
+          "ended": false,
+          "can_seek": true,
+          "coverage_start": "2026-03-14T09:26:40Z",
+          "coverage_end": "2026-03-14T09:26:55Z",
+          "range_end": null,
+          "error": null
+        }
+      ]
+    },
+    "PmuFrame": {
+      "topic": "pmu.frame",
+      "version": "v1",
+      "package": "pswamp_models.pmu",
+      "description": "One instant of every channel in a stream.",
+      "schema": {
+        "$ref": "#/$defs/PmuFrame"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "live.rtsim",
+          "timestamp": "2026-03-14T09:26:53.020000Z",
+          "header": {
+            "station": [
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Alpha_400",
+              "Alpha_400"
+            ],
+            "channel": [
+              "V",
+              "V",
+              "f",
+              "f",
+              "V",
+              "V",
+              "f",
+              "f",
+              "I_Alpha-Beta_400_kV_line",
+              "I_Alpha-Beta_400_kV_line"
+            ],
+            "measurement": [
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "I_Magnitude",
+              "I_Angle"
+            ],
+            "units": [
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "A",
+              "deg"
+            ],
+            "data_rate": 50.0,
+            "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+            "analog": [
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000102",
+              "3f5e0000-0000-4000-8000-000000000103",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000112",
+              "3f5e0000-0000-4000-8000-000000000113",
+              "3f5e0000-0000-4000-8000-000000000121",
+              "3f5e0000-0000-4000-8000-000000000121"
+            ],
+            "header_id": "fa3f8ff01947"
+          },
+          "values": [
+            401.7,
+            -3.42,
+            49.998,
+            -0.002,
+            403.1,
+            0.0,
+            49.999,
+            -0.001,
+            812.4,
+            -31.6
+          ]
+        }
+      ]
+    },
+    "RangeSummaryResult": {
+      "topic": "range.summary.result",
+      "version": "v2",
+      "package": "pswamp_models.range_summary",
+      "description": "``RangeSummaryResult`` (topic ``range.summary.result``): the answer to a ``SummarizeRangeCommand``.",
+      "schema": {
+        "$ref": "#/$defs/RangeSummaryResult"
+      },
+      "examples": [
+        {
+          "version": "v2",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "app": {
+            "name": "range-summary",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "parameters": {},
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "result": {
+            "source": "sample",
+            "start": "2026-03-14T09:26:40Z",
+            "end": "2026-03-14T09:26:50Z",
+            "frames": 200,
+            "min_frequency_hz": 49.912,
+            "max_frequency_hz": 50.004,
+            "mean_frequency_hz": 49.981
+          }
+        }
+      ]
+    },
+    "ReconnectBranchCommand": {
+      "topic": "reconnect.branch.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A tripped line or transformer comes back.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/ReconnectBranchCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    },
+    "ResetSimulationCommand": {
+      "topic": "reset.simulation.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "Start the simulation over from the CIM graph, clearing every disturbance.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/ResetSimulationCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    },
+    "ScadaScan": {
+      "topic": "scada.scan",
+      "version": "v1",
+      "package": "pswamp_models.scada",
+      "description": "One scan: every SCADA measurement that has a value, read at one instant. A measurement left\nout has no value now (the part of the grid it is on is not simulated, say).",
+      "schema": {
+        "$ref": "#/$defs/ScadaScan"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "source": "rtsim-from-cim",
+          "sim_time": 130.0,
+          "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+          "analogs": [
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000201",
+              "value": 412.6
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000202",
+              "value": -36.1
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000203",
+              "value": -500.0
+            }
+          ],
+          "discretes": [
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000301",
+              "value": 1
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000302",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    "SeekCommand": {
+      "topic": "seek.command",
+      "version": "v2",
+      "package": "pswamp_models.player",
+      "description": "Move the replay to the instant ``at``: the first frame at or after it.\n\nWith ``until`` it plays only ``[at, until)`` and ends paused there, instead\nof running on or looping: a chunk. An instant without a zone is UTC.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/SeekCommand"
+      },
+      "examples": [
+        {
+          "version": "v2",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "at": "2026-03-14T09:20:00Z",
+          "until": "2026-03-14T09:20:10Z",
+          "play": true
+        }
+      ]
+    },
+    "ShortCircuitCommand": {
+      "topic": "short.circuit.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A short circuit at a connectivity node, through an admittance to ground.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/ShortCircuitCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000012",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "y": 1000000.0
+        }
+      ]
+    },
+    "SimEvent": {
+      "topic": "sim.event",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A disturbance injected, a protection operating, or a scenario's event: announced, never written\nto CIM.",
+      "schema": {
+        "$ref": "#/$defs/SimEvent"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "kind": "trip",
+          "cause": "protection",
+          "sim_time": 128.34,
+          "detail": "fault cleared in 100 ms",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+        }
+      ]
+    },
+    "SpeedCommand": {
+      "topic": "speed.command",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Change the replay speed.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/SpeedCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "speed": 2.0
+        }
+      ]
+    },
+    "StepCommand": {
+      "topic": "step.command",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Play ``n`` frames at once, unpaced; a negative ``n`` steps back.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/StepCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "n": -5
+        }
+      ]
+    },
+    "SummarizeRangeCommand": {
+      "topic": "summarize.range.command",
+      "version": "v2",
+      "package": "pswamp_models.range_summary",
+      "description": "Summarize ``[start, end)`` of a recording. An instant without a zone is UTC.",
+      "acts_on": "module",
+      "schema": {
+        "$ref": "#/$defs/SummarizeRangeCommand"
+      },
+      "examples": [
+        {
+          "version": "v2",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "source": "sample",
+          "start": "2026-03-14T09:26:40Z",
+          "end": "2026-03-14T09:26:50Z"
+        }
+      ]
+    },
+    "SwitchSourceCommand": {
+      "topic": "switch.source.command",
+      "version": "v1",
+      "package": "pswamp_models.player",
+      "description": "Read another of the pipeline's sources.\n\nA recording lands paused at its start; a live source is followed from now.",
+      "acts_on": "replay",
+      "schema": {
+        "$ref": "#/$defs/SwitchSourceCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": null,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937",
+          "source": "live"
+        }
+      ]
+    },
+    "TripBranchCommand": {
+      "topic": "trip.branch.command",
+      "version": "v1",
+      "package": "pswamp_models.rtsim",
+      "description": "A line or transformer trips, as no one commanded it.",
+      "acts_on": "simulation",
+      "schema": {
+        "$ref": "#/$defs/TripBranchCommand"
+      },
+      "examples": [
+        {
+          "version": "v1",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "client_id": "4812937"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "AlarmEvent": {
+      "description": "One step in an alarm's life, as the module that raised it sees it.",
+      "examples": [
+        {
+          "alarm_uuid": "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+          "app": {
+            "name": "mode-bank",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "message": "Mode 3 at 0.62 Hz damped 4.1 %",
+          "status": "Alert",
+          "subject": {
+            "mode_id": 3
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "type": "init",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The assessment the event comes from, in message time.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "alarm_uuid": {
+          "description": "The alarm this event belongs to: every event of one alarm shares it.",
+          "examples": [
+            "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b"
+          ],
+          "title": "Alarm Uuid",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that raised the alarm."
+        },
+        "type": {
+          "description": "'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
+          "enum": [
+            "init",
+            "not_critical"
+          ],
+          "examples": [
+            "init"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "status": {
+          "description": "The module's status when the event was raised.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "examples": [
+            "Alert"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "description": "One line for a person.",
+          "examples": [
+            "Mode 3 at 0.62 Hz damped 4.1 %"
+          ],
+          "title": "Message",
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+          "examples": [
+            {
+              "mode_id": 3
+            }
+          ],
+          "title": "Subject"
+        }
+      },
+      "required": [
+        "timestamp",
+        "alarm_uuid",
+        "app",
+        "type",
+        "status",
+        "message"
+      ],
+      "title": "AlarmEvent",
+      "type": "object"
+    },
+    "AnalogReading": {
+      "description": "The value of one ``Analog``, in the units it declares (``unitMultiplier`` and ``unitSymbol``:\nMW, Mvar, kV, A), its sign as CGMES has it (``positiveFlowIn``: a power flowing into the equipment\nat its terminal is positive, so a generator's is negative).",
+      "properties": {
+        "mRID": {
+          "description": "The Analog's mRID.",
+          "title": "Mrid",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value, in the Analog's own unit and sign.",
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mRID",
+        "value"
+      ],
+      "title": "AnalogReading",
+      "type": "object"
+    },
+    "AppIdentity": {
+      "description": "Which module instance produced a result.",
+      "properties": {
+        "name": {
+          "description": "The module's name.",
+          "examples": [
+            "frame-stats"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "uuid": {
+          "description": "This instance's id.",
+          "examples": [
+            "b1946ac92492d2347c6235b4d2611184"
+          ],
+          "title": "Uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "uuid"
+      ],
+      "title": "AppIdentity",
+      "type": "object"
+    },
+    "AutoPauseCommand": {
+      "description": "Pause the player when the frequency leaves the band, or stop doing so.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "enabled": true,
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "enabled": {
+          "description": "True pauses the player at the next excursion; false stops doing so.",
+          "examples": [
+            true
+          ],
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "AutoPauseCommand",
+      "type": "object"
+    },
+    "BankMode": {
+      "description": "One mode of the bank: a cluster of N4SID estimates, with an identity that persists.",
+      "properties": {
+        "id": {
+          "description": "The mode's id: kept while the bank follows the mode, never reused.",
+          "title": "Id",
+          "type": "integer"
+        },
+        "frequency_hz": {
+          "description": "Median frequency of its cluster [Hz].",
+          "title": "Frequency Hz",
+          "type": "number"
+        },
+        "damping": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Median damping ratio of its latest estimates (0.05 is 5 %).",
+          "title": "Damping"
+        },
+        "shape_magnitude": {
+          "description": "Mode shape: magnitude per channel, largest 1, in the order of `channels`; null where never estimated.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Shape Magnitude",
+          "type": "array"
+        },
+        "shape_angle_deg": {
+          "description": "Mode shape: angle per channel [deg], in the order of `channels`; null where never estimated.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Shape Angle Deg",
+          "type": "array"
+        },
+        "active": {
+          "description": "Found at the latest update; a dormant mode (false) keeps its latest values.",
+          "title": "Active",
+          "type": "boolean"
+        },
+        "tentative": {
+          "description": "Found only from the latest seconds of estimates, not yet over the whole horizon. Its damping is biased low, so it gives at most an Alert.",
+          "title": "Tentative",
+          "type": "boolean"
+        },
+        "first_seen": {
+          "description": "When the mode was first found.",
+          "format": "date-time",
+          "title": "First Seen",
+          "type": "string"
+        },
+        "last_seen": {
+          "description": "When the mode was last found.",
+          "format": "date-time",
+          "title": "Last Seen",
+          "type": "string"
+        },
+        "excitation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "|z|: the mode's oscillation amplitude now, at the channel where it is largest [Hz], from the excitation Kalman filter.",
+          "title": "Excitation"
+        },
+        "level": {
+          "description": "The mode's alarm level: 'Emergency' when it is excited and damped below the emergency damping, 'Alert' below the alert damping, 'OK' otherwise.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "title": "Level",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "frequency_hz",
+        "damping",
+        "shape_magnitude",
+        "shape_angle_deg",
+        "active",
+        "tentative",
+        "first_seen",
+        "last_seen",
+        "excitation",
+        "level"
+      ],
+      "title": "BankMode",
+      "type": "object"
+    },
+    "CimEdit": {
+      "description": "One property of one object, set to one value.",
+      "properties": {
+        "mRID": {
+          "description": "The object whose property is set.",
+          "title": "Mrid",
+          "type": "string"
+        },
+        "attribute": {
+          "description": "The property, as CIM names it: '<Class>.<attribute>', e.g. 'Switch.open'.",
+          "pattern": "^[A-Za-z]\\w*\\.[A-Za-z]\\w*$",
+          "title": "Attribute",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Its new value.",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "mRID",
+        "attribute",
+        "value"
+      ],
+      "title": "CimEdit",
+      "type": "object"
+    },
+    "CimEdits": {
+      "description": "Edits a producer proposes, applied together or not at all.",
+      "examples": [
+        {
+          "cause": "protection",
+          "edits": [
+            {
+              "attribute": "Switch.open",
+              "mRID": "3f5e0000-0000-4000-8000-000000000031",
+              "value": true
+            },
+            {
+              "attribute": "Switch.open",
+              "mRID": "3f5e0000-0000-4000-8000-000000000032",
+              "value": true
+            }
+          ],
+          "mRID": null,
+          "producer": "rtsim",
+          "request_id": null,
+          "sim_time": 128.34,
+          "timestamp": null,
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The instant the message refers to, UTC.",
+          "examples": [
+            "2026-03-14T09:26:53Z"
+          ],
+          "title": "Timestamp"
+        },
+        "producer": {
+          "description": "Who proposes them, e.g. 'rtsim': what the writer's allow-list is keyed by.",
+          "examples": [
+            "rtsim"
+          ],
+          "title": "Producer",
+          "type": "string"
+        },
+        "cause": {
+          "description": "Why, in the producer's words: 'command', 'protection', ...",
+          "examples": [
+            "protection"
+          ],
+          "title": "Cause",
+          "type": "string"
+        },
+        "sim_time": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When it happened on a simulation's clock, s.",
+          "examples": [
+            128.34
+          ],
+          "title": "Sim Time"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The command they answer, if any.",
+          "title": "Request Id"
+        },
+        "edits": {
+          "description": "The edits, at least one; applied all or none.",
+          "examples": [
+            [
+              {
+                "attribute": "Switch.open",
+                "mRID": "3f5e0000-0000-4000-8000-000000000031",
+                "value": true
+              },
+              {
+                "attribute": "Switch.open",
+                "mRID": "3f5e0000-0000-4000-8000-000000000032",
+                "value": true
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/CimEdit"
+          },
+          "minItems": 1,
+          "title": "Edits",
+          "type": "array"
+        }
+      },
+      "required": [
+        "producer",
+        "cause",
+        "edits"
+      ],
+      "title": "CimEdits",
+      "type": "object"
+    },
+    "ClearShortCircuitCommand": {
+      "description": "The short circuit at a connectivity node goes.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000012",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "ClearShortCircuitCommand",
+      "type": "object"
+    },
+    "DiscreteReading": {
+      "description": "The value of one ``Discrete``: for a ``SwitchPosition``, 1 closed and 0 open.",
+      "properties": {
+        "mRID": {
+          "description": "The Discrete's mRID.",
+          "title": "Mrid",
+          "type": "string"
+        },
+        "value": {
+          "description": "The state; for a SwitchPosition, 1 closed and 0 open.",
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mRID",
+        "value"
+      ],
+      "title": "DiscreteReading",
+      "type": "object"
+    },
+    "ErrorEvent": {
+      "description": "An operational failure in a pipeline.",
+      "examples": [
+        {
+          "detail": "ValueError: no frames in [09:00:00, 09:00:10)",
+          "mRID": null,
+          "message": "range-summary refused SummarizeRangeCommand",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "source": "range-summary",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "When the failure was seen.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "source": {
+          "description": "Who saw it: 'player', or a module's name.",
+          "examples": [
+            "range-summary"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "message": {
+          "description": "One line for a person: what failed.",
+          "examples": [
+            "range-summary refused SummarizeRangeCommand"
+          ],
+          "title": "Message",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The cause, e.g. 'Type: text' of an exception.",
+          "examples": [
+            "ValueError: no frames in [09:00:00, 09:00:10)"
+          ],
+          "title": "Detail"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The command this answers, if any.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id"
+        }
+      },
+      "required": [
+        "timestamp",
+        "source",
+        "message"
+      ],
+      "title": "ErrorEvent",
+      "type": "object"
+    },
+    "Excursion": {
+      "properties": {
+        "in_band": {
+          "description": "The mean frequency is within the band.",
+          "examples": [
+            false
+          ],
+          "title": "In Band",
+          "type": "boolean"
+        },
+        "deviation_hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean frequency minus nominal.",
+          "examples": [
+            -0.132
+          ],
+          "title": "Deviation Hz"
+        },
+        "band_hz": {
+          "description": "How far from nominal still counts as in band.",
+          "examples": [
+            0.1
+          ],
+          "title": "Band Hz",
+          "type": "number"
+        },
+        "excursions": {
+          "description": "Excursions out of the band seen so far.",
+          "examples": [
+            2
+          ],
+          "title": "Excursions",
+          "type": "integer"
+        },
+        "auto_pause": {
+          "description": "The player is paused when the frequency leaves the band.",
+          "examples": [
+            true
+          ],
+          "title": "Auto Pause",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "in_band",
+        "deviation_hz",
+        "band_hz",
+        "excursions",
+        "auto_pause"
+      ],
+      "title": "Excursion",
+      "type": "object"
+    },
+    "ExcursionResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "excursion",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {
+            "band_hz": 0.1,
+            "nominal_hz": 50.0
+          },
+          "request_id": null,
+          "result": {
+            "auto_pause": true,
+            "band_hz": 0.1,
+            "deviation_hz": -0.132,
+            "excursions": 2,
+            "in_band": false
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/Excursion",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "ExcursionResult",
+      "type": "object"
+    },
+    "FaultAndClearCommand": {
+      "description": "A fault at one end of a line, cleared by its protection.\n\nA short circuit at the bus of that end; after ``clear_ms`` the breakers that\nisolate the line open at both ends, and the fault goes. The breakers' new\nstate is reported to the CIM graph, the fault is not.",
+      "examples": [
+        {
+          "clear_ms": 120.0,
+          "client_id": "4812937",
+          "end": 2,
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1",
+          "y": 1000000.0
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "end": {
+          "default": 1,
+          "description": "The line end the fault is at.",
+          "enum": [
+            1,
+            2
+          ],
+          "examples": [
+            2
+          ],
+          "title": "End",
+          "type": "integer"
+        },
+        "clear_ms": {
+          "default": 100.0,
+          "description": "How long the protection takes to clear it, ms.",
+          "examples": [
+            120.0
+          ],
+          "exclusiveMinimum": 0,
+          "title": "Clear Ms",
+          "type": "number"
+        },
+        "y": {
+          "default": 1000000.0,
+          "description": "The fault's admittance, per unit.",
+          "exclusiveMinimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "FaultAndClearCommand",
+      "type": "object"
+    },
+    "FrameStats": {
+      "description": "The statistics of one instant.",
+      "properties": {
+        "n_stations": {
+          "description": "Stations with a frequency value in this frame.",
+          "examples": [
+            4
+          ],
+          "title": "N Stations",
+          "type": "integer"
+        },
+        "mean_frequency_hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean of the stations' frequencies.",
+          "examples": [
+            49.998
+          ],
+          "title": "Mean Frequency Hz"
+        },
+        "min_frequency_hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lowest of the stations' frequencies.",
+          "examples": [
+            49.996
+          ],
+          "title": "Min Frequency Hz"
+        },
+        "max_frequency_hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Highest of the stations' frequencies.",
+          "examples": [
+            50.001
+          ],
+          "title": "Max Frequency Hz"
+        },
+        "angle_spread_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Largest minus smallest voltage angle.",
+          "examples": [
+            12.4
+          ],
+          "title": "Angle Spread Deg"
+        },
+        "mean_voltage_kv": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean of the stations' voltage magnitudes.",
+          "examples": [
+            402.3
+          ],
+          "title": "Mean Voltage Kv"
+        }
+      },
+      "required": [
+        "n_stations",
+        "mean_frequency_hz",
+        "min_frequency_hz",
+        "max_frequency_hz",
+        "angle_spread_deg",
+        "mean_voltage_kv"
+      ],
+      "title": "FrameStats",
+      "type": "object"
+    },
+    "FrameStatsResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "frame-stats",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "angle_spread_deg": 12.4,
+            "max_frequency_hz": 50.001,
+            "mean_frequency_hz": 49.998,
+            "mean_voltage_kv": 402.3,
+            "min_frequency_hz": 49.996,
+            "n_stations": 4
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/FrameStats",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "FrameStatsResult",
+      "type": "object"
+    },
+    "IslandGroup": {
+      "properties": {
+        "stations": {
+          "description": "The group's stations, by name.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Stations",
+          "type": "array"
+        },
+        "mean_freq": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hz: the group's mean smoothed frequency over the assessed window.",
+          "title": "Mean Freq"
+        }
+      },
+      "required": [
+        "stations",
+        "mean_freq"
+      ],
+      "title": "IslandGroup",
+      "type": "object"
+    },
+    "IslandingDetectionBody": {
+      "properties": {
+        "header_id": {
+          "description": "The `PmuHeader.header_id` of the layout the assessment was made on.",
+          "examples": [
+            "fa3f8ff01947"
+          ],
+          "title": "Header Id",
+          "type": "string"
+        },
+        "islands": {
+          "description": "The groups of stations separated from the main system, largest first; empty when the grid is whole.",
+          "examples": [
+            [
+              {
+                "mean_freq": 50.214,
+                "stations": [
+                  "Gamma_400",
+                  "Gamma_132"
+                ]
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/IslandGroup"
+          },
+          "title": "Islands",
+          "type": "array"
+        },
+        "main_mean_freq": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hz: the main system's mean smoothed frequency over the assessed window; null when no station had a full window.",
+          "examples": [
+            49.873
+          ],
+          "title": "Main Mean Freq"
+        },
+        "unassigned": {
+          "description": "Stations in no group: a missing or zero frequency somewhere in the window.",
+          "examples": [
+            []
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Unassigned",
+          "type": "array"
+        },
+        "status": {
+          "description": "'Emergency' when there is an island, 'OK' when there is none.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "examples": [
+            "Emergency"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header_id",
+        "islands",
+        "main_mean_freq",
+        "unassigned",
+        "status"
+      ],
+      "title": "IslandingDetectionBody",
+      "type": "object"
+    },
+    "IslandingDetectionResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "islanding-detection",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {
+            "window_s": 10.0
+          },
+          "request_id": null,
+          "result": {
+            "header_id": "fa3f8ff01947",
+            "islands": [
+              {
+                "mean_freq": 50.214,
+                "stations": [
+                  "Gamma_400",
+                  "Gamma_132"
+                ]
+              }
+            ],
+            "main_mean_freq": 49.873,
+            "status": "Emergency",
+            "unassigned": []
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v2"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v2",
+          "default": "v2",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/IslandingDetectionBody",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "IslandingDetectionResult",
+      "type": "object"
+    },
+    "LineOutageBody": {
+      "properties": {
+        "changes": {
+          "description": "What changed since the last evaluation; empty when nothing did.",
+          "examples": [
+            [
+              {
+                "currents": [
+                  {
+                    "analog": "3f5e0000-0000-4000-8000-000000000122",
+                    "channel": "I_Alpha-Gamma_400_kV_line",
+                    "station": "Alpha_400"
+                  }
+                ],
+                "kind": "disconnect"
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/LineOutageChange"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "disconnected": {
+          "description": "Every current carrying none now, whether it changed at this evaluation or before.",
+          "examples": [
+            [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000122",
+                "channel": "I_Alpha-Gamma_400_kV_line",
+                "station": "Alpha_400"
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/MeasuredCurrent"
+          },
+          "title": "Disconnected",
+          "type": "array"
+        },
+        "status": {
+          "description": "'Alert' while any current carries none, 'OK' otherwise.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "examples": [
+            "Alert"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changes",
+        "disconnected",
+        "status"
+      ],
+      "title": "LineOutageBody",
+      "type": "object"
+    },
+    "LineOutageChange": {
+      "properties": {
+        "kind": {
+          "description": "'disconnect': these currents fell below the threshold; 'connect': they came back.",
+          "enum": [
+            "disconnect",
+            "connect"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "currents": {
+          "description": "The currents that changed together.",
+          "items": {
+            "$ref": "#/$defs/MeasuredCurrent"
+          },
+          "title": "Currents",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "currents"
+      ],
+      "title": "LineOutageChange",
+      "type": "object"
+    },
+    "LineOutageResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "line-outage",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "changes": [
+              {
+                "currents": [
+                  {
+                    "analog": "3f5e0000-0000-4000-8000-000000000122",
+                    "channel": "I_Alpha-Gamma_400_kV_line",
+                    "station": "Alpha_400"
+                  }
+                ],
+                "kind": "disconnect"
+              }
+            ],
+            "disconnected": [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000122",
+                "channel": "I_Alpha-Gamma_400_kV_line",
+                "station": "Alpha_400"
+              }
+            ],
+            "status": "Alert"
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/LineOutageBody",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "LineOutageResult",
+      "type": "object"
+    },
+    "LoadStepCommand": {
+      "description": "A load draws other power, as no one told the CIM graph.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000051",
+          "p_mw": 350.0,
+          "q_mvar": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "p_mw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its new active power, MW.",
+          "examples": [
+            350.0
+          ],
+          "title": "P Mw"
+        },
+        "q_mvar": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its new reactive power, Mvar.",
+          "title": "Q Mvar"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "LoadStepCommand",
+      "type": "object"
+    },
+    "MeasuredCurrent": {
+      "description": "One current magnitude column of the stream: where it is measured.",
+      "properties": {
+        "station": {
+          "description": "The station (PMU) it is measured at.",
+          "title": "Station",
+          "type": "string"
+        },
+        "channel": {
+          "description": "Its channel: the branch it measures, as the stream names it.",
+          "title": "Channel",
+          "type": "string"
+        },
+        "analog": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The CIM Analog it measures (the frame's PmuHeader.analog), when the stream says.",
+          "title": "Analog"
+        }
+      },
+      "required": [
+        "station",
+        "channel"
+      ],
+      "title": "MeasuredCurrent",
+      "type": "object"
+    },
+    "ModeBankBody": {
+      "properties": {
+        "header_id": {
+          "description": "The layout the bank follows (PmuHeader.header_id).",
+          "examples": [
+            "fa3f8ff01947"
+          ],
+          "title": "Header Id",
+          "type": "string"
+        },
+        "channels": {
+          "description": "The frequency columns of that layout, as the mode shapes follow; `used` is whether each is in the excitation filter.",
+          "examples": [
+            [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "channel": "f",
+                "station": "Alpha_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "channel": "f",
+                "station": "Beta_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "channel": "f",
+                "station": "Gamma_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "channel": "f",
+                "station": "Gamma_132",
+                "used": true
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/ModeChannel"
+          },
+          "title": "Channels",
+          "type": "array"
+        },
+        "modes": {
+          "description": "Every mode in the bank, active and dormant, by id.",
+          "examples": [
+            [
+              {
+                "active": true,
+                "damping": 0.041,
+                "excitation": 0.0019,
+                "first_seen": "2026-03-14T09:21:10Z",
+                "frequency_hz": 0.62,
+                "id": 3,
+                "last_seen": "2026-03-14T09:26:53Z",
+                "level": "Alert",
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ],
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ],
+                "tentative": false
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/BankMode"
+          },
+          "title": "Modes",
+          "type": "array"
+        },
+        "events": {
+          "description": "What changed in the bank at this update; empty between updates.",
+          "examples": [
+            [
+              {
+                "kind": "confirmed",
+                "mode_id": 3
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/ModeBankEvent"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "status": {
+          "description": "The highest alarm level of any mode.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "examples": [
+            "Alert"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header_id",
+        "channels",
+        "modes",
+        "events",
+        "status"
+      ],
+      "title": "ModeBankBody",
+      "type": "object"
+    },
+    "ModeBankEvent": {
+      "properties": {
+        "kind": {
+          "description": "'new': a mode found over the horizon; 'tentative': one found from the latest seconds only; 'confirmed': a tentative mode found over the horizon; 'revived': a dormant mode found again; 'dormant': a mode not found; 'removed': a mode dropped from the bank.",
+          "enum": [
+            "new",
+            "tentative",
+            "confirmed",
+            "revived",
+            "dormant",
+            "removed"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mode_id": {
+          "description": "The mode it happened to (BankMode.id).",
+          "title": "Mode Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "mode_id"
+      ],
+      "title": "ModeBankEvent",
+      "type": "object"
+    },
+    "ModeBankResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "mode-bank",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {},
+          "request_id": null,
+          "result": {
+            "channels": [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "channel": "f",
+                "station": "Alpha_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "channel": "f",
+                "station": "Beta_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "channel": "f",
+                "station": "Gamma_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "channel": "f",
+                "station": "Gamma_132",
+                "used": true
+              }
+            ],
+            "events": [
+              {
+                "kind": "confirmed",
+                "mode_id": 3
+              }
+            ],
+            "header_id": "fa3f8ff01947",
+            "modes": [
+              {
+                "active": true,
+                "damping": 0.041,
+                "excitation": 0.0019,
+                "first_seen": "2026-03-14T09:21:10Z",
+                "frequency_hz": 0.62,
+                "id": 3,
+                "last_seen": "2026-03-14T09:26:53Z",
+                "level": "Alert",
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ],
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ],
+                "tentative": false
+              }
+            ],
+            "status": "Alert"
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/ModeBankBody",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "ModeBankResult",
+      "type": "object"
+    },
+    "ModeChannel": {
+      "description": "One frequency column of the stream, in the order the mode shapes follow.",
+      "properties": {
+        "station": {
+          "description": "The station (PMU) it is measured at.",
+          "title": "Station",
+          "type": "string"
+        },
+        "channel": {
+          "description": "Its channel, as the stream names it.",
+          "title": "Channel",
+          "type": "string"
+        },
+        "analog": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The CIM Analog it measures (the frame's PmuHeader.analog), when the stream says.",
+          "title": "Analog"
+        },
+        "used": {
+          "description": "Whether it was in the identification: false when too much of it was missing in the window.",
+          "title": "Used",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "station",
+        "channel",
+        "used"
+      ],
+      "title": "ModeChannel",
+      "type": "object"
+    },
+    "ModeEstimate": {
+      "description": "One eigenvalue of the identified model, with its mode shape.",
+      "properties": {
+        "frequency_hz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Imag(eigenvalue) / 2 pi [Hz]; negative for the conjugate.",
+          "title": "Frequency Hz"
+        },
+        "damping": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Damping ratio, -Re(eigenvalue) / |eigenvalue| (0.05 is 5 %).",
+          "title": "Damping"
+        },
+        "eigenvalue_real": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Real part of the continuous-time eigenvalue [1/s].",
+          "title": "Eigenvalue Real"
+        },
+        "eigenvalue_imag": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Imaginary part of the continuous-time eigenvalue [rad/s].",
+          "title": "Eigenvalue Imag"
+        },
+        "electromechanical": {
+          "description": "Whether |frequency| is in the electromechanical band (0.1-2 Hz): the modes the status is set from.",
+          "title": "Electromechanical",
+          "type": "boolean"
+        },
+        "amplitude": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Oscillation amplitude at the end of the window, at the channel where the mode is largest [measurement units: Hz]. Null when the identified model's Kalman filter is unstable.",
+          "title": "Amplitude"
+        },
+        "forcing": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Standard deviation of the mode's forcing, as a continuous-time intensity [Hz/sqrt(s)].",
+          "title": "Forcing"
+        },
+        "shape_magnitude": {
+          "description": "Observability mode shape: magnitude per channel, in the order of `channels`; null where unused.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Shape Magnitude",
+          "type": "array"
+        },
+        "shape_angle_deg": {
+          "description": "Observability mode shape: angle per channel [deg], in the order of `channels`; null where unused.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Shape Angle Deg",
+          "type": "array"
+        }
+      },
+      "required": [
+        "frequency_hz",
+        "damping",
+        "eigenvalue_real",
+        "eigenvalue_imag",
+        "electromechanical",
+        "amplitude",
+        "forcing",
+        "shape_magnitude",
+        "shape_angle_deg"
+      ],
+      "title": "ModeEstimate",
+      "type": "object"
+    },
+    "ModeEstimationBody": {
+      "properties": {
+        "header_id": {
+          "description": "The layout the window was taken from (PmuHeader.header_id).",
+          "examples": [
+            "fa3f8ff01947"
+          ],
+          "title": "Header Id",
+          "type": "string"
+        },
+        "channels": {
+          "description": "The frequency columns of that layout, as the mode shapes follow.",
+          "examples": [
+            [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "channel": "f",
+                "station": "Alpha_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "channel": "f",
+                "station": "Beta_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "channel": "f",
+                "station": "Gamma_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "channel": "f",
+                "station": "Gamma_132",
+                "used": true
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/ModeChannel"
+          },
+          "title": "Channels",
+          "type": "array"
+        },
+        "modes": {
+          "description": "Every eigenvalue of the identified model (conjugates included): the electromechanical ones first, least damped first, then the rest.",
+          "examples": [
+            [
+              {
+                "amplitude": 0.0021,
+                "damping": 0.041,
+                "eigenvalue_imag": 3.896,
+                "eigenvalue_real": -0.16,
+                "electromechanical": true,
+                "forcing": 0.0008,
+                "frequency_hz": 0.62,
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ],
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ]
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/ModeEstimate"
+          },
+          "title": "Modes",
+          "type": "array"
+        },
+        "status": {
+          "description": "'Emergency' if an electromechanical mode is damped below 3 %, 'Alert' below 7 %, else 'OK'.",
+          "enum": [
+            "OK",
+            "Alert",
+            "Emergency"
+          ],
+          "examples": [
+            "Alert"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "header_id",
+        "channels",
+        "modes",
+        "status"
+      ],
+      "title": "ModeEstimationBody",
+      "type": "object"
+    },
+    "ModeEstimationResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "n4sid",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {
+            "order": 8,
+            "window_s": 60.0
+          },
+          "request_id": null,
+          "result": {
+            "channels": [
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000102",
+                "channel": "f",
+                "station": "Alpha_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000112",
+                "channel": "f",
+                "station": "Beta_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000132",
+                "channel": "f",
+                "station": "Gamma_400",
+                "used": true
+              },
+              {
+                "analog": "3f5e0000-0000-4000-8000-000000000142",
+                "channel": "f",
+                "station": "Gamma_132",
+                "used": true
+              }
+            ],
+            "header_id": "fa3f8ff01947",
+            "modes": [
+              {
+                "amplitude": 0.0021,
+                "damping": 0.041,
+                "eigenvalue_imag": 3.896,
+                "eigenvalue_real": -0.16,
+                "electromechanical": true,
+                "forcing": 0.0008,
+                "frequency_hz": 0.62,
+                "shape_angle_deg": [
+                  0.0,
+                  -12.5,
+                  171.2,
+                  169.8
+                ],
+                "shape_magnitude": [
+                  1.0,
+                  0.83,
+                  0.41,
+                  0.39
+                ]
+              }
+            ],
+            "status": "Alert"
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/ModeEstimationBody",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "ModeEstimationResult",
+      "type": "object"
+    },
+    "ModuleStarted": {
+      "description": "A module host started an instance for a run: its first, or a rebuilt\none (after a worker restart, or a failure). The run sends it the sticky\nsettings it has seen, which a rebuilt instance has lost.",
+      "examples": [
+        {
+          "mRID": null,
+          "module": "islanding-detection",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "When the instance started, wall clock.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "module": {
+          "description": "The module's name.",
+          "examples": [
+            "islanding-detection"
+          ],
+          "title": "Module",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timestamp",
+        "module"
+      ],
+      "title": "ModuleStarted",
+      "type": "object"
+    },
+    "OperateLineCommand": {
+      "description": "Take a line or a transformer that has no breaker out of service, or bring it back, by its\nterminal.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "in_service": false,
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "in_service": {
+          "description": "False takes it out of service, true brings it back.",
+          "examples": [
+            false
+          ],
+          "title": "In Service",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mRID",
+        "in_service"
+      ],
+      "title": "OperateLineCommand",
+      "type": "object"
+    },
+    "OperateSwitchCommand": {
+      "description": "Open or close a breaker (any switch).",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000031",
+          "open": true,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "open": {
+          "description": "True opens the switch, false closes it.",
+          "examples": [
+            true
+          ],
+          "title": "Open",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mRID",
+        "open"
+      ],
+      "title": "OperateSwitchCommand",
+      "type": "object"
+    },
+    "PauseCommand": {
+      "description": "Pause the replay where it is.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "title": "PauseCommand",
+      "type": "object"
+    },
+    "PipelineClosed": {
+      "description": "A run stopped (idle, evicted, shut down). Module hosts drop their\ninstances for its key.",
+      "examples": [
+        {
+          "mRID": null,
+          "reason": "idle",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "When the run stopped, wall clock.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "reason": {
+          "default": "stopped",
+          "description": "idle, capacity or shutdown.",
+          "examples": [
+            "idle"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "timestamp"
+      ],
+      "title": "PipelineClosed",
+      "type": "object"
+    },
+    "PlayCommand": {
+      "description": "Start or resume the replay.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "title": "PlayCommand",
+      "type": "object"
+    },
+    "PlayerStatus": {
+      "description": "Where a run's player is and what it can do. A page renders its controls\nfrom this, so it never shows a button that would be refused.",
+      "examples": [
+        {
+          "can_seek": true,
+          "coverage_end": "2026-03-14T09:26:55Z",
+          "coverage_start": "2026-03-14T09:26:40Z",
+          "cursor": "2026-03-14T09:26:52.980000Z",
+          "ended": false,
+          "error": null,
+          "loop": true,
+          "mRID": null,
+          "mode": "replay",
+          "paused": false,
+          "range_end": null,
+          "source": "sample",
+          "sources": [
+            "sample",
+            "remote",
+            "live"
+          ],
+          "speed": 1.0,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "When the status was taken, wall clock.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "mode": {
+          "description": "'replay' paces a recording; 'live' follows a live source and has no controls.",
+          "enum": [
+            "live",
+            "replay"
+          ],
+          "examples": [
+            "replay"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "source": {
+          "description": "The active source.",
+          "examples": [
+            "sample"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Every source the player can switch to, in declared order.",
+          "examples": [
+            [
+              "sample",
+              "remote",
+              "live"
+            ]
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The instant of the last frame played.",
+          "examples": [
+            "2026-03-14T09:26:52.980000Z"
+          ],
+          "title": "Cursor"
+        },
+        "speed": {
+          "description": "Speed multiplier; 1 is real time.",
+          "examples": [
+            1.0
+          ],
+          "title": "Speed",
+          "type": "number"
+        },
+        "paused": {
+          "description": "The replay is paused (a live source is never paused).",
+          "examples": [
+            false
+          ],
+          "title": "Paused",
+          "type": "boolean"
+        },
+        "loop": {
+          "description": "The replay starts over at the end of the recording.",
+          "examples": [
+            true
+          ],
+          "title": "Loop",
+          "type": "boolean"
+        },
+        "ended": {
+          "description": "The replay reached its end and stopped.",
+          "examples": [
+            false
+          ],
+          "title": "Ended",
+          "type": "boolean"
+        },
+        "can_seek": {
+          "description": "Seek, step and speed apply (replay mode).",
+          "examples": [
+            true
+          ],
+          "title": "Can Seek",
+          "type": "boolean"
+        },
+        "coverage_start": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Start of the recording; null when live.",
+          "examples": [
+            "2026-03-14T09:26:40Z"
+          ],
+          "title": "Coverage Start"
+        },
+        "coverage_end": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exclusive end of the recording; null when live.",
+          "examples": [
+            "2026-03-14T09:26:55Z"
+          ],
+          "title": "Coverage End"
+        },
+        "range_end": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Exclusive end of a chunk being played; null otherwise.",
+          "title": "Range End"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Why the stream stopped, when a provider failed; null otherwise.",
+          "title": "Error"
+        }
+      },
+      "required": [
+        "timestamp",
+        "mode",
+        "source",
+        "sources",
+        "cursor",
+        "speed",
+        "paused",
+        "loop",
+        "ended",
+        "can_seek",
+        "coverage_start",
+        "coverage_end"
+      ],
+      "title": "PlayerStatus",
+      "type": "object"
+    },
+    "PmuFrame": {
+      "description": "One instant of every channel in a stream.",
+      "examples": [
+        {
+          "header": {
+            "analog": [
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000102",
+              "3f5e0000-0000-4000-8000-000000000103",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000112",
+              "3f5e0000-0000-4000-8000-000000000113",
+              "3f5e0000-0000-4000-8000-000000000121",
+              "3f5e0000-0000-4000-8000-000000000121"
+            ],
+            "channel": [
+              "V",
+              "V",
+              "f",
+              "f",
+              "V",
+              "V",
+              "f",
+              "f",
+              "I_Alpha-Beta_400_kV_line",
+              "I_Alpha-Beta_400_kV_line"
+            ],
+            "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+            "data_rate": 50.0,
+            "header_id": "fa3f8ff01947",
+            "measurement": [
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "I_Magnitude",
+              "I_Angle"
+            ],
+            "station": [
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Alpha_400",
+              "Alpha_400"
+            ],
+            "units": [
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "A",
+              "deg"
+            ]
+          },
+          "mRID": "live.rtsim",
+          "timestamp": "2026-03-14T09:26:53.020000Z",
+          "values": [
+            401.7,
+            -3.42,
+            49.998,
+            -0.002,
+            403.1,
+            0.0,
+            49.999,
+            -0.001,
+            812.4,
+            -31.6
+          ],
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The stream (a PDC, a recording).",
+          "examples": [
+            "live.rtsim"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "description": "The PMU time of this instant.",
+          "examples": [
+            "2026-03-14T09:26:53.020000Z"
+          ],
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "header": {
+          "$ref": "#/$defs/PmuHeader",
+          "description": "The channel layout; `values` follows its column order."
+        },
+        "values": {
+          "description": "One value per header column; null where NaN.",
+          "examples": [
+            [
+              401.7,
+              -3.42,
+              49.998,
+              -0.002,
+              403.1,
+              0.0,
+              49.999,
+              -0.001,
+              812.4,
+              -31.6
+            ]
+          ],
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mRID",
+        "timestamp",
+        "header",
+        "values"
+      ],
+      "title": "PmuFrame",
+      "type": "object"
+    },
+    "PmuHeader": {
+      "description": "The channel layout of a stream: one entry per column of a frame.\n\nThe label rows are the ones p-SWAMP's ``Indexer`` queries, so\n``columns(measurement=\"f\")`` selects inputs the same way here.",
+      "properties": {
+        "station": {
+          "description": "Per column: the station (PMU) the value is from.",
+          "examples": [
+            [
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Alpha_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Beta_400",
+              "Alpha_400",
+              "Alpha_400"
+            ]
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Station",
+          "type": "array"
+        },
+        "channel": {
+          "description": "Per column: the phasor or signal name.",
+          "examples": [
+            [
+              "V",
+              "V",
+              "f",
+              "f",
+              "V",
+              "V",
+              "f",
+              "f",
+              "I_Alpha-Beta_400_kV_line",
+              "I_Alpha-Beta_400_kV_line"
+            ]
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Channel",
+          "type": "array"
+        },
+        "measurement": {
+          "description": "Per column: \"f\", \"df\", \"<name>_Magnitude\" or \"<name>_Angle\".",
+          "examples": [
+            [
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "V_Magnitude",
+              "V_Angle",
+              "f",
+              "df",
+              "I_Magnitude",
+              "I_Angle"
+            ]
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Measurement",
+          "type": "array"
+        },
+        "units": {
+          "description": "Per column: the unit of the value.",
+          "examples": [
+            [
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "kV",
+              "deg",
+              "Hz",
+              "Hz/s",
+              "A",
+              "deg"
+            ]
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Units",
+          "type": "array"
+        },
+        "data_rate": {
+          "description": "Frames per second.",
+          "examples": [
+            50.0
+          ],
+          "exclusiveMinimum": 0,
+          "title": "Data Rate",
+          "type": "number"
+        },
+        "cimReferenceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000001"
+          ],
+          "title": "Cimreferenceid"
+        },
+        "analog": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; null where the column has none. The two columns of a phasor share one Analog.",
+          "examples": [
+            [
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000101",
+              "3f5e0000-0000-4000-8000-000000000102",
+              "3f5e0000-0000-4000-8000-000000000103",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000111",
+              "3f5e0000-0000-4000-8000-000000000112",
+              "3f5e0000-0000-4000-8000-000000000113",
+              "3f5e0000-0000-4000-8000-000000000121",
+              "3f5e0000-0000-4000-8000-000000000121"
+            ]
+          ],
+          "title": "Analog"
+        },
+        "header_id": {
+          "description": "Content hash of the layout; equal layouts share it.",
+          "readOnly": true,
+          "title": "Header Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "station",
+        "channel",
+        "measurement",
+        "units",
+        "data_rate",
+        "header_id"
+      ],
+      "title": "PmuHeader",
+      "type": "object"
+    },
+    "RangeSummary": {
+      "properties": {
+        "source": {
+          "description": "The recording summarized: a history source of the pipeline.",
+          "examples": [
+            "sample"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "start": {
+          "description": "The range summarized: inclusive start, UTC.",
+          "examples": [
+            "2026-03-14T09:26:40Z"
+          ],
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "description": "Exclusive end, UTC.",
+          "examples": [
+            "2026-03-14T09:26:50Z"
+          ],
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "frames": {
+          "description": "Frames in the range.",
+          "examples": [
+            200
+          ],
+          "title": "Frames",
+          "type": "integer"
+        },
+        "min_frequency_hz": {
+          "description": "Lowest frequency of any station in the range.",
+          "examples": [
+            49.912
+          ],
+          "title": "Min Frequency Hz",
+          "type": "number"
+        },
+        "max_frequency_hz": {
+          "description": "Highest frequency of any station in the range.",
+          "examples": [
+            50.004
+          ],
+          "title": "Max Frequency Hz",
+          "type": "number"
+        },
+        "mean_frequency_hz": {
+          "description": "Mean frequency over the stations and the range.",
+          "examples": [
+            49.981
+          ],
+          "title": "Mean Frequency Hz",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "start",
+        "end",
+        "frames",
+        "min_frequency_hz",
+        "max_frequency_hz",
+        "mean_frequency_hz"
+      ],
+      "title": "RangeSummary",
+      "type": "object"
+    },
+    "RangeSummaryResult": {
+      "examples": [
+        {
+          "app": {
+            "name": "range-summary",
+            "uuid": "b1946ac92492d2347c6235b4d2611184"
+          },
+          "mRID": null,
+          "parameters": {},
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "result": {
+            "end": "2026-03-14T09:26:50Z",
+            "frames": 200,
+            "max_frequency_hz": 50.004,
+            "mean_frequency_hz": 49.981,
+            "min_frequency_hz": 49.912,
+            "source": "sample",
+            "start": "2026-03-14T09:26:40Z"
+          },
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v2"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v2",
+          "default": "v2",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "description": "The instant the result is about.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "app": {
+          "$ref": "#/$defs/AppIdentity",
+          "description": "The module instance that produced the result."
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "description": "The module's settings.",
+          "examples": [
+            {}
+          ],
+          "title": "Parameters",
+          "type": "object"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when this result answers a command.",
+          "title": "Request Id"
+        },
+        "result": {
+          "$ref": "#/$defs/RangeSummary",
+          "description": "The result body: what the module found."
+        }
+      },
+      "required": [
+        "timestamp",
+        "app",
+        "result"
+      ],
+      "title": "RangeSummaryResult",
+      "type": "object"
+    },
+    "ReconnectBranchCommand": {
+      "description": "A tripped line or transformer comes back.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "ReconnectBranchCommand",
+      "type": "object"
+    },
+    "ResetSimulationCommand": {
+      "description": "Start the simulation over from the CIM graph, clearing every disturbance.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "title": "ResetSimulationCommand",
+      "type": "object"
+    },
+    "ScadaScan": {
+      "description": "One scan: every SCADA measurement that has a value, read at one instant. A measurement left\nout has no value now (the part of the grid it is on is not simulated, say).",
+      "examples": [
+        {
+          "analogs": [
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000201",
+              "value": 412.6
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000202",
+              "value": -36.1
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000203",
+              "value": -500.0
+            }
+          ],
+          "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+          "discretes": [
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000301",
+              "value": 1
+            },
+            {
+              "mRID": "3f5e0000-0000-4000-8000-000000000302",
+              "value": 0
+            }
+          ],
+          "mRID": null,
+          "sim_time": 130.0,
+          "source": "rtsim-from-cim",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The instant the message refers to, UTC.",
+          "examples": [
+            "2026-03-14T09:26:53Z"
+          ],
+          "title": "Timestamp"
+        },
+        "source": {
+          "description": "Who scanned: a SCADA feed, or the live simulation ('rtsim-from-cim').",
+          "examples": [
+            "rtsim-from-cim"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "sim_time": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When, on a simulation's clock, s; null from a real feed.",
+          "examples": [
+            130.0
+          ],
+          "title": "Sim Time"
+        },
+        "cimReferenceId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The grid the measurements are of: its EQ model's id.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000001"
+          ],
+          "title": "Cimreferenceid"
+        },
+        "analogs": {
+          "description": "Each Analog's value (P, Q, V...).",
+          "examples": [
+            [
+              {
+                "mRID": "3f5e0000-0000-4000-8000-000000000201",
+                "value": 412.6
+              },
+              {
+                "mRID": "3f5e0000-0000-4000-8000-000000000202",
+                "value": -36.1
+              },
+              {
+                "mRID": "3f5e0000-0000-4000-8000-000000000203",
+                "value": -500.0
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/AnalogReading"
+          },
+          "title": "Analogs",
+          "type": "array"
+        },
+        "discretes": {
+          "description": "Each Discrete's value (switch positions).",
+          "examples": [
+            [
+              {
+                "mRID": "3f5e0000-0000-4000-8000-000000000301",
+                "value": 1
+              },
+              {
+                "mRID": "3f5e0000-0000-4000-8000-000000000302",
+                "value": 0
+              }
+            ]
+          ],
+          "items": {
+            "$ref": "#/$defs/DiscreteReading"
+          },
+          "title": "Discretes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "ScadaScan",
+      "type": "object"
+    },
+    "SeekCommand": {
+      "description": "Move the replay to the instant ``at``: the first frame at or after it.\n\nWith ``until`` it plays only ``[at, until)`` and ends paused there, instead\nof running on or looping: a chunk. An instant without a zone is UTC.",
+      "examples": [
+        {
+          "at": "2026-03-14T09:20:00Z",
+          "client_id": "4812937",
+          "mRID": null,
+          "play": true,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "until": "2026-03-14T09:20:10Z",
+          "version": "v2"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v2",
+          "default": "v2",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "at": {
+          "description": "The instant to go to, UTC.",
+          "examples": [
+            "2026-03-14T09:20:00Z"
+          ],
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stop here instead of running on: exclusive, UTC.",
+          "examples": [
+            "2026-03-14T09:20:10Z"
+          ],
+          "title": "Until"
+        },
+        "play": {
+          "default": false,
+          "description": "Also start playing, if paused.",
+          "examples": [
+            true
+          ],
+          "title": "Play",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "at"
+      ],
+      "title": "SeekCommand",
+      "type": "object"
+    },
+    "ShortCircuitCommand": {
+      "description": "A short circuit at a connectivity node, through an admittance to ground.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000012",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1",
+          "y": 1000000.0
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "y": {
+          "default": 1000000.0,
+          "description": "The fault's admittance, per unit; the default is bolted.",
+          "exclusiveMinimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "ShortCircuitCommand",
+      "type": "object"
+    },
+    "SimEvent": {
+      "description": "A disturbance injected, a protection operating, or a scenario's event: announced, never written\nto CIM.",
+      "examples": [
+        {
+          "cause": "protection",
+          "detail": "fault cleared in 100 ms",
+          "kind": "trip",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "sim_time": 128.34,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it happened to.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "description": "When it happened, wall clock.",
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What happened.",
+          "enum": [
+            "open",
+            "close",
+            "trip",
+            "reconnect",
+            "short_circuit",
+            "clear_short_circuit",
+            "load_step",
+            "reset"
+          ],
+          "examples": [
+            "trip"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "cause": {
+          "description": "Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.",
+          "enum": [
+            "command",
+            "disturbance",
+            "protection",
+            "scenario"
+          ],
+          "examples": [
+            "protection"
+          ],
+          "title": "Cause",
+          "type": "string"
+        },
+        "sim_time": {
+          "description": "When, on the simulation's clock, s.",
+          "examples": [
+            128.34
+          ],
+          "title": "Sim Time",
+          "type": "number"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One line for a person, e.g. 'overload 1.3 x limit'.",
+          "examples": [
+            "fault cleared in 100 ms"
+          ],
+          "title": "Detail"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The command it answers, if any.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id"
+        }
+      },
+      "required": [
+        "mRID",
+        "timestamp",
+        "kind",
+        "cause",
+        "sim_time"
+      ],
+      "title": "SimEvent",
+      "type": "object"
+    },
+    "SpeedCommand": {
+      "description": "Change the replay speed.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "speed": 2.0,
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "speed": {
+          "description": "Speed multiplier; 1 is real time.",
+          "examples": [
+            2.0
+          ],
+          "exclusiveMinimum": 0,
+          "title": "Speed",
+          "type": "number"
+        }
+      },
+      "required": [
+        "speed"
+      ],
+      "title": "SpeedCommand",
+      "type": "object"
+    },
+    "StepCommand": {
+      "description": "Play ``n`` frames at once, unpaced; a negative ``n`` steps back.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "n": -5,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "n": {
+          "default": 1,
+          "description": "Frames to step; negative steps back.",
+          "examples": [
+            -5
+          ],
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "title": "StepCommand",
+      "type": "object"
+    },
+    "SummarizeRangeCommand": {
+      "description": "Summarize ``[start, end)`` of a recording. An instant without a zone is UTC.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "end": "2026-03-14T09:26:50Z",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "source": "sample",
+          "start": "2026-03-14T09:26:40Z",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v2"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v2",
+          "default": "v2",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "source": {
+          "description": "The recording: a history source of the pipeline.",
+          "examples": [
+            "sample"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "start": {
+          "description": "Inclusive start, UTC.",
+          "examples": [
+            "2026-03-14T09:26:40Z"
+          ],
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "description": "Exclusive end, UTC.",
+          "examples": [
+            "2026-03-14T09:26:50Z"
+          ],
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "start",
+        "end"
+      ],
+      "title": "SummarizeRangeCommand",
+      "type": "object"
+    },
+    "SwitchSourceCommand": {
+      "description": "Read another of the pipeline's sources.\n\nA recording lands paused at its start; a live source is followed from now.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": null,
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "source": "live",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the message is about (a stream, a station), as a CIM mRID.",
+          "title": "Mrid"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        },
+        "source": {
+          "description": "The source's name, as the pipeline declares it.",
+          "examples": [
+            "live"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "SwitchSourceCommand",
+      "type": "object"
+    },
+    "TripBranchCommand": {
+      "description": "A line or transformer trips, as no one commanded it.",
+      "examples": [
+        {
+          "client_id": "4812937",
+          "mRID": "3f5e0000-0000-4000-8000-000000000021",
+          "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+          "timestamp": "2026-03-14T09:26:53Z",
+          "version": "v1"
+        }
+      ],
+      "properties": {
+        "version": {
+          "const": "v1",
+          "default": "v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "mRID": {
+          "description": "The CIM object it acts on.",
+          "examples": [
+            "3f5e0000-0000-4000-8000-000000000021"
+          ],
+          "title": "Mrid",
+          "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it was issued. A receiver does not apply one that reaches it too long after.",
+          "title": "Timestamp"
+        },
+        "request_id": {
+          "description": "Generated when the command is built; whatever answers it (a result, an ErrorEvent) carries it.",
+          "examples": [
+            "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+          ],
+          "title": "Request Id",
+          "type": "string"
+        },
+        "client_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The client that issued it, if any.",
+          "examples": [
+            "4812937"
+          ],
+          "title": "Client Id"
+        }
+      },
+      "required": [
+        "mRID"
+      ],
+      "title": "TripBranchCommand",
+      "type": "object"
+    }
+  }
+}

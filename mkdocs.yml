@@ -185,6 +185,7 @@ nav:
           - Scripts and testing: reference/python/core-scripts-testing.md
           - Messages: reference/python/models/
       - Web API: reference/web-api.md
+      - Kafka topics: reference/kafka/
   - Project:
       - Contributing: project/contributing.md
       - About: project/about.md

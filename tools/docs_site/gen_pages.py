@@ -242,6 +242,286 @@ def web_api_page() -> None:
         page.write("\n".join(lines))
 
 
+def _cell(text: str) -> str:
+    """``text`` as one markdown line (a table cell): one line, ``|`` escaped, and ``<app>`` kept
+    as text rather than read as an HTML tag."""
+    return " ".join(str(text).split()).replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _sentence(text: str) -> str:
+    """``_cell(text)`` with a capital first letter: the catalogue's phrases start a sentence here."""
+    text = _cell(text)
+    return text[:1].upper() + text[1:]
+
+
+def _message_link(name: str, messages: dict) -> str:
+    return f"[`{name}`](messages.md#{name.lower()})"
+
+
+def _schema_type(schema: dict) -> str:
+    """A JSON Schema property's type, in words, with each model linked to its section."""
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        return f"[{name}](#{name.lower()})"
+    if "const" in schema:
+        return f"`{json.dumps(schema['const'])}`"
+    if "enum" in schema:
+        return " or ".join(f"`{json.dumps(value)}`" for value in schema["enum"])
+    if "anyOf" in schema:
+        options = [option for option in schema["anyOf"] if option.get("type") != "null"]
+        text = " or ".join(_schema_type(option) for option in options)
+        return f"{text} or null" if len(options) < len(schema["anyOf"]) else text
+    kind = schema.get("type")
+    if kind == "array":
+        return f"list of {_schema_type(schema.get('items', {}))}"
+    if kind == "object":
+        values = schema.get("additionalProperties")
+        return f"object of {_schema_type(values)}" if isinstance(values, dict) and values else "object"
+    if kind == "string" and schema.get("format") == "date-time":
+        return "date-time (UTC, ISO 8601)"
+    return kind or "any"
+
+
+def _fields(schema: dict) -> list[str]:
+    required = set(schema.get("required", []))
+    rows = ["| Field | Type | Required | Description |", "|---|---|---|---|"]
+    for name, prop in schema.get("properties", {}).items():
+        description = prop.get("description", "")
+        if name == "version" and not description:
+            description = "The schema version, pinned per message: a payload of another version fails validation."
+        rows.append(
+            f"| `{name}` | {_cell(_schema_type(prop))} | {'yes' if name in required else 'no'} | {_cell(description)} |"
+        )
+    return rows
+
+
+def kafka_pages() -> None:
+    """Reference > Kafka topics: how to read p-SWAMP off a broker, every app's topics, and every
+    message with its fields and an example, all rendered from the committed catalogue
+    (``doc/kafka/catalogue.json``, ``pswamp api generate``). No "Edit this page": it is generated."""
+    catalogue = json.loads((layout.REPO / layout.DOCS_DIR / "kafka" / "catalogue.json").read_text(encoding="utf-8"))
+    transport, keys, notes = catalogue["transport"], catalogue["keys"], catalogue["notes"]
+    apps, messages, defs = catalogue["apps"], catalogue["messages"], catalogue["$defs"]
+    example_app = "grid-monitor" if "grid-monitor" in apps else next(iter(apps))
+    example_topic = next(
+        (t["topic"] for t in apps[example_app]["topics"] if t["topic"].endswith(".result")),
+        apps[example_app]["topics"][0]["topic"],
+    )
+    config = "\n".join(f"| `{name}` | `{value}` |" for name, value in sorted(transport["topic_config"].items()))
+    acts_on_rows = "\n".join(f"| `{value}` | {_sentence(meaning)}. |" for value, meaning in catalogue["acts_on"].items())
+    app_rows = "\n".join(
+        f"| [{app}]({app}.md) | `{entry['pipeline']}` | {len(entry['topics'])} |" for app, entry in apps.items()
+    )
+    index = f"""# Kafka topics
+
+What p-SWAMP publishes on a Kafka broker, for anyone who wants to read it from outside: a tool in another
+language, a notebook, an agent. Everything on these pages is rendered from one generated file,
+[`doc/kafka/catalogue.json`](../../kafka/catalogue.json), which is also the machine-readable version: every
+topic of every app, who produces and who consumes it, and every message's JSON Schema and examples. It is
+regenerated from the code by `uv run pswamp api generate`, and `pswamp check` fails while it is stale.
+[The server data architecture](../../server-data-architecture.md) explains the design behind it.
+
+!!! warning "A topic keeps about a minute"
+    {_sentence(transport["retention"])}. p-SWAMP stores nothing it publishes: a consumer that wants
+    a history keeps its own.
+
+## The apps
+
+Each app is one pipeline file, and the namespace of its topics.
+
+| App | Pipeline file | Topics |
+|---|---|---|
+{app_rows}
+
+The messages on them, with their fields and an example each, are on [Messages](messages.md).
+
+## Reading a topic
+
+- **When there is anything to read.** {_sentence(transport["enabled_by"])}.
+- **Topic.** {_sentence(transport["topic"])}.
+- **Record key.** {_sentence(transport["record_key"])}.
+- **Record value.** {_sentence(transport["record_value"])}.
+- **Headers.** {_sentence(transport["record_headers"])}.
+- **Partitions.** {transport["partitions"]} per topic, so a topic is in order. Replication: {_cell(transport["replication_factor"])}.
+- **Topics are made by p-SWAMP.** {_sentence(transport["topic_creation"])}.
+- **Consumer.** {_sentence(transport["consumer"])}.
+- **Versions.** {_sentence(transport["versioning"])}.
+
+Each topic is created with:
+
+| Setting | Value |
+|---|---|
+{config}
+
+## Record keys
+
+Every record's key is its run's: `{keys["format"]}`.
+
+- **run**: {_cell(keys["run"])}.
+- **run id**: {_cell(keys["run_id"])}.
+- **stream**: {_cell(keys["stream"])}.
+- **Following one run**: {_cell(keys["follow_one_run"])}.
+- **Commands**: {_cell(keys["commands"])}.
+
+For example: {", ".join(f"`{key}`" for key in keys["examples"])}.
+
+## What a command acts on
+
+Not every command has a counterpart in operating a real grid. Each one says what it acts on:
+
+| Acts on | Meaning |
+|---|---|
+{acts_on_rows}
+
+!!! note "Grid or simulation"
+    The live grid is a simulation, so it takes two kinds of command. A **grid** command is an operation an
+    operator performs on a real grid too, and the simulation carries it out. A **simulation** command, such as
+    tripping a line or clearing a short circuit, only stages a scenario for the demonstration: on a real grid
+    it is something that happens, not something anyone sends.
+
+## Who produces and who consumes
+
+{_sentence(notes["producers_and_consumers"])}.
+
+The roles: {_cell(notes["roles"])}.
+
+## An example
+
+With the compose stack up (`uv run pswamp dev server`), its broker answers the host on `localhost:19092`.
+`kcat` prints each record's key and value as it arrives:
+
+```
+kcat -b localhost:19092 -C -o end -t {example_topic} -f '%k %s\\n'
+```
+
+The same in Python, checking each value against the catalogue's schema
+([aiokafka](https://aiokafka.readthedocs.io/) and [jsonschema](https://python-jsonschema.readthedocs.io/)):
+
+```python
+import asyncio
+import json
+
+import jsonschema
+from aiokafka import AIOKafkaConsumer
+
+catalogue = json.load(open("doc/kafka/catalogue.json", encoding="utf-8"))
+
+
+def schema_of(message: str) -> dict:
+    return {{"$defs": catalogue["$defs"], **catalogue["messages"][message]["schema"]}}
+
+
+async def main() -> None:
+    topic = "{example_topic}"
+    entry = next(t for t in catalogue["apps"]["{example_app}"]["topics"] if t["topic"] == topic)
+    schema = schema_of(entry["message"])
+    consumer = AIOKafkaConsumer(topic, bootstrap_servers="localhost:19092", auto_offset_reset="latest")
+    await consumer.start()
+    try:
+        async for record in consumer:
+            value = json.loads(record.value)
+            jsonschema.validate(value, schema)
+            print(record.key.decode(), value["timestamp"])
+    finally:
+        await consumer.stop()
+
+
+asyncio.run(main())
+```
+"""
+    with mkdocs_gen_files.open("reference/kafka/index.md", "w", encoding="utf-8") as page:
+        page.write(index)
+
+    for app, entry in apps.items():
+        lines = [
+            f"# {app}",
+            "",
+            f"The topics of the `{app}` app, declared by `{entry['pipeline']}`. See [Kafka topics](index.md) for "
+            "how to read them, and [Messages](messages.md) for what is on them.",
+            "",
+            "## Sources",
+            "",
+            "| Source | Module | Kind | Emits | Accepts |",
+            "|---|---|---|---|---|",
+        ]
+        for source in entry["sources"]:
+            if source["module"]:
+                served = f"[`{source['module']}`](../../modules/{source['module']}/index.md)"
+            else:
+                served = f"relays `{source['relays']}`"
+            lines.append(
+                f"| `{source['name']}` | {served} | {source['kind']} | "
+                f"{', '.join(_message_link(m, messages) for m in source['emits']) or '-'} | "
+                f"{', '.join(_message_link(m, messages) for m in source['accepts']) or '-'} |"
+            )
+        lines += ["", "## Modules", "", "| Module | Reads | Emits | Sends | Accepts |", "|---|---|---|---|---|"]
+        for module in entry["modules"]:
+            cells = [", ".join(_message_link(m, messages) for m in module[key]) or "-" for key in ("reads", "emits", "sends", "accepts")]
+            lines.append(f"| [`{module['name']}`](../../modules/{module['name']}/index.md) | {' | '.join(cells)} |")
+        lines += [
+            "",
+            "## Topics",
+            "",
+            "A command's role also says what it acts on ([what that means](index.md#what-a-command-acts-on)).",
+            "",
+            "| Topic | Message | Role | Producers | Consumers | On Kafka |",
+            "|---|---|---|---|---|---|",
+        ]
+        for topic in entry["topics"]:
+            role = f"{topic['role']} ({topic['acts_on']})" if "acts_on" in topic else topic["role"]
+            lines.append(
+                f"| `{topic['topic']}` | {_message_link(topic['message'], messages)} | {role} | "
+                f"{_cell(', '.join(topic['producers']) or '-')} | {_cell(', '.join(topic['consumers']) or '-')} | "
+                f"{_cell(topic['on_kafka'])} |"
+            )
+        lines.append("")
+        with mkdocs_gen_files.open(f"reference/kafka/{app}.md", "w", encoding="utf-8") as page:
+            page.write("\n".join(lines))
+
+    lines = [
+        "# Messages",
+        "",
+        "Every message on a p-SWAMP topic: its topic (after the app's name), its schema version, what it is, "
+        "its fields, and an example of its JSON exactly as it travels. The types its fields use follow at the end.",
+        "",
+        "p-SWAMP always sends every field, a missing value as `null`. *Required* says what someone publishing "
+        "the message must give: a field that is not required has a default.",
+        "",
+    ]
+    for name, message in messages.items():
+        schema = defs[message["schema"]["$ref"].rsplit("/", 1)[-1]]
+        lines += [
+            f"## {name} {{ #{name.lower()} }}",
+            "",
+            f"Topic `<app>.{message['topic']}` · version `{message['version']}` · `{message['package']}`",
+            "",
+            message["description"],
+            "",
+            *(
+                [f"**Acts on: {message['acts_on']}.** {_sentence(catalogue['acts_on'][message['acts_on']])}.", ""]
+                if "acts_on" in message
+                else []
+            ),
+            *_fields(schema),
+            "",
+        ]
+        for example in message["examples"]:
+            lines += ["```json", json.dumps(example, indent=2), "```", ""]
+    types = sorted(name for name in defs if name not in messages)
+    if types:
+        lines += ["## Types", "", "What the messages' fields are made of.", ""]
+        for name in types:
+            schema = defs[name]
+            lines += [f"### {name} {{ #{name.lower()} }}", "", schema.get("description", ""), ""]
+            lines += [*_fields(schema), ""] if "properties" in schema else [f"`{_schema_type(schema)}`", ""]
+    with mkdocs_gen_files.open("reference/kafka/messages.md", "w", encoding="utf-8") as page:
+        page.write("\n".join(lines))
+
+    nav = ["* [Overview](index.md)", *(f"* [{app}]({app}.md)" for app in apps), "* [Messages](messages.md)"]
+    with mkdocs_gen_files.open("reference/kafka/SUMMARY.md", "w", encoding="utf-8") as out:
+        out.write("\n".join(nav) + "\n")
+
+
 def contributors_page() -> None:
     """Project > Contributors: everyone GitHub lists for the repository, with their avatar."""
     repo = layout.GITHUB.removeprefix("https://github.com/")
@@ -284,4 +564,5 @@ for module in layout.module_names():
 modules_nav(layout.module_names())
 models_pages()
 web_api_page()
+kafka_pages()
 contributors_page()
