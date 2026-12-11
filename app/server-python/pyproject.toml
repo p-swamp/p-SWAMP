@@ -37,6 +37,8 @@ dependencies = [
     "pswamp-recorder",
     # The message models (models/): the server imports them directly.
     "pswamp-models",
+    # The alarm assistant's calls to Ollama (grid_monitor/assistant/).
+    "httpx>=0.28,<1",
 ]
 
 [tool.uv.sources]

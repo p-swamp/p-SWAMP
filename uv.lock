@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.15"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -1270,6 +1270,7 @@ version = "0.1.0"
 source = { virtual = "app/server-python" }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "numpy" },
     { name = "pswamp-core", extra = ["cim", "kafka"] },
     { name = "pswamp-excursion" },
@@ -1300,6 +1301,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1,<0.142" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "numpy", specifier = ">=2.2.5" },
     { name = "pswamp-core", extras = ["kafka", "cim"], editable = "core" },
     { name = "pswamp-excursion", editable = "modules/excursion" },

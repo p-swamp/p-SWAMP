@@ -37,6 +37,7 @@ import api_contract
 import errors
 import grid_monitor
 import grid_monitor.app_status
+from grid_monitor import assistant
 import grid_monitor.grid
 import grid_monitor.islanding
 import grid_monitor.line_outage
@@ -68,7 +69,12 @@ logger = shared.get_logger("server")
 # subscribes before the apps start, so it hears the run from its first frame;
 # the run itself is started by islanding_detection, which serves that pipeline.
 
-SERVICES = [shared, grid_monitor]
+#
+# assistant explains the grid monitor's alarms with a local model, when
+# ASSISTANT_URL names one (a demonstration; off by default). It reads what
+# grid_monitor follows, so it comes after it.
+
+SERVICES = [shared, grid_monitor, assistant]
 
 # --- the app registry -------------------------------------------------------
 #
