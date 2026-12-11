@@ -24,6 +24,7 @@ named `remote`; a script passes keywords):
 | `timeout` | `30` | Seconds to wait for an answer to start, and for the lines of each timestamp |
 | `coverage_timeout` | `10` | Seconds to wait for the coverage, which a seek and a switch to this source wait on |
 | `page` | `30000` | Records per query; a full page is followed by the next |
+| `workers` | `0` | The most worker processes that read, decode and summarise the streams, shared by every stream of the server; `0` does it in the server's process. See "Several streams" |
 | `gap` | `1` | Seconds without frames that the player crosses at once and reports (every playable source has it) |
 
 `coverage` is `GET /v1/coverage` and returns a `TimeRange` (or `None`);
@@ -65,6 +66,25 @@ A page includes every station at its final timestamp, even if this exceeds
 `page`. A full page is followed by a query from one
 microsecond after its last record, so a gap of weeks costs one query. A paused
 replay reads nothing and is not timed out.
+
+## Several streams
+
+Reading a stream is CPU: decoding the lines and summarising each station's phasors is a few
+milliseconds of Python per frame for a hundred stations, and a process runs one core's worth of
+it however many threads it has, so one process serves a few streams at 50 Hz. With
+`REMOTE_WORKERS=N` the reading, decoding and summarising of each stream is done by one of at most
+`N` worker processes (`worker.py`, as the live simulation has its engine process), shared by
+every stream of the server, each started when a stream finds the others busy. A worker sends up
+one small message per frame (its time, its stations' ids and their values), and the server only
+builds the `PmuFrame`: about 0.8 ms of the server's CPU per frame of 122 stations, where reading it
+there costs 3 ms for one feeder per station and several times that for many.
+
+A worker may be at most 256 frames ahead of what the server has taken, so a paused replay leaves
+the connection unread and the service waiting as before, and a seek closes the connection at
+once. The work is moved, not saved: the workers need as many cores as the streams cost (a stream
+of 122 stations at 50 Hz with 2-14 feeders each is a core's third or more), which a container
+has to have available, not only the server's own. A worker that dies fails its streams with an
+error; the next read starts another. Not with `http_client`, which cannot cross into a process.
 
 ## From a script
 

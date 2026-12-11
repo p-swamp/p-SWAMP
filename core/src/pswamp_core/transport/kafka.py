@@ -10,8 +10,9 @@
   (so a topic stays in order) and bounded retention (``LIVE_TOPIC_CONFIGS``).
   Every topic is a live hop that nobody reads back; the broker's default of a
   week let a fast replay fill a laptop's disk in minutes.
-- **Keys.** The run's key is the record key; the value is the message's JSON.
-  A record that does not validate is logged and dropped.
+- **Keys.** The run's key is the record key; the value is the message's JSON
+  (``codec``: msgspec for a ``PmuFrame``, pydantic for the rest). A record that
+  does not decode, or for pydantic's messages validate, is logged and dropped.
 - **One consumer per process**, assigned every topic the process listens to
   and re-assigned when a new one is added, keeping its position on the others.
   (One consumer per topic, some fifty in the server, starved each other.)
@@ -57,7 +58,7 @@ from pswamp_models.common import Command, stamp_sent_at
 
 from ..log import get_logger
 from ..settings import EnvSetting
-from . import _CONTROL, Transport, _percentiles
+from . import _CONTROL, Transport, _percentiles, codec
 
 if TYPE_CHECKING:
     from pswamp_models.common import DataModel
@@ -177,7 +178,7 @@ class KafkaTransport(Transport):
         await self._create(topic)
         began = time.perf_counter()
         try:
-            value = message.model_dump_json().encode()
+            value = codec.encode(message)
             serialised = time.perf_counter()
             pending = await self._producer.send(topic, value=value, key=key.encode())
         except Exception:
@@ -360,7 +361,7 @@ class KafkaTransport(Transport):
             received = []
             for record in records:
                 try:
-                    message = model.model_validate_json(record.value)
+                    message = codec.decode(model, record.value)
                 except Exception as error:
                     logger.warning("%s: dropping an undecodable record on %s: %s", self.name, topic, error)
                     continue

@@ -61,15 +61,14 @@ pswamp-n4sid = { workspace = true }
 pswamp-mode-bank = { workspace = true }
 pswamp-recorder = { workspace = true }
 
-# Tooling that must never ship in the image — the Dockerfile exports with
-# --no-dev. Declared here so the versions are locked (in the workspace uv.lock)
-# and hash-verified like everything else, and defined in exactly one place rather
-# than duplicated across the scripts that invoke them. ruff is pinned exactly so
+# Development tooling. The Dockerfile normally exports with --no-dev and only
+# includes the separate profiling group when explicitly building the local
+# Compose image. Declared here so the versions are locked (in the workspace
+# uv.lock) and hash-verified like everything else. ruff is pinned exactly so
 # everyone runs the identical linter; pytest drives the server, core and modules
-# unit tests. It lives on this member rather than on the virtual workspace root
-# because a root group is not installed by `uv sync`/`uv run` from this
-# directory, while a member's dev group is installed from both (see the root
-# pyproject.toml).
+# unit tests. These groups live on this member rather than on the virtual
+# workspace root because a root group is not installed by `uv sync`/`uv run` from
+# this directory, while a member's group is installed from both.
 [dependency-groups]
 dev = [
     "ruff==0.16.4",
@@ -78,6 +77,9 @@ dev = [
     # The repo CLI (tools/), here so its tests (tools/tests, in testpaths below)
     # can import it from this member's environment.
     "pswamp-tools",
+]
+profiling = [
+    "py-spy>=0.4.1,<0.5",
 ]
 
 # Not an installable package: src/ is a plain source folder that the process runs

@@ -627,6 +627,33 @@ def test_power_is_what_passes_the_station_whichever_way_the_current_is_counted()
     assert power(voltages + flowing_out + flowing_in) == pytest.approx([through, 0.0], abs=1e-9)
 
 
+def test_banks_of_currents_are_separate_feeders_sharing_the_stations_voltage():
+    import math
+
+    from pswamp_models.remote_data import Phasor, RecordMessage
+
+    nominal = 420_000 / math.sqrt(3)
+    angles = {"L1": 0.0, "L2": -120.0, "L3": 120.0}
+    voltages = voltage_set(420, dict.fromkeys(angles, nominal), angles)  # no bank
+
+    def bank_currents(bank, magnitude, turn):  # the same names in both banks: only the bank tells them apart
+        return [
+            Phasor(
+                name=f"420_a_I_{phase}", station="a", kv=420, phase=phase, kind="I", bank=bank,
+                magnitude=magnitude, angle=angle + turn,
+            )
+            for phase, angle in angles.items()
+        ]
+
+    phasors = voltages + bank_currents("A", 100.0, 0) + bank_currents("B", 60.0, 180)  # B flows the other way
+    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=phasors)
+
+    active, reactive = RemoteHistory(url="u")._frame([record], 50.0).values[2:4]
+
+    assert active == pytest.approx(3 * nominal * 100 / 1e6)  # merged into one feeder, it would be 3 * nominal * 40
+    assert reactive == pytest.approx(0.0, abs=1e-9)
+
+
 def test_a_phasor_with_magnitude_zero_is_treated_as_missing():
     import math
 
