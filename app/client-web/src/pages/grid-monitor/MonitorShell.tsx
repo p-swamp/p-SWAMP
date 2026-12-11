@@ -40,7 +40,8 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * same on every dashboard. The dashboard's own docks go under the map, or in a
  * column beside it (`DashboardPlacement`, a toggle in the grid view's title
  * bar, kept per browser). On Overview with no alarm open there are none, and
- * the map has the window.
+ * the map has the window; a dashboard's close button (`DashboardGrid`) goes
+ * there.
  *
  * These are not loosely related pages: they are views of a *single* server-side
  * timeline. One simulation of the grid drives one measurement window and one

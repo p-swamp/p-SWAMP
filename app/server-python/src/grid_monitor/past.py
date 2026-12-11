@@ -26,7 +26,7 @@ from pswamp_models.line_outage import LineOutageResult, MeasuredCurrent
 from pswamp_models.mode_bank import ModeBankResult
 from pswamp_models.n4sid import ModeEstimationResult
 from pswamp_models.pmu import PmuFrame, PmuHeader
-from pswamp_web.wire import IslandingResult, LineOutageLog, OscillationState
+from pswamp_web.wire import IslandingResult, LineOutageEvents, LineOutageLog, OscillationState
 
 from .folds import Oscillations, fold_bank, fold_estimate, fold_islanding, fold_outages
 from .live import FRAMES, LIVE, history_source
@@ -37,6 +37,8 @@ RESULTS = "results"
 ISLANDING_LOOKBACK = timedelta(seconds=30)
 #: How much of the outage log is folded: its events of the hour before, and what is out at the time.
 OUTAGE_LOOKBACK = timedelta(hours=1)
+#: The longest span whose events are read at once.
+MAX_SPAN = timedelta(days=1)
 #: How much of the oscillation results is folded: more than the bank's horizon (120 s by default),
 #: which the fold keeps of the estimates.
 OSCILLATION_LOOKBACK = timedelta(minutes=10)
@@ -109,6 +111,16 @@ def outages_at(at: datetime, branch_of: Callable[[MeasuredCurrent], str]) -> Lin
     return log
 
 
+def outage_events(start: datetime, end: datetime, branch_of: Callable[[MeasuredCurrent], str]) -> LineOutageEvents:
+    """Every outage event from ``start`` to ``end``, oldest first: each result folded on its own, so
+    none is cut off by the length of the live log."""
+    events = []
+    for result in _results(start, end, LineOutageResult):
+        log, _ = fold_outages(LineOutageLog(events=[]), result, branch_of)
+        events.extend(reversed(log.events))
+    return LineOutageEvents(events=events)
+
+
 def oscillations_at(at: datetime) -> OscillationState:
     """The mode bank and the N4SID estimates of its horizon, as they stood at ``at``."""
     oscillations = Oscillations()
@@ -127,5 +139,18 @@ async def read_at(at: datetime, read: Callable[[datetime], T]) -> T:
         raise HTTPException(status_code=422, detail="at needs a time zone")
     try:
         return await asyncio.to_thread(read, at)
+    except NotRecorded as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+async def read_span(start: datetime, end: datetime, read: Callable[[datetime, datetime], T]) -> T:
+    """``read(start, end)`` off the loop, as an endpoint answers it: 422 for an instant with no time
+    zone or a span that is backwards or longer than ``MAX_SPAN``, 404 for what is not recorded."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end need a time zone")
+    if end < start or end - start > MAX_SPAN:
+        raise HTTPException(status_code=422, detail=f"the span must run forwards, and for at most {MAX_SPAN}")
+    try:
+        return await asyncio.to_thread(read, start, end)
     except NotRecorded as error:
         raise HTTPException(status_code=404, detail=str(error)) from error

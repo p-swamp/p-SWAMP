@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react'
-import { XIcon } from 'lucide-react'
+import { HistoryIcon, XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
+import { useSetMonitorTime } from '../monitorTime'
+import { EVENT_LEAD } from '../timeline'
+import { useDashboardPlacement } from '../dashboardPlacement'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
@@ -21,7 +24,14 @@ import { useOpenAlarm } from './useOpenAlarm'
  *
  * Shown by a dashboard while an alarm is open on it (`?alarm=<uuid>`, see
  * `useOpenAlarm`): the alarm view is the dashboard plus this dock. Closing it
- * takes the alarm out of the URL and leaves the dashboard as it was.
+ * takes the alarm out of the URL, and the time back to live, and leaves the
+ * dashboard as it was. "Show details" moves the shell's time to the alarm's
+ * start instead: the thirty seconds around it at full rate, as the views
+ * showed them then, stepped and slid from the shell's time bar.
+ *
+ * Under the map the two halves sit side by side, in a dock of its own
+ * height; in the narrow column beside the map the view goes below the
+ * details, as wide as the column, and the dock is as tall as both.
  *
  * The alarm is looked up in the live list by id rather than handed in, so the
  * dock keeps up with events landing on it — and renders nothing once the alarm
@@ -40,6 +50,8 @@ export function AlarmDetailsDock({
   const { state, status, connected, acknowledge, silence, annotate } =
     useIslandingData()
   const { uuid, close } = useOpenAlarm()
+  const beside = useDashboardPlacement() === 'beside'
+  const setTime = useSetMonitorTime()
   const alarm = uuid
     ? state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
     : undefined
@@ -50,11 +62,21 @@ export function AlarmDetailsDock({
       title="Alarm details"
       status={status}
       ready={connected}
-      fill
+      fill={!beside}
       // A height of its own rather than a share of the dashboard's.
-      className={cn('lg:h-[272px] lg:flex-none', className)}
+      className={cn(!beside && 'lg:h-[272px] lg:flex-none', className)}
       contentClassName="overflow-hidden"
       actions={
+        <div className="flex items-center gap-1">
+        <Button
+          size="xs"
+          variant="outline"
+          title="The alarm's start at full rate: the window the views analysed then"
+          onClick={() => setTime({ mode: 'past', at: alarm.t_start + EVENT_LEAD })}
+        >
+          <HistoryIcon />
+          Show details
+        </Button>
         <Button
           size="icon-xs"
           variant="ghost"
@@ -63,16 +85,22 @@ export function AlarmDetailsDock({
         >
           <XIcon />
         </Button>
+        </div>
       }
     >
-      <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
+      <div
+        className={cn(
+          'flex min-h-0 flex-col gap-3',
+          !beside && 'h-full lg:flex-row',
+        )}
+      >
         <AlarmDetails
           alarm={alarm}
           onAcknowledge={acknowledge}
           onSilence={silence}
           onAnnotate={annotate}
           variant="dashboard"
-          className="shrink-0 overflow-y-auto lg:w-[340px]"
+          className={cn('shrink-0 overflow-y-auto', !beside && 'lg:w-[340px]')}
         />
         {view ? view(alarm) : <AlarmView alarm={alarm} />}
       </div>

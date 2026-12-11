@@ -1,13 +1,13 @@
 import { useCallback, useMemo } from 'react'
-import { HistoryIcon } from 'lucide-react'
+import { LayersIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 
-import { useSetMonitorTime } from '../monitorTime'
 import { TRACE_COLOR } from '../palette'
-import { AFTER_ALARM_START } from '../overview'
 import { TimeWindowChart } from '../time-window/TimeWindowChart'
-import { useTimeWindowData } from '../time-window/timeWindowContext'
+import { alarmMarkers } from '../time-window/alarmWindow'
+import { useAlarmBackdrop } from '../time-window/useAlarmBackdrop'
+import { alarmWindowNote, useAlarmWindow } from '../time-window/useAlarmWindow'
 import type { ChannelInfo } from '../time-window/useTimeWindowSocket'
 import { useIslandColors } from './useIslandColors'
 import type { Alarm } from './useIslandingSocket'
@@ -29,15 +29,16 @@ const CHART_HEIGHT = 208
  *
  * The alarm's start and end are marked on the time axis, as there.
  *
- * Live, an alarm raised more than thirty seconds ago has scrolled out of the
- * window, so "Show the alarm's start" moves the shell's time to it: the window
- * is then read from the recording, and stepped or slid over the alarm's whole
- * span from the shell's time bar (`TimeSlider`). That is Qt's time slider, as
- * a playhead every view shares.
+ * Live, the traces run from a minute before the alarm to now, and grow while
+ * it lasts (`useAlarmWindow`): what the live window no longer holds read from
+ * the recording, thinned, the rest live. The dock's "Show details" moves the
+ * shell's time to its start instead, for the detail: the thirty seconds around
+ * a playhead, at full rate, stepped and slid from the shell's time bar. There,
+ * "Whole alarm" draws the alarm's whole span in grey behind that window
+ * (`useAlarmBackdrop`), so it shows where in the event the window sits.
  */
 export function AlarmView({ alarm }: { alarm: Alarm }) {
-  const { buffer, subscribe, channels } = useTimeWindowData()
-  const setTime = useSetMonitorTime()
+  const { buffer, subscribe, channels, recorded } = useAlarmWindow(alarm)
   const { colorOf } = useIslandColors()
   const byIsland = alarm.dashboard === 'islanding'
 
@@ -46,24 +47,21 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
     [byIsland, colorOf],
   )
   const markers = useMemo(
-    () => [
-      { t: alarm.t_start, label: 'Alarm start' },
-      ...(alarm.t_end !== null ? [{ t: alarm.t_end, label: 'Alarm end' }] : []),
-    ],
+    () => alarmMarkers({ t_start: alarm.t_start, t_end: alarm.t_end }),
     [alarm.t_start, alarm.t_end],
   )
+  const note = alarmWindowNote(recorded)
+  const backdrop = useAlarmBackdrop(alarm)
 
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex justify-end pb-1">
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_ALARM_START })}
-        >
-          <HistoryIcon />
-          Show the alarm's start
-        </Button>
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <span className="text-[11px] text-muted-foreground">{note}</span>
+        <div className="flex items-center gap-1">
+          {backdrop.available && (
+            <WholeAlarmToggle shown={backdrop.shown} onChange={backdrop.setShown} />
+          )}
+        </div>
       </div>
       <TimeWindowChart
         buffer={buffer}
@@ -74,7 +72,30 @@ export function AlarmView({ alarm }: { alarm: Alarm }) {
         strokeOf={strokeOf}
         markers={markers}
         yLabel="f [Hz]"
+        backdrop={backdrop.rows}
       />
     </div>
+  )
+}
+
+/** Whether the alarm's whole span is drawn in grey behind the analysed window. */
+export function WholeAlarmToggle({
+  shown,
+  onChange,
+}: {
+  shown: boolean
+  onChange: (shown: boolean) => void
+}) {
+  return (
+    <Button
+      size="xs"
+      variant={shown ? 'default' : 'outline'}
+      aria-pressed={shown}
+      title="Draw the alarm's whole span in grey behind the window analysed at this time"
+      onClick={() => onChange(!shown)}
+    >
+      <LayersIcon />
+      Whole alarm
+    </Button>
   )
 }

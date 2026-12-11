@@ -1070,7 +1070,9 @@ of the module's results), so:
   dashboard does).
 - **Lay out its docks with `DashboardGrid`**, which puts them side by side under
   the map or one above the other beside it, as the viewer chose
-  (`dashboardPlacement.ts`).
+  (`dashboardPlacement.ts`), and gives a module's dashboard a title
+  bar whose close button goes back to the map alone. Closing an alarm (its
+  dock's ✕, or a dashboard it is open on) goes back to live as well.
 - **A dashboard opens no socket.** It reads the shell's providers through their
   hooks, and mounts a provider of its own for anything else.
 - **Links keep the time.** The shell reads the time it shows from the URL
@@ -1106,6 +1108,14 @@ of the module's results), so:
   A span that ends at now grows every 10 s while watched;
   a drag moves the playhead when it is let go, not on every pixel. The span
   and the band are `overview.ts`, unit tested.
+- **An open alarm's traces grow, live.** With an alarm open and the time
+  live, the alarm view's frequencies (`AlarmView`, and the oscillation
+  dashboard's `GroupTracesPanel`) run from a minute before the alarm to now
+  (`time-window/useAlarmWindow.ts`): the part the live window no longer holds
+  is read from `frames` (thinned) and read again every 10 s while the alarm
+  lasts, and the live window's samples follow it at full rate. The joining is
+  `time-window/alarmWindow.ts`, unit tested. Without a `frames` recorder the
+  chart says so and shows the live 30 s. Also a trial (step 5 of the plan).
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
