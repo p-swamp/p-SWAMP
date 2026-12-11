@@ -169,6 +169,7 @@ nav:
       - From a research script to a module: from-research-script-to-module.md
       - Keeping a time window in a module: module-time-window-notes.md
       - The client-server API: the-client-server-api.md
+      - The alarm assistant (demo): alarm-assistant.md
       - The remote data contract: remote-data-integration-contract.md
       - Module projects: developers/module-projects.md
       - The pswamp command line: developers/cli.md

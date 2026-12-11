@@ -88,7 +88,9 @@ a live feed's messages (`PmuFrame` by default; any message whose class is
 `recordable`, chosen by `MESSAGES`) as DuckDB files under its `DIR`, which a deployment
 asks for by naming it in `<APP>_SOURCES` and mounting a volume
 (`docker-compose.recording.yml`; `k8s/base` still has none). Nothing else may
-write there, and nothing depends on the volume being present.
+write there, and nothing depends on the volume being present. **The second, also
+opt-in, is the alarm assistant's model weights** (`ollama-models`, in
+`docker-compose.assistant.yml`): Ollama's download cache, which holds nothing of the grid.
 
 **The one database is the CIM graph's.** Every module can read the grid, held in
 one **Oxigraph** store (`oxigraph` in compose, `p-swamp-oxigraph` in k8s,
@@ -1016,6 +1018,26 @@ split.
 **Nothing happens on its own**, unless `RTSIM_LOAD_NOISE` is on (off by default, and in CI). The live
 grid is steady until someone operates it on the CIM graph page (or `POST /api/cim-graph/lines/{mrid}`); a test that wants
 a disturbance makes one and puts the grid back (`POST /api/cim-graph/reset`).
+
+### The alarm assistant (a demonstration)
+
+`grid_monitor/assistant/` has a local language model (Ollama, `qwen2.5:3b` by default) explain each
+alarm situation to the operator; `doc/alarm-assistant.md` is how to run it. **Off unless
+`ASSISTANT_URL` is set**, which only `docker-compose.assistant.yml` does, so tests, CI and the e2e
+specs never see it. The rules to keep:
+
+- **A service, not a module.** No route; `server.py` enters its `lifespan` in `SERVICES`, after
+  `grid_monitor`. It watches the alarm list (`LIVE.updates(ALARMS)`), not the run, and writes one
+  `AssistantNote` (`pswamp_web/wire.py`) per situation into `LIVE.notes`, which `alarm_list()` puts
+  on each alarm (`Alarm.assistant`). No socket or command of its own: the note rides on the
+  islanding socket's alarm list.
+- **Alarms within `ASSISTANT_GROUP_S` are one situation**, explained once, one situation at a time.
+  A growing text wakes the alarm views at most once a second.
+- **The model sees measurements and analysis only** (`facts.py`): never the simulation's
+  `SimEvent`s, which no real operator has. Every part is said, present or not, and the whole is
+  bounded (`MAX_CHARS`): Ollama drops the start of a prompt longer than its context, which is the
+  system prompt.
+- **It must not starve the simulation**: the overlay caps Ollama's CPUs (`ASSISTANT_CPUS`).
 
 ## Adding a p-SWAMP view
 

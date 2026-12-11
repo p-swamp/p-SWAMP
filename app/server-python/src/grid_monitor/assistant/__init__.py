@@ -5,7 +5,7 @@ Off unless ``ASSISTANT_URL`` names an Ollama (``docker-compose.assistant.yml`` s
 alarm views get an ``assistant`` note on each alarm (``pswamp_web.wire.AssistantNote``). It reads the
 live grid only (``live.LIVE``), never the simulation's own events: see ``facts``. A package with no
 route: server.py enters its ``lifespan`` as a service, after the live grid's follower.
-``doc/developers/alarm-assistant.md`` is how to run it.
+``doc/alarm-assistant.md`` is how to run it.
 """
 
 from __future__ import annotations
