@@ -46,9 +46,17 @@ async def lifespan(app):
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
+#: Seconds between two tries at loading the model: on a first run it is still being downloaded.
+WARM_UP_RETRY_S = 30.0
+
+
 async def _warm_up(client: httpx.AsyncClient, settings: AssistantSettings) -> None:
-    try:
-        await ollama.warm_up(client, settings)
-        logger.info("%s is loaded", settings.model)
-    except ollama.AssistantError as exc:  # the first alarm will say so; the assistant runs on
-        logger.warning("could not load %s: %s", settings.model, exc)
+    """Load the model, trying again until it can be: an alarm meanwhile says why it cannot."""
+    while True:
+        try:
+            await ollama.warm_up(client, settings)
+            logger.info("%s is loaded", settings.model)
+            return
+        except ollama.AssistantError as exc:
+            logger.warning("could not load %s yet: %s; trying again in %.0f s", settings.model, exc, WARM_UP_RETRY_S)
+        await asyncio.sleep(WARM_UP_RETRY_S)
