@@ -7,11 +7,11 @@ import {
   bandPath,
   contains,
   DEFAULT_WIDTH,
-  endsAtNow,
   envelope,
   type OverviewView,
   overviewSpan,
   pan,
+  spanEnd,
   widthAround,
   widthLabel,
 } from './overview.ts'
@@ -88,12 +88,12 @@ test('a gap in the recording is a gap in the band', () => {
 })
 
 test('a span cut short by now grows; one that ended does not', () => {
-  assert.ok(endsAtNow(ALARM, 9000, { t_start: 8000, t_end: null }, NOW, null)) // an open alarm
-  assert.ok(endsAtNow(widthAround(9900, 900), 9900, null, NOW, null)) // the playhead near the present
-  assert.ok(endsAtNow(ALARM, 9000, { t_start: 8000, t_end: 9950 }, NOW, null)) // ended, but its margin is still to come
-  assert.ok(endsAtNow(RECORDED, 5000, null, NOW, { start: 1000, end: 9990 }))
-  assert.ok(!endsAtNow(ALARM, 5000, { t_start: 4000, t_end: 4300 }, NOW, null))
-  assert.ok(!endsAtNow(widthAround(5000, 900), 5000, null, NOW, null))
+  assert.ok(spanEnd(ALARM, 9000, { t_start: 8000, t_end: null }, null) >= NOW) // an open alarm
+  assert.ok(spanEnd(widthAround(9900, 900), 9900, null, null) >= NOW) // the playhead near the present
+  assert.ok(spanEnd(ALARM, 9000, { t_start: 8000, t_end: 9950 }, null) >= NOW) // ended, but its margin is still to come
+  assert.ok(spanEnd(RECORDED, 5000, null, { start: 1000, end: 9990 }) >= NOW)
+  assert.ok(spanEnd(ALARM, 5000, { t_start: 4000, t_end: 4300 }, null) < NOW)
+  assert.ok(spanEnd(widthAround(5000, 900), 5000, null, null) < NOW)
 })
 
 const mark = (uuid: string, t_start: number, t_end: number | null, status = 'unseen'): AlarmMark => ({

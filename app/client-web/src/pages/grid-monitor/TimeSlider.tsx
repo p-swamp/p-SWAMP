@@ -15,7 +15,6 @@ import {
   bandPath,
   contains,
   DEFAULT_WIDTH,
-  endsAtNow,
   envelope,
   type Envelope,
   type OverviewView,
@@ -23,6 +22,7 @@ import {
   pan,
   type Recorded,
   type Span,
+  spanEnd,
   WIDTHS,
   widthAround,
   widthLabel,
@@ -92,7 +92,7 @@ export function TimeSlider({ at, recorded }: { at: number; recorded: Recorded | 
   // A span that ends at now (an open alarm, a playhead near the present, everything recorded)
   // grows while it is watched. One that ended stops, and so does the clock: an alarm that ends
   // meanwhile says so in the live alarm list, and its span then settles a minute past its end.
-  const growing = endsAtNow(view, at, alarm, now, recorded)
+  const growing = spanEnd(view, at, alarm, recorded) >= now
   useEffect(() => {
     if (!growing) return
     const timer = setInterval(() => setNow(Date.now() / 1000), GROW_SECONDS * 1000)

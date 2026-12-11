@@ -74,25 +74,20 @@ function resolve(view: OverviewView, at: number, alarm: Alarm | null, recorded: 
 }
 
 /**
- * Whether the span is cut short by `now`: an open alarm, everything recorded,
- * or a width that reaches the present. Such a span grows as time passes, so
- * the slider refreshes it.
+ * Where the span `view` would end were now no limit: a minute past an open
+ * alarm's end (an alarm not yet over has none), never for everything
+ * recorded, the end of a width. While now has not reached it, the span is
+ * cut short by now and grows as time passes, so the slider refreshes it.
  */
-export function endsAtNow(
-  view: OverviewView,
-  at: number,
-  alarm: Alarm | null,
-  now: number,
-  recorded: Recorded | null,
-): boolean {
+export function spanEnd(view: OverviewView, at: number, alarm: Alarm | null, recorded: Recorded | null): number {
   const shown = resolve(view, at, alarm, recorded)
   switch (shown.kind) {
     case 'alarm':
-      return (alarm!.t_end ?? Infinity) + ALARM_MARGIN >= now
+      return (alarm!.t_end ?? Infinity) + ALARM_MARGIN
     case 'recorded':
-      return true
+      return Infinity
     case 'width':
-      return shown.end >= now
+      return shown.end
   }
 }
 
