@@ -116,7 +116,7 @@ stacked on step 1. What they settled is below.
   again when the span moves by a minute) and the live list: a tick at its
   start and a strip as long as it lasted, strong for the dashboard showing.
   A mark opens the alarm on its dashboard, with the playhead 20 s after its
-  start (`AFTER_ALARM_START`, which "Show the alarm's start" uses too). An
+  start (`EVENT_LEAD`, which "Show details" uses too). An
   alarm with no event recorded inside the span (one that began before it and
   ended after) is not marked, and a span with more than 2000 alarms marks the
   newest 2000 (`MAX_HISTORY`).

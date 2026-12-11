@@ -8,7 +8,6 @@ import { cn } from '@/lib/utils'
 import { useOpenAlarm } from './islanding/useOpenAlarm'
 import { useSetMonitorTime } from './monitorTime'
 import {
-  AFTER_ALARM_START,
   type AlarmMark,
   alarmMarks,
   bandPath,
@@ -22,7 +21,7 @@ import {
   widthAround,
   widthLabel,
 } from './overview'
-import type { TimelineEvent } from './timeline'
+import { EVENT_LEAD, type TimelineEvent } from './timeline'
 import { useChannelCatalogue } from './time-window/useChannelCatalogue'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
 import { GROW_SECONDS, type useTimeline } from './useTimeline'
@@ -219,7 +218,7 @@ function AlarmMarks({ marks, span, openUuid }: { marks: AlarmMark[]; span: Span;
             type="button"
             aria-label={label}
             title={`${label} (${alarm.status}): open it`}
-            onClick={() => open(alarm, alarm.t_start + AFTER_ALARM_START)}
+            onClick={() => open(alarm, alarm.t_start + EVENT_LEAD)}
             style={{ left: `${left}%`, width: `${right - left}%` }}
             className={cn(
               'group pointer-events-auto absolute inset-y-0 min-w-1.5 -translate-x-px border-l-2 border-red-400 hover:bg-red-400/15 focus-visible:outline-2 focus-visible:outline-white',

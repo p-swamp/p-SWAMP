@@ -110,12 +110,6 @@ export function widthLabel(seconds: number): string {
   return seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`
 }
 
-/**
- * Seconds of the 30 s window after an alarm's start, when the playhead is put
- * at the alarm: the rest of the window is before it, so its onset shows.
- */
-export const AFTER_ALARM_START = 20
-
 /** What the band marks of an alarm: when, and enough to open it and to say what it is. */
 export type AlarmMark = {
   uuid: string
