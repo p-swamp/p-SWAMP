@@ -7,6 +7,7 @@ import { fromLocalInput, toLocalInput, useMonitorTime, useSetMonitorTime } from 
 import { TimeSlider } from './TimeSlider'
 import { useRecorded } from './time-window/useRecorded'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
+import { useTimeline } from './useTimeline'
 
 /**
  * How far behind now the history button puts the playhead: the recorders write every second
@@ -28,8 +29,8 @@ const STEP_SECONDS = 10
  *
  * The playhead can be typed (`AtInput`, the viewer's local time), stepped a
  * few seconds, or dragged on the slider under it (`TimeSlider`), over a span
- * of five minutes to everything recorded, with every station's frequency
- * drawn behind it.
+ * of five minutes to everything recorded (`useTimeline`), with every
+ * station's frequency drawn behind it.
  */
 export function MonitorTimeBar() {
   const time = useMonitorTime()
@@ -63,6 +64,7 @@ export function GoToPastButton() {
 function PastTimeBar({ at }: { at: number }) {
   const setTime = useSetMonitorTime()
   const recorded = useRecorded()
+  const timeline = useTimeline(at, recorded)
 
   const step = (seconds: number) => setTime({ mode: 'past', at: at + seconds })
   const start = new Date((at - PAST_WINDOW_SECONDS) * 1000)
@@ -110,7 +112,7 @@ function PastTimeBar({ at }: { at: number }) {
           Back to live
         </Button>
       </div>
-      <TimeSlider at={at} recorded={recorded} />
+      <TimeSlider at={at} recorded={recorded} timeline={timeline} />
     </div>
   )
 }

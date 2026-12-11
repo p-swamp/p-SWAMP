@@ -6,50 +6,80 @@ import { LINE_OUTAGE_API_PATH, resolveApiUrl } from '@/lib/servers'
 
 import { useIslandingData } from './islanding/islandingContext'
 import { ALARM_PARAM } from './monitorTime'
-import { contains, overviewSpan, type Span, spanEnd } from './overview'
+import {
+  contains,
+  DEFAULT_WIDTH,
+  type OverviewView,
+  overviewSpan,
+  type Recorded,
+  type Span,
+  spanEnd,
+  widthAround,
+} from './overview'
 import { type TimelineEvent, timelineEvents } from './timeline'
 import { useClock } from './useClock'
 
 /** How often a span that ends at now grows. */
-const GROW_SECONDS = 10
+export const GROW_SECONDS = 10
 
 type Outage = Wire['LineOutageEvent']
 const NO_OUTAGES: Outage[] = []
+const NO_ALARMS: Wire['Alarm'][] = []
 
 /**
  * The time bar's span and what happened in it, for a playhead at `at`.
  *
- * With an alarm open (`?alarm=`) the span is the alarm's, with a minute either
- * side; otherwise ten minutes before the playhead and five after, moved on only
- * when the playhead leaves it (`overview.ts`). A span that ends at now (an
- * open alarm) grows every `GROW_SECONDS` while it is watched; one that ended
- * stops, and so does the clock.
+ * The span is a view (`overview.ts`): a width from five minutes to a day
+ * around the playhead, the open alarm's span (`?alarm=`, what it opens on when
+ * there is one), or everything recorded (`recorded`); `choose` picks another.
+ * Another alarm opened starts over on that alarm's span, and a playhead moved
+ * out of the span (a step, a skip, a typed time) takes the span along, at the
+ * same width. A span that ends at now grows every `GROW_SECONDS` while it is
+ * watched; one that ended stops, and so does the clock.
  *
  * The events (`timeline.ts`) are the open alarm's start, end and operator
  * actions, from the live alarm list, and the line outages of the span, read
  * from the recorded results (`GET /api/line-outage/events`) once per span.
  */
-export function useTimeline(at: number): {
+export function useTimeline(
+  at: number,
+  recorded: Recorded | null,
+): {
   span: Span
+  view: OverviewView
+  choose: (view: OverviewView) => void
+  now: number
   alarm: Wire['Alarm'] | null
+  alarms: Wire['Alarm'][]
+  uuid: string | null
   events: TimelineEvent[]
 } {
   const [search] = useSearchParams()
   const uuid = search.get(ALARM_PARAM)
   const { state } = useIslandingData()
-  const alarm = state?.alarms.alarms.find((each) => each.uuid === uuid) ?? null
+  const alarms = state?.alarms.alarms ?? NO_ALARMS
+  const alarm = alarms.find((each) => each.uuid === uuid) ?? null
 
-  const [anchor, setAnchor] = useState(at)
-  const now = useClock(spanEnd(anchor, alarm), GROW_SECONDS)
-  let span = overviewSpan(anchor, alarm, now)
-  if (!alarm && !contains(span, at) && anchor !== at) {
-    setAnchor(at) // the playhead left the span: move it on (a set during render, before anything is drawn)
-    span = overviewSpan(at, null, now)
+  // The view, and what it was chosen for. Both set during render, before anything is drawn.
+  const initial = (): OverviewView => (uuid ? { kind: 'alarm' } : widthAround(at, DEFAULT_WIDTH))
+  const [chosen, setChosen] = useState(() => ({ view: initial(), uuid, at }))
+  // Moved on in steps, not every render: each new now is a new span, and a new overview fetch.
+  const now = useClock(spanEnd(chosen.view, chosen.at, alarm, recorded), GROW_SECONDS)
+  let { view } = chosen
+  if (chosen.uuid !== uuid) {
+    view = initial()
+    setChosen({ view, uuid, at })
+  } else if (chosen.at !== at) {
+    const before = overviewSpan(view, at, alarm, now, recorded)
+    if (!contains(before, at)) view = widthAround(at, before.end - before.start)
+    setChosen({ view, uuid, at })
   }
+  const span = overviewSpan(view, at, alarm, now, recorded)
+  const choose = (next: OverviewView) => setChosen({ view: next, uuid, at })
 
   const outages = useOutages(span)
   const events = useMemo(() => timelineEvents(alarm, outages), [alarm, outages])
-  return { span, alarm, events }
+  return { span, view, choose, now, alarm, alarms, uuid, events }
 }
 
 /** The outage events of `span`; none until they are read, or when the results are not recorded. */

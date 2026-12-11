@@ -1,39 +1,33 @@
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router'
+import { useLocation } from 'react-router'
 
 import { ISLANDING_API_PATH, resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/servers'
 import { cn } from '@/lib/utils'
 
-import { useIslandingData } from './islanding/islandingContext'
 import { useOpenAlarm } from './islanding/useOpenAlarm'
-import { ALARM_PARAM, useSetMonitorTime } from './monitorTime'
+import { useSetMonitorTime } from './monitorTime'
 import {
   AFTER_ALARM_START,
   type AlarmMark,
   alarmMarks,
   bandPath,
   contains,
-  DEFAULT_WIDTH,
   envelope,
   type Envelope,
-  type OverviewView,
-  overviewSpan,
   pan,
   type Recorded,
   type Span,
-  spanEnd,
   WIDTHS,
   widthAround,
   widthLabel,
 } from './overview'
 import { useChannelCatalogue } from './time-window/useChannelCatalogue'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
+import { GROW_SECONDS, type useTimeline } from './useTimeline'
 
 /** Buckets of the overview: finer than the slider is wide on most screens, and a few KB a channel. */
 const OVERVIEW_POINTS = 600
-/** How often a span that ends at now grows. */
-const GROW_SECONDS = 10
 /** The overview's drawing box; stretched to the slider's width. */
 const BOX = { width: OVERVIEW_POINTS, height: 36 }
 /** How far a pan moves the span: half of it, so each keeps some of what was shown. */
@@ -43,13 +37,11 @@ const PAN_FRACTION = 0.5
  * The playhead over a span, with the band of every station's frequency
  * behind it: Qt's alarm time slider, as the shell's time.
  *
- * The span is chosen above the band (`overview.ts`): a width from five minutes
- * to a day around the playhead, the open alarm's span (`?alarm=`, what it
- * opens on when there is one), or everything recorded (`recorded`, from
- * `GET /api/time-window/coverage`); the arrows pan it by half its width. A
- * playhead moved out of the span (a step, a typed time) takes the span along,
- * at the same width. A span that ends at now grows every `GROW_SECONDS` while
- * it is watched. What lies before the first recorded frame is shaded. The
+ * The span and its events are the bar's (`useTimeline`), chosen above the
+ * band: a width from five minutes to a day around the playhead, the open
+ * alarm's span, or everything recorded (`recorded`, from
+ * `GET /api/time-window/coverage`); the arrows pan it by half its width.
+ * What lies before the first recorded frame is shaded. The
  * overview is one fetch per span, thinned by the server to `OVERVIEW_POINTS`
  * buckets of least and greatest value, so a day costs what a minute does; a
  * gap in the recording is a gap in the band.
@@ -63,47 +55,23 @@ const PAN_FRACTION = 0.5
  * A drag moves a marker; letting go moves the playhead, so a drag is one fetch
  * per provider, not one per pixel. A native range input, so the keyboard works.
  */
-export function TimeSlider({ at, recorded }: { at: number; recorded: Recorded | null }) {
+export function TimeSlider({
+  at,
+  recorded,
+  timeline,
+}: {
+  at: number
+  recorded: Recorded | null
+  timeline: ReturnType<typeof useTimeline>
+}) {
   const setTime = useSetMonitorTime()
-  const [search] = useSearchParams()
-  const uuid = search.get(ALARM_PARAM)
-  const { state } = useIslandingData()
-  const alarm = state?.alarms.alarms.find((each) => each.uuid === uuid) ?? null
-
-  // Moved on in steps, not every render: each new now is a new span, and a new overview fetch.
-  const [now, setNow] = useState(() => Date.now() / 1000)
-  // The view, and what it was chosen for: another alarm opened starts over on that alarm's span,
-  // and a playhead moved out of the span takes it along. Both set during render, before anything
-  // is drawn.
-  const initial = (): OverviewView => (uuid ? { kind: 'alarm' } : widthAround(at, DEFAULT_WIDTH))
-  const [chosen, setChosen] = useState(() => ({ view: initial(), uuid, at }))
-  let { view } = chosen
-  if (chosen.uuid !== uuid) {
-    view = initial()
-    setChosen({ view, uuid, at })
-  } else if (chosen.at !== at) {
-    const before = overviewSpan(view, at, alarm, now, recorded)
-    if (!contains(before, at)) view = widthAround(at, before.end - before.start)
-    setChosen({ view, uuid, at })
-  }
-  const span = overviewSpan(view, at, alarm, now, recorded)
-  const choose = (next: OverviewView) => setChosen({ view: next, uuid, at })
-
-  // A span that ends at now (an open alarm, a playhead near the present, everything recorded)
-  // grows while it is watched. One that ended stops, and so does the clock: an alarm that ends
-  // meanwhile says so in the live alarm list, and its span then settles a minute past its end.
-  const growing = spanEnd(view, at, alarm, recorded) >= now
-  useEffect(() => {
-    if (!growing) return
-    const timer = setInterval(() => setNow(Date.now() / 1000), GROW_SECONDS * 1000)
-    return () => clearInterval(timer)
-  }, [growing])
+  const { span, view, choose, now, alarm, alarms, uuid } = timeline
 
   const { band, loading } = useOverview(span)
   const recordedAlarms = useAlarmHistory(span)
   const marks = useMemo(
-    () => alarmMarks(recordedAlarms, state?.alarms.alarms ?? [], span),
-    [recordedAlarms, state?.alarms.alarms, span.start, span.end], // eslint-disable-line react-hooks/exhaustive-deps
+    () => alarmMarks(recordedAlarms, alarms, span),
+    [recordedAlarms, alarms, span.start, span.end], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const [draft, setDraft] = useState<number | null>(null)
   const commit = () => {
