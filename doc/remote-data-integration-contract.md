@@ -14,7 +14,7 @@ that the deployment runs in front of its own store. The service answers two
 requests:
 
 - **coverage**: what time range it holds;
-- **query**: the records in a range, at most `limit` of them, streamed back
+- **query**: the timestamp records in a range, at most `limit` of them, streamed back
   as the response body, one JSON line per record, closed by one terminal line.
 
 The connection that asks is the one that answers. Closing it cancels the
@@ -22,8 +22,8 @@ query. p-SWAMP never sees the store, its schema or its location.
 
 ```text
 p-SWAMP (RemoteHistory)                    deployment
-   |  GET  /v1/coverage?model=pmu.frame        |
-   |  POST /v1/queries                         |
+   |  GET  /v1/coverage                        |
+   |  POST /v1/phasors                         |
    +------------------------------------------>| remote data service ──> any store
    |<------------------------------------------+
    |  200, NDJSON streamed as the store reads  |
@@ -75,7 +75,7 @@ UTC (`Z`). Ranges are half-open: `[start, end)`.
 
 ### Query a range
 
-`POST /v1/queries`, `Content-Type: application/json`, `x-request-id: 9f1c….1`:
+`POST /v1/phasors`, `Content-Type: application/json`, `x-request-id: 9f1c….1`:
 
 ```json
 {
@@ -90,24 +90,25 @@ UTC (`Z`). Ranges are half-open: `[start, end)`.
 - `stations` filters by station ID; omitted or null means all stations.
   An empty list is rejected with HTTP 422, since it is likely unintentional.
 - `start` and `end` are ISO timestamps; null means the corresponding coverage bound.
-- `limit` is the target number of station records per page. Complete the final
-  timestamp even when this exceeds the limit, so no station is lost on the next page.
+- `limit` is the maximum number of timestamp records in the answer (a page), not
+  of phasor rows: a record holds the rows of every station at one instant, however
+  many there are.
 - `x-request-id` optional header is used to match request_id in logs between client and server. Is automatically generated on server if omitted.
 
 ### Pages
 
-The client reads a long range as pages. It asks for `limit` records from
+The client reads a long range as pages. It asks for `limit` timestamp records from
 `start`; when a page holds `limit` of them, it asks again from one
 microsecond after the last one's timestamp, until a page comes back short or
 the range ends. Each page is its own query, with its own `x-request-id` header
 (`<id>.<n>`).
 
-- A page is bounded by records, not by time, so a gap of weeks costs one
-  query and a range of months is many small ones.
-- Records are ordered by timestamp then station. All records of one timestamp
-  must stay in the same page. The backend groups consecutive equal `msg.ts`
-  values into one `PmuFrame`, emitting the group when the next timestamp arrives
-  or an `end` line completes the stream. The sampling interval is 20 ms (50 Hz).
+- A page is bounded by timestamp records, not by time or by phasor rows, so a
+  gap of weeks costs one query and a range of months is many small ones.
+- Records are ordered by timestamp. A record holds every station at one
+  timestamp, so no timestamp is split across pages, and the backend makes one
+  `PmuFrame` of each record as it arrives. A record whose `msg.ts` is earlier
+  than the one before it fails the stream. The sampling interval is 20 ms (50 Hz).
 - A malformed body is `422`. Refuse whatever you can
   refuse *before* the first line: once the body starts, the status is sent.
 
@@ -118,7 +119,7 @@ each line ending in `\n`:
 
 | Line | Shape | When |
 |---|---|---|
-| record | `{"kind": "record", "msg": {...}}` | once per station and timestamp, ordered by `msg.ts` then station, inside `[start, end)` |
+| timestamp | `{"kind": "timestamp", "msg": {...}}` | once per timestamp, ordered by `msg.ts`, inside `[start, end)` |
 | end | `{"kind": "end", "msg": {"count": 60}}` | exactly once, last, when the query is complete |
 | error | `{"kind": "error", "msg": {"message": "..."}}` | instead of `end`, when the query failed part way |
 
@@ -139,59 +140,68 @@ between does not buffer the stream into one blob.
 
 ## The record
 
-`record` format `raw` is a `pmu.frame` as JSON as they come from the database:
+A `timestamp` record holds every phasor of every station at one instant, as
+parallel arrays: index `i` of each array describes the same phasor row. Here,
+one station with three phases:
 
 ```json
 {
   "mRID": "9f1c….1",
-  "v"   : "v1",
+  "v"   : 1,
   "ts"  : "2026-11-03T00:00:01.05Z",
   "seq" : 1,
-  "kind": "record",
+  "kind": "timestamp",
   "msg" : {
-    "ts"       : "2026-01-01T00:00:01.05Z",
-    "id"       : "NO 12345",
-    "name"     : "NO 12345 stasjon AB3",
-    "frequency": 50.0,
-    "rocof"    : 0.01,
-    "phasors"  : [
-      {"name": "420_da2_U_L1", "station": "da2", "kv": 420, "kind": "U", "phase": "L1", "bank": null, "magnitude": 226382.95, "angle": -85.67},
-      {"name": "420_da2_U_L2", "station": "da2", "kv": 420, "kind": "U", "phase": "L2", "bank": null, "magnitude": 226382.95, "angle": 154.33},
-      {"name": "420_da2_U_L3", "station": "da2", "kv": 420, "kind": "U", "phase": "L3", "bank": null, "magnitude": 226382.95, "angle":  34.33},
-      {"name": "420_da2_I_L1", "station": "da2", "kv": 420, "kind": "I", "phase": "L1", "bank": null, "magnitude":      0.94, "angle": -85.67},
-      {"name": "420_da2_I_L2", "station": "da2", "kv": 420, "kind": "I", "phase": "L2", "bank": null, "magnitude":      0.94, "angle": 154.33},
-      {"name": "420_da2_I_L3", "station": "da2", "kv": 420, "kind": "I", "phase": "L3", "bank": null, "magnitude":      0.94, "angle":  34.33}
-    ]
+    "ts"     : "2026-01-01T00:00:01.05Z",
+    "len"    : 3,
+    "country": ["NO"     , "NO"     , "NO"     ],
+    "pmu"    : [12345    , 12345    , 12345    ],
+    "peer"   : ["Ba1"    , "Ba1"    , "Ba1"    ],
+    "kv_feed": [420      , 420      , 420      ],
+    "phase"  : [1        , 2        , 3        ],
+    "freq"   : [    50.00,     50.00,     50.00],
+    "rocof"  : [     0.01,      0.01,      0.01],
+    "v_mag"  : [226382.95, 226382.95, 226382.95],
+    "i_mag"  : [     0.94,      0.94,      0.94],
+    "v_ang"  : [   -85.67,    154.33,     34.33],
+    "i_ang"  : [   -85.67,    154.33,     34.33]
   }
 }
 ```
 
-- `mRID` carries the `x-request-id` on every response line (`record`, `end`,
+- `mRID` carries the `x-request-id` on every response line (`timestamp`, `end`,
   or `error`).
+- `v` is the version of the line format, the number `1`. (The query's own
+  `version` is the string `"v1"`.)
 - `ts` is the time response chunk was created
 - `seq` is the chunk number
 - `kind` is the type of the `msg` record.
-- `msg.ts` timestamp of the record.
-- `msg.id` station ID, matching the IDs in coverage and the `stations` query filter.
-- `msg.name` station name.
-- `msg.frequency` station frequency; `null` means the value is missing.
-- `msg.rocof` station rate of change of frequency; `null` means the value is missing.
-- `msg.phasors.x.name` name of phasor, specifies expected voltage, other station, voltage or ampere, and phase.
-- `msg.phasors.x.phase` is `L1`, `L2`, or `L3`; the service filters out `Pos`.
-- `msg.phasors.x.bank` is a single character, sometimes `A` or `B` but typically `null` when there is only one.
-- `msg.phasors.x.magnitude` voltage or amps; `null` means the measurement is missing
-- `msg.phasors.x.angle` voltage or amp phase angle; `null` means the angle is missing
-- The remote schema is `RecordResponse` in `pswamp_models.remote_data`;
+- `msg.ts` is the timestamp of all the rows of the record.
+- `msg.len` is the number of phasor rows. Every array below has exactly this
+  many entries; a record where one differs fails the stream.
+- `msg.country` and `msg.pmu` together are the station ID, `"<country> <pmu>"`
+  (`"NO 12345"`), matching the IDs in coverage and the `stations` query filter.
+  `country` is a two-letter code.
+- `msg.freq` and `msg.rocof` are the station's frequency (Hz) and rate of change
+  of frequency (Hz/s), repeated on every row of the same station.
+- `msg.peer` is the code of the other end of the feed (`Ba1`), and `msg.kv_feed`
+  its nominal voltage in kV (420, 300, 132, ...).
+- `msg.phase` is `1`, `2` or `3`.
+- `msg.v_mag` and `msg.i_mag` are the voltage (volts, phase to neutral) and the
+  current (amps) of the row.
+- `msg.v_ang` and `msg.i_ang` are their phase angles, in degrees, between -180
+  and 180.
+- No value is `null`: the arrays hold numbers only, and a line with a `null`
+  in one fails the stream.
+- The remote schema is `PhasorsResponse` in `pswamp_models.remote_data`;
   it is not the downstream `PmuFrame` schema. The backend builds one frame per
-  timestamp and labels columns by station ID. Each station contributes `f` and
-  `df` (from `frequency` and `rocof`), `P`, `Q` (MW, Mvar, what passes the
-  station: the larger of its feeders' positive and negative sums), `v_dev`
-  (%, against `kv/√3`) and `VUF` (%, negative over positive sequence, with L2
-  lagging L1 by 120°); phasors with magnitude 0 or `null` count as missing.
-  A `null` angle excludes that phase from power and unbalance, but its magnitude
-  still contributes to voltage deviation. The phasors themselves are not passed on.
-  Its stable stream ID is the configured
-  source instance name.
+  record and one group of six columns per phasor row, labelled with the row's
+  station ID: `f` and `df` (Hz, Hz/s), `V_Magnitude` (kV, converted from volts),
+  `I_Magnitude` (A), `V_Angle` and `I_Angle` (degrees). The columns of a row
+  have the channel names `f`, `df`, and `<kv_feed>_<peer>_U_L<phase>` and
+  `<kv_feed>_<peer>_I_L<phase>` for the voltage and the current
+  (`420_Ba1_U_L1`).
+  Its stable stream ID is the configured source instance name.
 
 ## The client
 
@@ -205,13 +215,13 @@ PMU_TEST_STREAMER_SOURCES=sample:sample-replay,live:live-synthetic,remote:remote
 REMOTE_URL=http://remote-data:8100      # required
 REMOTE_TIMEOUT=30                       # seconds; default 30
 REMOTE_COVERAGE_TIMEOUT=10              # seconds; default 10
-REMOTE_PAGE=30000                       # records per query; default 30000
+REMOTE_PAGE=30000                       # timestamp records per query; default 30000
 ```
 
 - `REMOTE_TIMEOUT` bounds the wait for a response to start, and for each next
   line while the client is reading. A paused replay reads nothing and is not
   timed out.
-- `REMOTE_PAGE` is each query's `limit`: 30000 is ten minutes at 50 Hz.
+- `REMOTE_PAGE` is each query's `limit`, in timestamp records: 30000 is ten minutes at 50 Hz.
 - `REMOTE_COVERAGE_TIMEOUT` bounds `GET /v1/coverage`, which a seek and a
   switch to the source wait on. A switch away from a source that hangs does
   not wait: it stops the command in progress.

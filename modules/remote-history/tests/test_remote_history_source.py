@@ -94,7 +94,7 @@ def over(app_or_handler, queries: list | None = None, **settings) -> RemoteHisto
         transport = httpx.ASGITransport(app=app_or_handler)
 
     async def record(request: httpx.Request) -> None:
-        if queries is not None and request.url.path == "/v1/queries" and not request.headers["x-request-id"].endswith(".rate"):
+        if queries is not None and request.url.path == "/v1/phasors" and not request.headers["x-request-id"].endswith(".rate"):
             queries.append(json.loads(request.content))  # the data rate's probe is not a page
 
     http = httpx.AsyncClient(transport=transport, base_url="http://stub", event_hooks={"request": [record]})
@@ -141,110 +141,14 @@ class TestTheSampleRecordingFromTheStub(SourceConformance):
 
 
 def test_a_result_line_has_the_shape_of_its_kind():
-    from pswamp_models.remote_data import RESULT_ADAPTER, RecordResponse
+    from pswamp_models.remote_data import RESULT_ADAPTER, PhasorsResponse
 
-    line = RecordResponse.test_record("q", T0, 1, "NO 12345").to_line()
-    assert line.endswith(b"\n") and isinstance(RESULT_ADAPTER.validate_json(line), RecordResponse)
+    line = PhasorsResponse.test_record("q", T0, 1, ["NO 12345"]).to_line()
+    assert line.endswith(b"\n") and isinstance(RESULT_ADAPTER.validate_json(line), PhasorsResponse)
     assert json.loads(line)["mRID"] == "q"
-    for bad in ({"kind": "record"}, {"kind": "end"}, {"kind": "error"}):
+    for bad in ({"kind": "timestamp"}, {"kind": "end"}, {"kind": "error"}):
         with pytest.raises(ValidationError):
-            RESULT_ADAPTER.validate_python({"mrid": "q", "v": "v1", "ts": T0, **bad})
-
-
-def test_null_phasor_magnitude_is_missing_on_the_wire_and_in_the_frame():
-    from pswamp_models.remote_data import RESULT_ADAPTER, RecordResponse
-
-    record = RecordResponse.test_record("q", T0, 1, "NO 12345")
-    data = json.loads(record.to_line())
-    data["msg"]["phasors"][2]["magnitude"] = None
-    data["msg"]["phasors"][5]["magnitude"] = None
-    line = json.dumps(data).encode()
-
-    parsed = RESULT_ADAPTER.validate_json(line)
-    assert json.loads(parsed.to_line())["msg"]["phasors"][2]["magnitude"] is None
-
-    source = RemoteHistory(url="u")
-    frame = source._frame([source._parse(line, "q")], 50.0)
-    data["msg"]["phasors"][2]["magnitude"] = 0.0
-    data["msg"]["phasors"][5]["magnitude"] = 0.0
-    zero_frame = source._frame([source._parse(json.dumps(data).encode(), "q")], 50.0)
-    assert frame.values == zero_frame.values
-    assert frame.values[5] is None
-
-
-@pytest.mark.parametrize("field", ["magnitude", "angle"])
-async def test_null_phasor_value_in_rate_probe_and_stream(field):
-    from pswamp_models.remote_data import EndMessage, EndResponse, RecordResponse
-
-    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
-    record["msg"]["phasors"][2][field] = None
-    end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=1))
-    body = json.dumps(record).encode() + b"\n" + end.to_line()
-    source = over(lambda request: httpx.Response(200, content=body))
-
-    frames = [frame async for frame in source.aread()]
-
-    assert len(frames) == 1
-    assert frames[0].values[5] is None
-
-
-async def test_null_frequency_and_rocof_and_other_bank_character():
-    from pswamp_models.remote_data import EndMessage, EndResponse, RESULT_ADAPTER, RecordResponse
-
-    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
-    record["msg"]["frequency"] = None
-    record["msg"]["rocof"] = None
-    for phasor in record["msg"]["phasors"]:
-        phasor["bank"] = "D"
-    line = json.dumps(record).encode()
-    parsed = RESULT_ADAPTER.validate_json(line)
-    assert parsed.msg.frequency is None and parsed.msg.rocof is None
-    end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=1))
-    source = over(lambda request: httpx.Response(200, content=line + b"\n" + end.to_line()))
-
-    frames = [frame async for frame in source.aread()]
-
-    assert len(frames) == 1
-    assert frames[0].values[:2] == [None, None]
-    assert all(value is not None for value in frames[0].values[2:])
-
-
-@pytest.mark.parametrize("index", [0, 3])
-def test_null_angle_skips_power_phase_but_keeps_voltage_magnitude(index):
-    from pswamp_models.remote_data import RESULT_ADAPTER, RecordResponse
-
-    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
-    record["msg"]["phasors"][0]["magnitude"] = 300_000.0
-    record["msg"]["phasors"][index]["angle"] = None
-    line = json.dumps(record).encode()
-    parsed = RESULT_ADAPTER.validate_json(line)
-    assert json.loads(parsed.to_line())["msg"]["phasors"][index]["angle"] is None
-
-    source = RemoteHistory(url="u")
-    frame = source._frame([source._parse(line, "q")], 50.0)
-    record["msg"]["phasors"][index]["magnitude"] = 0.0
-    record["msg"]["phasors"][index]["angle"] = 0.0
-    without_phase = source._frame([source._parse(json.dumps(record).encode(), "q")], 50.0)
-    assert frame.values[2:4] == pytest.approx(without_phase.values[2:4])
-    assert frame.values[4] > 20
-    if index == 0:
-        assert frame.values[5] is None
-        assert without_phase.values[4] < 20
-    else:
-        assert frame.values[5] is not None
-
-
-def test_all_null_angles_leave_only_voltage_deviation():
-    from pswamp_models.remote_data import RecordResponse
-
-    record = json.loads(RecordResponse.test_record("q", T0, 1, "NO 12345").to_line())
-    for phasor in record["msg"]["phasors"]:
-        phasor["angle"] = None
-    source = RemoteHistory(url="u")
-    frame = source._frame([source._parse(json.dumps(record).encode(), "q")], 50.0)
-    assert frame.values[2:4] == [None, None]
-    assert frame.values[4] is not None
-    assert frame.values[5] is None
+            RESULT_ADAPTER.validate_python({"mrid": "q", "v": 1, "ts": T0, **bad})
 
 
 def test_it_is_a_playable_history_source_with_a_required_url():
@@ -309,11 +213,11 @@ def lines(*parts: bytes):
 
 @pytest.mark.parametrize("id_key", ["mRID", "mrid"])
 async def test_remote_request_id_spelling_does_not_change_the_frame_stream_id(id_key):
-    from pswamp_models.remote_data import RecordResponse
+    from pswamp_models.remote_data import PhasorsResponse
 
-    record = RecordResponse.test_record("q", T0, 1, "NO 12345")
-    envelope = {id_key: "q", "v": "v1", "ts": T0.isoformat()}
-    record_line = json.dumps({**envelope, "kind": "record", "msg": record.msg.model_dump(mode="json")})
+    record = PhasorsResponse.test_record("q", T0, 1, ["NO 12345"])
+    envelope = {id_key: "q", "v": 1, "ts": T0.isoformat()}
+    record_line = json.dumps({**envelope, "kind": "timestamp", "msg": record.msg.model_dump(mode="json")})
     end_line = json.dumps({**envelope, "kind": "end", "msg": {"count": 1}})
     body = f"{record_line}\n{end_line}\n".encode()
 
@@ -322,10 +226,10 @@ async def test_remote_request_id_spelling_does_not_change_the_frame_stream_id(id
 
 
 async def test_an_error_line_or_a_missing_end_fails_the_stream():
-    from pswamp_models.remote_data import ErrorMessage, ErrorResponse, RecordResponse
+    from pswamp_models.remote_data import ErrorMessage, ErrorResponse, PhasorsResponse
 
-    record = RecordResponse.test_record("q", FRAMES[0].timestamp, 1, "NO 12345").to_line()
-    error = ErrorResponse(mrid="q", v="v1", ts=T0, kind="error", msg=ErrorMessage(message="disk on fire"))
+    record = PhasorsResponse.test_record("q", FRAMES[0].timestamp, 1, ["NO 12345"]).to_line()
+    error = ErrorResponse(mrid="q", v=1, ts=T0, kind="error", msg=ErrorMessage(message="disk on fire"))
     failed = over(lines(record, error.to_line()))
     with pytest.raises(RuntimeError, match="disk on fire"):
         [r async for r in failed.aread()]
@@ -361,15 +265,15 @@ def serving(frames, *, honour_start=True):
     """A service that ignores ``limit``: every record from the start on, then the end line."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        from pswamp_models.remote_data import EndMessage, EndResponse, RecordResponse
+        from pswamp_models.remote_data import EndMessage, EndResponse, PhasorsResponse
 
         start = json.loads(request.content)["start"]
         start = None if start is None or not honour_start else datetime.fromisoformat(start)
         sent = [f for f in frames if start is None or f.timestamp >= start]
         body = b"".join(
-            RecordResponse.test_record("q", f.timestamp, i, "NO 12345").to_line() for i, f in enumerate(sent, 1)
+            PhasorsResponse.test_record("q", f.timestamp, i, ["NO 12345"]).to_line() for i, f in enumerate(sent, 1)
         )
-        end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=len(sent)))
+        end = EndResponse(mrid="q", v=1, ts=T0, kind="end", msg=EndMessage(count=len(sent)))
         return httpx.Response(200, content=body + end.to_line())
 
     return handler
@@ -440,16 +344,24 @@ async def test_a_range_is_read_in_pages_each_from_after_the_last_record():
     queries: list = []
     got = [f async for f in over(create_app(Served("served")), queries, page=10).aread()]
     assert [f.timestamp for f in got] == [f.timestamp for f in FRAMES]
-    # Two station records per frame: ten records give five complete timestamps.
-    assert starts(queries) == [None] + [FRAMES[i].timestamp + MICROSECOND for i in (4, 9, 14, 19)]
-    assert [q["limit"] for q in queries] == [10] * 5
+    # One record per timestamp: ten records are ten frames, then the page from after the last is empty.
+    assert starts(queries) == [None] + [FRAMES[i].timestamp + MICROSECOND for i in (9, 19)]
+    assert [q["limit"] for q in queries] == [10] * 3
     assert all("query_id" not in q and "model" not in q for q in queries)
 
 
 async def test_a_short_page_is_the_last():
     queries: list = []
     got = [f async for f in over(create_app(Served("served")), queries, page=7).aread()]
-    assert len(got) == 20 and len(queries) == 6  # five pages of eight station records, then empty
+    assert len(got) == 20 and len(queries) == 3  # pages of 7, 7 and 6 records
+
+
+async def test_a_page_counts_timestamp_records_not_phasor_rows():
+    queries: list = []
+    remote = over(create_app(Served("served"), stations=5), queries, page=4)  # 15 phasor rows in each record
+    got = [f async for f in remote.aread()]
+    assert [f.timestamp for f in got] == [f.timestamp for f in FRAMES]
+    assert [q["limit"] for q in queries] == [4] * 6  # five full pages of four frames, then an empty one
 
 
 async def test_no_page_is_asked_for_past_the_end_of_the_range():
@@ -480,12 +392,15 @@ async def test_the_stub_sends_a_page_and_its_end():
 
     query = {"start": T0.isoformat(), "end": (T0 + timedelta(seconds=1)).isoformat(), "limit": 5}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(Served("served"))), base_url="http://stub") as http:
-        response = await http.post("/v1/queries", json=query)
+        response = await http.post("/v1/phasors", json=query)
     results = [RESULT_ADAPTER.validate_json(line) for line in response.text.splitlines()]
-    assert [r.kind for r in results] == ["record"] * 6 + ["end"] and results[-1].msg.count == 6
+    assert [r.kind for r in results] == ["timestamp"] * 5 + ["end"] and results[-1].msg.count == 5
     assert response.headers["content-type"] == "application/x-ndjson"
-    assert [r.msg.ts for r in results[:-1]] == [FRAMES[i // 2].timestamp for i in range(6)]
-    assert [r.msg.id for r in results[:-1]] == ["NO 12345", "NO 54321"] * 3
+    assert [r.msg.ts for r in results[:-1]] == [FRAMES[i].timestamp for i in range(5)]
+    first = results[0].msg  # one record holds every station: three phase rows each
+    assert first.len == 6
+    assert [f"{country} {pmu}" for country, pmu in zip(first.country, first.pmu)] == ["NO 12345"] * 3 + ["NO 54321"] * 3
+    assert first.phase == [1, 2, 3] * 2
 
 
 async def test_the_stub_yields_one_chunk_per_timestamp():
@@ -493,32 +408,38 @@ async def test_the_stub_yields_one_chunk_per_timestamp():
     from pswamp_models.remote_data import RemoteDataQuery
 
     app = create_app(Served("served"), stations=3)
-    endpoint = next(route.endpoint for route in app.routes if route.path == "/v1/queries")
+    endpoint = next(route.endpoint for route in app.routes if route.path == "/v1/phasors")
     response = await endpoint(
-        RemoteDataQuery(start=T0, end=FRAMES[3].timestamp, limit=4),
+        RemoteDataQuery(start=T0, end=FRAMES[3].timestamp, limit=2),
         Request({"type": "http", "headers": [(b"x-request-id", b"q")]}),
     )
     chunks = [chunk async for chunk in response.body_iterator]
-    assert len(chunks) == 3
-    records = [[json.loads(line) for line in chunk.splitlines()] for chunk in chunks[:2]]
-    for i, group in enumerate(records):
-        assert [datetime.fromisoformat(row["msg"]["ts"].replace("Z", "+00:00")) for row in group] == [FRAMES[i].timestamp] * 3
-        assert [row["msg"]["id"] for row in group] == ["NO 12345", "NO 20000", "NO 54321"]
-    assert [row["seq"] for group in records for row in group] == list(range(1, 7))
+    assert len(chunks) == 3  # two timestamps, which is the limit, and the end
+    records = [json.loads(chunk) for chunk in chunks[:2]]
+    assert [datetime.fromisoformat(row["msg"]["ts"].replace("Z", "+00:00")) for row in records] == [
+        FRAMES[0].timestamp, FRAMES[1].timestamp,
+    ]
+    for row in records:
+        stations = [f"{country} {pmu}" for country, pmu in zip(row["msg"]["country"], row["msg"]["pmu"])]
+        assert stations == ["NO 12345"] * 3 + ["NO 20000"] * 3 + ["NO 54321"] * 3
+    assert [row["seq"] for row in records] == [1, 2]
     end = json.loads(chunks[-1])
-    assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 7, 6)
+    assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 3, 2)
 
 
-@pytest.mark.parametrize(("station", "index"), [("NO 12345", 0), ("NO 54321", 1), ("NO 20007", 2), ("NO 20008", 3)])
+@pytest.mark.parametrize("stations", [["NO 12345"], ["NO 54321", "NO 12345"], ["NO 12345", "NO 20007", "NO 20008"]])
 @pytest.mark.parametrize("offset_ms", [0, 37, 980, 86_400_013])
-def test_a_stub_table_line_is_the_record_of_its_row(station, index, offset_ms):
+def test_a_stub_table_line_is_the_record_of_its_row(stations, offset_ms):
     """The pre-built line, byte for byte, is ``to_line`` of the record built at its row's instant."""
-    from remote_data_stub.app import _TABLE_START, TABLE_ROWS, TABLE_SPAN, RecordTable, _record
+    from pswamp_models.remote_data import PhasorsResponse
+    from remote_data_stub.app import _TABLE_START, TABLE_ROWS, TABLE_SPAN, RecordTable
 
     ts, now = T0 + timedelta(milliseconds=offset_ms), datetime(2026, 2, 3, 4, 5, 6, 789)
-    built = _record("q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, station, index)
+    built = PhasorsResponse.test_record(
+        "q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, stations
+    )
     expected = built.model_copy(update={"ts": now, "msg": built.msg.model_copy(update={"ts": ts})}).to_line()
-    assert RecordTable().line("q-ø", ts, 41, station, index, now) == expected
+    assert RecordTable().line("q-ø", ts, 41, stations, now) == expected
 
 
 @pytest.mark.parametrize("request_id", ["caller-request.1", None])
@@ -531,7 +452,7 @@ async def test_the_stub_echoes_or_generates_a_request_id(request_id):
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(Served("served"))), base_url="http://stub"
     ) as http:
-        response = await http.post("/v1/queries", json={"limit": 1}, headers=headers)
+        response = await http.post("/v1/phasors", json={"limit": 1}, headers=headers)
     assert response.status_code == 200
     returned_id = response.headers["x-request-id"]
     if request_id is None:
@@ -539,7 +460,7 @@ async def test_the_stub_echoes_or_generates_a_request_id(request_id):
     else:
         assert returned_id == request_id
     results = [RESULT_ADAPTER.validate_json(line) for line in response.text.splitlines()]
-    assert [r.kind for r in results] == ["record", "record", "end"]
+    assert [r.kind for r in results] == ["timestamp", "end"]
     assert all(r.mrid == returned_id for r in results)
 
 
@@ -547,7 +468,7 @@ async def test_the_source_sends_a_distinct_request_id_for_each_page():
     request_ids: list[str] = []
 
     async def record(request: httpx.Request) -> None:
-        if request.url.path == "/v1/queries" and not request.headers["x-request-id"].endswith(".rate"):
+        if request.url.path == "/v1/phasors" and not request.headers["x-request-id"].endswith(".rate"):
             request_ids.append(request.headers["x-request-id"])
 
     async with httpx.AsyncClient(
@@ -557,148 +478,97 @@ async def test_the_source_sends_a_distinct_request_id_for_each_page():
         source = RemoteHistory("remote", url="http://stub", http_client=http, page=10)
         frames = [frame async for frame in source.aread()]
     assert len(frames) == len(FRAMES)
-    assert len(request_ids) == 5
+    assert len(request_ids) == 3  # pages of 10, 10 and 0 records
     run_id = request_ids[0].rsplit(".", 1)[0]
     assert run_id
-    assert request_ids == [f"{run_id}.{page}" for page in range(1, 6)]
+    assert request_ids == [f"{run_id}.{page}" for page in range(1, 4)]
 
 
-async def test_station_records_become_one_frame_per_timestamp():
-    from pswamp_models.remote_data import RecordResponse
+async def test_a_timestamp_record_becomes_one_frame():
+    from pswamp_models.remote_data import PhasorsResponse
 
     frames = [f async for f in over(create_app(Served("served")), page=1).aread()]
     assert [f.timestamp for f in frames] == [f.timestamp for f in FRAMES]
     assert all(f.header.stations == ["NO 12345", "NO 54321"] for f in frames)
-    assert all(f.header.data_rate == 50.0 and f.header.n_columns == 12 for f in frames)
-    first = RecordResponse.test_record("q", T0, 1, "NO 12345").msg
-    assert frames[0].values[:2] == [first.frequency, first.rocof]
-    assert frames[0].header.measurement[:6] == ["f", "df", "P", "Q", "v_dev", "VUF"]
-    assert frames[0].header.units[:6] == ["Hz", "Hz/s", "MW", "Mvar", "%", "%"]
-    assert frames[0].header.station[:6] == ["NO 12345"] * 6 and frames[0].header.station[6:] == ["NO 54321"] * 6
+    assert all(f.header.data_rate == 50.0 and f.header.n_columns == 36 for f in frames)  # 2 stations x 3 phases x 6
+    first = PhasorsResponse.test_record("q", T0, 1, ["NO 12345", "NO 54321"]).msg
+    assert frames[0].values[:6] == pytest.approx(
+        [first.freq[0], first.rocof[0], first.v_mag[0] / 1000, first.i_mag[0], first.v_ang[0], first.i_ang[0]]
+    )
+    assert frames[0].header.measurement[:6] == ["f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle"]
+    assert frames[0].header.units[:6] == ["Hz", "Hz/s", "kV", "A", "deg", "deg"]
+    assert frames[0].header.channel[2:4] == ["420_Ba1_U_L1", "420_Ba1_I_L1"]
+    assert frames[0].header.station[:18] == ["NO 12345"] * 18 and frames[0].header.station[18:] == ["NO 54321"] * 18
 
 
-def voltage_set(kv, magnitudes, angles, *, station="a", kind="U", tag="", phases=("L1", "L2", "L3")):
-    from pswamp_models.remote_data import Phasor
+def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
+    from pswamp_models.remote_data import PhasorsData
 
-    return [
-        Phasor(
-            name=f"{kv}_{station}_{kind}{tag}_{phase}", station=station, kv=kv, phase=phase, kind=kind,
-            magnitude=magnitudes[phase], angle=angles[phase],
-        )
-        for phase in phases
+    record = PhasorsData(
+        ts=T0,
+        len=3,
+        country=["NO"] * 3,
+        pmu=[12345] * 3,
+        freq=[50.0] * 3,
+        rocof=[0.01] * 3,
+        peer=["Ba1"] * 3,
+        kv_feed=[420] * 3,
+        phase=[1, 2, 3],
+        v_mag=[240_000.0, 241_000.0, 242_000.0],
+        i_mag=[12.0, 13.0, 14.0],
+        v_ang=[-80.0, 160.0, 40.0],
+        i_ang=[-70.0, 170.0, 50.0],
+    )
+
+    frame = RemoteHistory(url="u")._frame(record, 50.0)
+
+    assert frame.header.station == ["NO 12345"] * 18
+    assert frame.header.channel == [
+        "f", "df", "420_Ba1_U_L1", "420_Ba1_I_L1", "420_Ba1_U_L1", "420_Ba1_I_L1",
+        "f", "df", "420_Ba1_U_L2", "420_Ba1_I_L2", "420_Ba1_U_L2", "420_Ba1_I_L2",
+        "f", "df", "420_Ba1_U_L3", "420_Ba1_I_L3", "420_Ba1_U_L3", "420_Ba1_I_L3",
+    ]
+    assert frame.header.measurement == [
+        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
+        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
+        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
+    ]
+    assert frame.header.units == [
+        "Hz", "Hz/s", "kV", "A", "deg", "deg",
+        "Hz", "Hz/s", "kV", "A", "deg", "deg",
+        "Hz", "Hz/s", "kV", "A", "deg", "deg",
+    ]
+    assert frame.values == [
+        50.0, 0.01, 240.0, 12.0, -80.0, -70.0,
+        50.0, 0.01, 241.0, 13.0, 160.0, 170.0,
+        50.0, 0.01, 242.0, 14.0, 40.0, 50.0,
     ]
 
 
-def test_a_station_is_summarised_by_power_voltage_deviation_and_unbalance():
-    import math
+def test_timestamp_phasor_arrays_must_match_declared_length():
+    from pswamp_models.remote_data import PhasorsData
 
-    from pswamp_models.remote_data import RecordMessage
-
-    nominal = 420_000 / math.sqrt(3)
-    angles = {"L1": 10.0, "L2": -110.0, "L3": 130.0}  # a balanced set: L2 120 behind L1, L3 120 ahead
-    magnitudes = {"L1": nominal, "L2": 1.05 * nominal, "L3": nominal}  # L2 is 5 % high
-    current_angles = {phase: angle - 60 for phase, angle in angles.items()}  # the current lags by 60 degrees
-    phasors = voltage_set(420, magnitudes, angles) + voltage_set(
-        420, dict.fromkeys(angles, 100.0), current_angles, kind="I"
+    record = PhasorsData(
+        ts=T0,
+        len=1,
+        country=[],
+        pmu=[],
+        freq=[],
+        rocof=[],
+        peer=[],
+        kv_feed=[],
+        phase=[],
+        v_mag=[],
+        i_mag=[],
+        v_ang=[],
+        i_ang=[],
     )
-    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.01, phasors=phasors)
 
-    frame = RemoteHistory(url="u")._frame([record], 50.0)
-
-    apparent = 100 * sum(magnitudes.values()) / 1e6
-    positive = 1 + 0.05 / 3  # a 5 % error on one phase is a third of it in each sequence
-    assert frame.values == pytest.approx([
-        50.0,
-        0.01,
-        apparent * math.cos(math.radians(60)),
-        apparent * math.sin(math.radians(60)),
-        5.0,
-        (0.05 / 3) / positive * 100,
-    ])
+    with pytest.raises(RuntimeError, match="declares 1 phasors"):
+        RemoteHistory(url="u")._frame(record, 50.0)
 
 
-def test_power_is_what_passes_the_station_whichever_way_the_current_is_counted():
-    import math
-
-    from pswamp_models.remote_data import RecordMessage
-
-    nominal = 420_000 / math.sqrt(3)
-    angles = {"L1": 0.0, "L2": -120.0, "L3": 120.0}
-    voltages = voltage_set(420, dict.fromkeys(angles, nominal), angles)
-    flowing_in = voltage_set(420, dict.fromkeys(angles, 100.0), angles, kind="I", tag="1")  # in phase: P > 0
-    flowing_out = voltage_set(  # opposite: P < 0, and smaller
-        420, dict.fromkeys(angles, 60.0), {phase: angle + 180 for phase, angle in angles.items()}, kind="I", tag="2"
-    )
-    through = 3 * nominal * 100 / 1e6
-
-    def power(phasors):
-        record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=phasors)
-        return RemoteHistory(url="u")._frame([record], 50.0).values[2:4]
-
-    assert power(voltages + flowing_in + flowing_out) == pytest.approx([through, 0.0], abs=1e-9)
-    assert power(voltages + flowing_out + flowing_in) == pytest.approx([through, 0.0], abs=1e-9)
-
-
-def test_banks_of_currents_are_separate_feeders_sharing_the_stations_voltage():
-    import math
-
-    from pswamp_models.remote_data import Phasor, RecordMessage
-
-    nominal = 420_000 / math.sqrt(3)
-    angles = {"L1": 0.0, "L2": -120.0, "L3": 120.0}
-    voltages = voltage_set(420, dict.fromkeys(angles, nominal), angles)  # no bank
-
-    def bank_currents(bank, magnitude, turn):  # the same names in both banks: only the bank tells them apart
-        return [
-            Phasor(
-                name=f"420_a_I_{phase}", station="a", kv=420, phase=phase, kind="I", bank=bank,
-                magnitude=magnitude, angle=angle + turn,
-            )
-            for phase, angle in angles.items()
-        ]
-
-    phasors = voltages + bank_currents("A", 100.0, 0) + bank_currents("B", 60.0, 180)  # B flows the other way
-    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=phasors)
-
-    active, reactive = RemoteHistory(url="u")._frame([record], 50.0).values[2:4]
-
-    assert active == pytest.approx(3 * nominal * 100 / 1e6)  # merged into one feeder, it would be 3 * nominal * 40
-    assert reactive == pytest.approx(0.0, abs=1e-9)
-
-
-def test_a_phasor_with_magnitude_zero_is_treated_as_missing():
-    import math
-
-    from pswamp_models.remote_data import RecordMessage
-
-    nominal = 420_000 / math.sqrt(3)
-    angles = {"L1": 0.0, "L2": -120.0, "L3": 120.0}
-    magnitudes = {"L1": 0.0, "L2": nominal, "L3": nominal}
-    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=voltage_set(420, magnitudes, angles))
-
-    v_dev, vuf = RemoteHistory(url="u")._frame([record], 50.0).values[4:6]
-
-    assert v_dev == pytest.approx(0.0, abs=1e-9) and vuf is None  # not -100 %, not a ratio of nothing
-
-
-def test_a_level_missing_a_phase_has_no_unbalance():
-    from pswamp_models.remote_data import RecordMessage
-
-    angles = {"L1": 10.0, "L2": -110.0, "L3": 130.0}
-    incomplete = voltage_set(420, dict.fromkeys(angles, 242_487.0), angles, phases=("L1", "L2"))
-    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=incomplete)
-
-    assert RemoteHistory(url="u")._frame([record], 50.0).values[5] is None
-
-
-def test_a_station_without_phasors_has_only_its_frequency():
-    from pswamp_models.remote_data import RecordMessage
-
-    record = RecordMessage(ts=T0, id="S", name="S", frequency=50.0, rocof=0.0, phasors=[])
-    assert RemoteHistory(url="u")._frame([record], 50.0).values == [50.0, 0.0, None, None, None, None]
-
-
-async def test_station_filter_is_applied_before_grouping():
+async def test_station_filter_limits_the_stations_of_each_frame():
     source = over(create_app(Served("served")))
     frames = [f async for f in source.aread(stations=["NO 54321"])]
     assert len(frames) == len(FRAMES)
@@ -709,20 +579,18 @@ async def test_empty_station_filter_is_rejected():
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(Served("served"))), base_url="http://stub"
     ) as http:
-        response = await http.post("/v1/queries", json={"stations": []})
+        response = await http.post("/v1/phasors", json={"stations": []})
     assert response.status_code == 422
     assert any(error["loc"] == ["body", "stations"] for error in response.json()["detail"])
     with pytest.raises(ValidationError):
         [f async for f in over(create_app(Served("served"))).aread(stations=[])]
 
 
-async def test_duplicate_stations_and_backwards_timestamps_fail():
-    from pswamp_models.remote_data import EndMessage, EndResponse, RecordResponse
+async def test_backwards_timestamps_fail():
+    from pswamp_models.remote_data import EndMessage, EndResponse, PhasorsResponse
 
-    first = RecordResponse.test_record("q", T0, 1, "NO 12345").to_line()
-    end = EndResponse(mrid="q", v="v1", ts=T0, kind="end", msg=EndMessage(count=2)).to_line()
-    with pytest.raises(RuntimeError, match="duplicate station"):
-        [f async for f in over(lines(first, first, end)).aread()]
-    earlier = RecordResponse.test_record("q", T0 - timedelta(milliseconds=20), 2, "NO 12345").to_line()
+    first = PhasorsResponse.test_record("q", T0, 1, ["NO 12345"]).to_line()
+    end = EndResponse(mrid="q", v=1, ts=T0, kind="end", msg=EndMessage(count=2)).to_line()
+    earlier = PhasorsResponse.test_record("q", T0 - timedelta(milliseconds=20), 2, ["NO 12345"]).to_line()
     with pytest.raises(RuntimeError, match="timestamp order"):
         [f async for f in over(lines(first, earlier, end)).aread()]

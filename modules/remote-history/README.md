@@ -23,68 +23,64 @@ named `remote`; a script passes keywords):
 | `url` | required | Base URL of the service, `http://remote-data:8100` |
 | `timeout` | `30` | Seconds to wait for an answer to start, and for the lines of each timestamp |
 | `coverage_timeout` | `10` | Seconds to wait for the coverage, which a seek and a switch to this source wait on |
-| `page` | `30000` | Records per query; a full page is followed by the next |
-| `workers` | `0` | The most worker processes that read, decode and summarise the streams, shared by every stream of the server; `0` does it in the server's process. See "Several streams" |
+| `page` | `30000` | Timestamp records per query (not phasor rows); a full page is followed by the next |
+| `workers` | `0` | The most worker processes that read, decode and map the streams to PMU columns, shared by every stream of the server; `0` does it in the server's process. See "Several streams" |
 | `gap` | `1` | Seconds without frames that the player crosses at once and reports (every playable source has it) |
 
 `coverage` is `GET /v1/coverage` and returns a `TimeRange` (or `None`);
-`read` is `POST /v1/queries`, whose NDJSON answer is read a line
+`read` is `POST /v1/phasors`, whose NDJSON answer is read a line
 at a time, so closing the stream early (a seek) closes the connection, which is
-the service's cue to stop. Each record describes one station at one timestamp,
-ordered by timestamp then station. Consecutive records with equal `msg.ts` are
-combined into one `PmuFrame`; the last group is emitted on the terminal `end`
-line. Frames carry the history's own rate as `data_rate`, measured once, by the first read, and
+the service's cue to stop. Each record holds every phasor of every station at one
+timestamp, as parallel arrays, and records are ordered by timestamp; each becomes one
+`PmuFrame`, and a record earlier than the one before it fails the stream. Frames carry the history's own rate as `data_rate`, measured once, by the first read, and
 kept for the source's life, so every frame of every read (a seek included) has the same one.
 The measure is a small query from the start of the history, closed after its first five
 timestamps; the rate is the closest spacing of them (so an outage among them does not slow it),
 to three significant figures. A history with fewer than two timestamps has none, and gets the
-contract's 50 Hz; the next read measures again. Station IDs are the labels. Each station
-contributes six columns, computed here from its record; the individual phasors
-are not passed on:
+contract's 50 Hz; the next read measures again. Each phasor row of a record (one phase at one
+station) contributes six columns, labelled with the station ID, `"<country> <pmu>"`:
 
-| Measurement | Unit | From |
-|---|---|---|
-| `f`, `df` | Hz, Hz/s | the record's `frequency` and `rocof` |
-| `P`, `Q` | MW, Mvar | what passes the station: for each feeder (the current phasors of one station, level and bank whose names differ only by phase), `P = V·I·cos(a)` and `Q = V·I·sin(a)` with the voltage of the same station, level and phase and `a` the voltage angle minus the current angle, summed over the phases. The station's value is the larger of the feeders' positive and negative sums, so the direction the current is counted in does not matter. Voltage is phase to neutral. Empty without a feeder |
-| `v_dev` | % | the voltage magnitude furthest from the nominal `kv/√3` of its level, signed |
-| `VUF` | % | voltage unbalance factor: negative-sequence over positive-sequence voltage; the worst of the levels with all three phases |
+| Measurement | Channel | Unit | From |
+|---|---|---|---|
+| `f` | `f` | Hz | the row's `freq` |
+| `df` | `df` | Hz/s | the row's `rocof` |
+| `V_Magnitude` | `<kv_feed>_<peer>_U_L<phase>` | kV | `v_mag`, which the service sends in volts, phase to neutral |
+| `I_Magnitude` | `<kv_feed>_<peer>_I_L<phase>` | A | `i_mag` |
+| `V_Angle` | as `V_Magnitude` | deg | `v_ang` |
+| `I_Angle` | as `I_Magnitude` | deg | `i_ang` |
 
-The sequences assume the usual rotation: L2 lags L1 by 120°, L3 leads it by 120°.
-The service filters out `Pos` phasors. A `null` frequency or ROCOF is passed on
-as a missing value.
-A phasor with magnitude 0 or `null` is taken as missing and left out of every column.
-A `null` angle excludes the phase from power and unbalance, but its magnitude still
-contributes to voltage deviation.
+Nothing is summarised: every phasor reaches the frame, so a station with three phases has
+three groups of six columns, and a frame of a hundred stations has 1800. A station's `f` and
+`df` repeat in each of its rows.
 
 The service is trusted: a line is decoded by `msgspec` straight into the fields the source
 uses, with no pydantic model per record (the largest cost of reading). `msgspec` checks the
-types of those fields, ignores the others, and does not check what they mean. A line that
-lacks a field the source uses, has one of the wrong type, or has an unknown `kind` fails the
-stream naming the request and the line.
+types of those fields, ignores the others, and does not check what they mean, except that
+every array of a record must have the `len` it declares. A line that
+lacks a field the source uses, has one of the wrong type (a `null` among the numbers is one),
+has arrays of different lengths, or has an unknown `kind` fails the stream naming the request
+and the line.
 
-A page includes every station at its final timestamp, even if this exceeds
-`page`. A full page is followed by a query from one
+A page is `page` timestamp records, however many phasor rows each holds. A full page is followed by a query from one
 microsecond after its last record, so a gap of weeks costs one query. A paused
 replay reads nothing and is not timed out.
 
 ## Several streams
 
-Reading a stream is CPU: decoding the lines and summarising each station's phasors is a few
+Reading a stream is CPU: decoding the lines and mapping each phasor row to its columns is
 milliseconds of Python per frame for a hundred stations, and a process runs one core's worth of
 it however many threads it has, so one process serves a few streams at 50 Hz. With
-`REMOTE_WORKERS=N` the reading, decoding and summarising of each stream is done by one of at most
+`REMOTE_WORKERS=N` the reading, decoding and mapping of each stream is done by one of at most
 `N` worker processes (`worker.py`, as the live simulation has its engine process), shared by
 every stream of the server, each started when a stream finds the others busy. A worker sends up
-one small message per frame (its time, its stations' ids and their values), and the server only
-builds the `PmuFrame`: about 0.8 ms of the server's CPU per frame of 122 stations, where reading it
-there costs 3 ms for one feeder per station and several times that for many.
+one small message per frame (its time, the header rows of its columns and their values), and the
+server only builds the `PmuFrame`.
 
 A worker may be at most 256 frames ahead of what the server has taken, so a paused replay leaves
 the connection unread and the service waiting as before, and a seek closes the connection at
-once. The work is moved, not saved: the workers need as many cores as the streams cost (a stream
-of 122 stations at 50 Hz with 2-14 feeders each is a core's third or more), which a container
-has to have available, not only the server's own. A worker that dies fails its streams with an
-error; the next read starts another. Not with `http_client`, which cannot cross into a process.
+once. The work is moved, not saved: the workers need as many cores as the streams cost, which a
+container has to have available, not only the server's own. A worker that dies fails its streams
+with an error; the next read starts another. Not with `http_client`, which cannot cross into a process.
 
 ## From a script
 
@@ -119,8 +115,8 @@ frame takes the one of its place in its second: the values repeat every second, 
 serving a frame builds no model (`RecordTable`), so the stub keeps up with many clients.
 Compose and k8s run it with `history:synthetic-history`: a year with outages, as
 a long-term store would hold. The source's cadence and outages are preserved;
-the stub never generates records inside a gap. It yields the NDJSON lines for all stations at a
-timestamp together, without changing the one-record-per-line format.
+the stub never generates records inside a gap. It sends one record per timestamp,
+holding three phase rows for every station.
 
 ## Tests
 

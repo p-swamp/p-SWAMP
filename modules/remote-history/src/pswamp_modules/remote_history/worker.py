@@ -3,11 +3,11 @@
 
 """Worker processes that read a ``RemoteHistory`` stream, so that several streams use several cores.
 
-One stream is a few milliseconds of Python per frame to decode and summarise (a hundred stations at
+One stream is a few milliseconds of Python per frame to decode and map to PMU columns (a hundred stations at
 50 Hz is a third of a core), and a process has one core's worth of interpreter, whatever its
 threads. A worker is a process of its own (as the live simulation's engine is) that runs the
-read, ``RemoteHistory._acolumns``, and sends up what it makes of each timestamp: its time, its
-stations' ids and their values, a small message. The server only builds each ``PmuFrame`` of it.
+read, ``RemoteHistory._acolumns``, and sends up what it makes of each timestamp: its time, the
+header rows of its columns and their values, a small message. The server only builds each ``PmuFrame`` of it.
 
 - A pool of at most ``WORKERS`` processes is shared by every stream of the server, each
   started when a stream finds all the others busy, and given the stream of fewest. A worker
