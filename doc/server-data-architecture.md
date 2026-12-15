@@ -711,9 +711,14 @@ async def ws_endpoint(ws: WebSocket) -> None:
 The browser contract is the one `doc/the-client-server-api.md` describes,
 unchanged: commands up as POSTs, state down one socket, the acknowledgement
 never carries state, and all of it is generated into `doc/api/openapi.json`.
-The state message carries core messages (`PmuFrame`, `PlayerStatus`, a
+The state message carries core messages (`PlayerStatus`, a
 `ResultEnvelope`) as they are, so the page's types are generated from the
-same classes.
+same classes. The frame is the exception: its layout (`PmuHeader`) is four lists as long
+as the frame, two thirds of its bytes (135 of 204 kB for 600 phasors, 50 times a second),
+and it does not change while the stream's layout does not. So the frame goes down as
+`PmuFrameValues` (time, stream and values, with the `header_id` it follows) and the
+layout as `header`, only on a socket's first message and when the layout changes; a
+`LayoutTracker` per socket keeps which it was sent, and the page keeps the last one it got.
 
 *Where.* `app/server-python/src/shared.py`, `pmu_test_streamer/api.py`;
 `app/client-web/src/pages/pmu-test-streamer/`.

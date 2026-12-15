@@ -2099,12 +2099,16 @@ export interface components {
             version: "v1";
         };
         /**
-         * PmuFrame
-         * @description One instant of every channel in a stream.
+         * PmuFrameValues
+         * @description A frame without its layout: the part that changes 50 times a second. Its layout is
+         *     ``PmuStreamState.header``, which the client keeps and which ``header_id`` names.
          */
-        PmuFrame: {
-            /** @description The channel layout; `values` follows its column order. */
-            header: components["schemas"]["PmuHeader"];
+        PmuFrameValues: {
+            /**
+             * Header Id
+             * @description The `PmuHeader.header_id` of the layout `values` follows.
+             */
+            header_id: string;
             /**
              * Mrid
              * @description The stream (a PDC, a recording).
@@ -2118,15 +2122,9 @@ export interface components {
             timestamp: string;
             /**
              * Values
-             * @description One value per header column; null where NaN.
+             * @description One value per column of that layout; null where NaN.
              */
             values: (number | null)[];
-            /**
-             * Version
-             * @default v1
-             * @constant
-             */
-            version: "v1";
         };
         /**
          * PmuHeader
@@ -2191,14 +2189,16 @@ export interface components {
         /**
          * PmuStreamState
          * @description What the page renders, pushed on connect and after every change. Its parts
-         *     are the core's messages as they are, so the browser's types are generated
-         *     from the same classes.
+         *     are the core's messages as they are, except the frame, whose layout (four lists a
+         *     column long, most of a frame's bytes) is sent only when it changes: see ``LayoutTracker``.
          */
         PmuStreamState: {
             /** @description The excursion module's latest result. */
             excursion: components["schemas"]["ExcursionResult"] | null;
-            /** @description The frame at the cursor, with its layout. */
-            frame: components["schemas"]["PmuFrame"] | null;
+            /** @description The frame at the cursor, without its layout: `header` has that. */
+            frame: components["schemas"]["PmuFrameValues"] | null;
+            /** @description The layout of `frame`, when it is not the one last sent on this socket (the first message, and each change of layout); null otherwise. A client keeps the last one it received, which `frame.header_id` names. */
+            header: components["schemas"]["PmuHeader"] | null;
             /** @description Where the player is and which controls apply. */
             player: components["schemas"]["PlayerStatus"];
             /** @description The frame statistics for (about) that frame. */

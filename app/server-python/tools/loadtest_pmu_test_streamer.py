@@ -60,6 +60,8 @@ class Client:
         self.id, self.base, self.http, self.speed, self.source = client_id, base, http, speed, source
         #: Per state message: (received, frame timestamp, stats timestamp, bytes, data rate)
         self.messages: list[tuple[float, str | None, str | None, int, float | None]] = []
+        #: The data rate of each layout seen (`header_id`): a layout is sent once, not with every frame.
+        self.rates: dict[str, float | None] = {}
         self.notices: list[dict] = []
         self.latency: dict[str, float | None] = {}
         self.seek_window: tuple[float, float] | None = None
@@ -76,8 +78,10 @@ class Client:
                 now = time.monotonic()
                 message = json.loads(raw)
                 self.last = message
-                frame, stats = message.get("frame"), message.get("stats")
-                rate = frame["header"].get("data_rate") if frame else None
+                frame, stats, header = message.get("frame"), message.get("stats"), message.get("header")
+                if header:  # the layout comes once, ahead of the frames that follow it
+                    self.rates[header["header_id"]] = header.get("data_rate")
+                rate = self.rates.get(frame["header_id"]) if frame else None
                 self.messages.append((now, frame and frame["timestamp"], stats and stats["timestamp"], len(raw), rate))
                 self._wake(now)
         except ConnectionClosed as closed:
