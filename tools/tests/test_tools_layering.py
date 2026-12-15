@@ -47,6 +47,7 @@ OPTIONAL_IMPORTS = {
     "numpy": {"charset_normalizer"},
     "pswamp-core": {"msgspec"},
 }
+
 # Run in the fresh interpreter: import the package and every submodule of it,
 # then report the top-level names that the import added to sys.modules.
 IMPORT_ALL = """

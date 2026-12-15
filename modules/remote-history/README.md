@@ -18,17 +18,18 @@ is *playable*: the player controls apply, with the connection as the pacing.
 **Settings** (a deployment sets `{SOURCE}_{SETTING}`, `REMOTE_URL` for a source
 named `remote`; a script passes keywords):
 
-| Setting | | |
+| Setting | Default | Description |
 |---|---|---|
 | `url` | required | Base URL of the service, `http://remote-data:8100` |
-| `timeout` | `30` | Seconds to wait for an answer to start, and for the lines of each timestamp |
+| `timeout` | `30` | Seconds to wait for an answer to start, and for the messages of each timestamp |
 | `coverage_timeout` | `10` | Seconds to wait for the coverage, which a seek and a switch to this source wait on |
 | `page` | `30000` | Timestamp records per query (not phasor rows); a full page is followed by the next |
+| `format` | `msgpack` | What to ask the service to stream: `msgpack` (length-prefixed MessagePack) or `json` (NDJSON). See "Wire format" |
 | `workers` | `0` | The most worker processes that read, decode and map the streams to PMU columns, shared by every stream of the server; `0` does it in the server's process. See "Several streams" |
 | `gap` | `1` | Seconds without frames that the player crosses at once and reports (every playable source has it) |
 
 `coverage` is `GET /v1/coverage` and returns a `TimeRange` (or `None`);
-`read` is `POST /v1/phasors`, whose NDJSON answer is read a line
+`read` is `POST /v1/phasors`, whose answer is read a message
 at a time, so closing the stream early (a seek) closes the connection, which is
 the service's cue to stop. Each record holds every phasor of every station at one
 timestamp, as parallel arrays, and records are ordered by timestamp; each becomes one
@@ -53,21 +54,35 @@ Nothing is summarised: every phasor reaches the frame, so a station with three p
 three groups of six columns, and a frame of a hundred stations has 1800. A station's `f` and
 `df` repeat in each of its rows.
 
-The service is trusted: a line is decoded by `msgspec` straight into the fields the source
+The service is trusted: a message is decoded by `msgspec` straight into the fields the source
 uses, with no pydantic model per record (the largest cost of reading). `msgspec` checks the
 types of those fields, ignores the others, and does not check what they mean, except that
-every array of a record must have the `len` it declares. A line that
+every array of a record must have the `len` it declares. A message that
 lacks a field the source uses, has one of the wrong type (a `null` among the numbers is one),
 has arrays of different lengths, or has an unknown `kind` fails the stream naming the request
-and the line.
+and the message.
 
 A page is `page` timestamp records, however many phasor rows each holds. A full page is followed by a query from one
 microsecond after its last record, so a gap of weeks costs one query. A paused
 replay reads nothing and is not timed out.
 
+## Wire format
+
+The service streams its answer as NDJSON, which every service speaks, or as MessagePack: each
+message is a 4-byte big-endian length and then one MessagePack map with the JSON object's keys
+(`doc/remote-data-integration-contract.md`, "Formats"). The source asks for MessagePack by default
+(`REMOTE_FORMAT=msgpack`, the header `Accept: application/x-msgpack, application/x-ndjson;q=0.5`),
+since it is half the bytes and cheaper to decode: for a record of a hundred stations (three phase
+rows each), 20.6 kB against 41.2 kB, and 0.065 ms to decode against 0.102 ms. `REMOTE_FORMAT=json`
+asks for NDJSON only.
+
+What the service sent is in its `Content-Type`, and the source reads that, whatever it asked for.
+A service that has no MessagePack ignores `Accept` and answers NDJSON, so it needs no change and
+works with the default. The request body is JSON either way.
+
 ## Several streams
 
-Reading a stream is CPU: decoding the lines and mapping each phasor row to its columns is
+Reading a stream is CPU: decoding the messages and mapping each phasor row to its columns is
 milliseconds of Python per frame for a hundred stations, and a process runs one core's worth of
 it however many threads it has, so one process serves a few streams at 50 Hz. With
 `REMOTE_WORKERS=N` the reading, decoding and mapping of each stream is done by one of at most
@@ -116,7 +131,8 @@ serving a frame builds no model (`RecordTable`), so the stub keeps up with many 
 Compose and k8s run it with `history:synthetic-history`: a year with outages, as
 a long-term store would hold. The source's cadence and outages are preserved;
 the stub never generates records inside a gap. It sends one record per timestamp,
-holding three phase rows for every station.
+holding three phase rows for every station, as MessagePack when the client's `Accept` header
+prefers it and as NDJSON otherwise.
 
 ## Tests
 

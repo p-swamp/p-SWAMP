@@ -764,8 +764,9 @@ are `ErrorEvent`s, so they reach the error tray.
 *What.* `RemoteHistory` (`modules/remote-history/`) is a playable history source over a deployment's own
 remote data service: a small REST api in front of whatever store holds its
 history. Coverage is `GET /v1/coverage`. A range is `POST /v1/phasors`, and its
-records come back as that call's streamed response, one NDJSON line each,
-closed by an `end` line. A long range is read as pages of at most
+records come back as that call's streamed response, one message each (NDJSON, or
+length-prefixed MessagePack when the client prefers it, which is its default),
+closed by an `end` message. A long range is read as pages of at most
 `REMOTE_PAGE` timestamp records, each query starting after the last page's last record;
 the paging is inside the source's `aread`, so to the player it is one stream.
 **The contract is

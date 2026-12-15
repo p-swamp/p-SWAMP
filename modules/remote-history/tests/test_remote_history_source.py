@@ -594,3 +594,178 @@ async def test_backwards_timestamps_fail():
     earlier = PhasorsResponse.test_record("q", T0 - timedelta(milliseconds=20), 2, ["NO 12345"]).to_line()
     with pytest.raises(RuntimeError, match="timestamp order"):
         [f async for f in over(lines(first, earlier, end)).aread()]
+
+
+# --- the wire format: MessagePack by default, NDJSON as the fallback ---------------------
+
+
+def _frame_of(message) -> bytes:
+    """One message of a MessagePack answer: the 4-byte big-endian length, then the map."""
+    import msgspec
+
+    body = msgspec.msgpack.encode(message.model_dump(by_alias=True))
+    return len(body).to_bytes(4, "big") + body
+
+
+class Chunked(httpx.AsyncByteStream):
+    """A body that arrives ``size`` bytes at a time, so a message may end anywhere in a chunk."""
+
+    def __init__(self, body: bytes, size: int) -> None:
+        self.body, self.size = body, size
+
+    async def __aiter__(self):
+        for at in range(0, len(self.body), self.size):
+            yield self.body[at:at + self.size]
+
+
+def msgpack_answer(*messages: bytes, size: int | None = None):
+    headers = {"content-type": "application/x-msgpack"}
+    body = b"".join(messages)
+    if size is None:
+        return lambda request: httpx.Response(200, headers=headers, content=body)
+    return lambda request: httpx.Response(200, headers=headers, stream=Chunked(body, size))
+
+
+def _msgpack_body(count: int = 2) -> list[bytes]:
+    from pswamp_models.remote_data import EndMessage, EndResponse, PhasorsResponse
+
+    records = [
+        _frame_of(PhasorsResponse.test_record("q", FRAMES[i].timestamp, i + 1, ["NO 12345"])) for i in range(count)
+    ]
+    end = EndResponse(mrid="q", v=1, ts=T0, kind="end", msg=EndMessage(count=count))
+    return [*records, _frame_of(end)]
+
+
+async def _read_by_format(wire_format: str, **settings):
+    """What the source read, what it asked for, and what the stub answered, over the stub."""
+    asked: list[str] = []
+    answered: list[str] = []
+
+    async def request_hook(request: httpx.Request) -> None:
+        if request.url.path == "/v1/phasors":
+            asked.append(request.headers["accept"])
+
+    async def response_hook(response: httpx.Response) -> None:
+        if response.request.url.path == "/v1/phasors":
+            answered.append(response.headers["content-type"])
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(Served("served"), stations=3)),
+        base_url="http://stub", event_hooks={"request": [request_hook], "response": [response_hook]},
+    ) as http:
+        source = RemoteHistory("remote", url="http://stub", http_client=http, format=wire_format, **settings)
+        frames = [frame async for frame in source.aread()]
+    return frames, asked, answered
+
+
+async def test_msgpack_is_asked_for_by_default_with_ndjson_as_the_fallback():
+    frames, asked, answered = await _read_by_format("msgpack")
+    assert len(frames) == len(FRAMES)
+    assert set(answered) == {"application/x-msgpack"}
+    assert set(asked) == {"application/x-msgpack, application/x-ndjson;q=0.5"}
+
+
+async def test_the_json_format_asks_for_ndjson_only():
+    frames, asked, answered = await _read_by_format("json")
+    assert len(frames) == len(FRAMES)
+    assert set(answered) == {"application/x-ndjson"} and set(asked) == {"application/x-ndjson"}
+
+
+async def test_both_formats_give_the_same_frames():
+    packed, _, _ = await _read_by_format("msgpack")
+    text, _, _ = await _read_by_format("json")
+    assert [(f.timestamp, f.header.header_id, f.values) for f in packed] == [
+        (f.timestamp, f.header.header_id, f.values) for f in text
+    ]
+
+
+async def test_a_service_that_answers_ndjson_is_read_as_ndjson_whatever_was_asked():
+    from pswamp_models.remote_data import EndMessage, EndResponse, PhasorsResponse
+
+    body = PhasorsResponse.test_record("q", T0, 1, ["NO 12345"]).to_line() + EndResponse(
+        mrid="q", v=1, ts=T0, kind="end", msg=EndMessage(count=1)
+    ).to_line()
+    handler = lambda request: httpx.Response(200, headers={"content-type": "application/x-ndjson; charset=utf-8"}, content=body)  # noqa: E731
+    assert RemoteHistory(url="u").format == "msgpack"
+    assert len([f async for f in over(handler).aread()]) == 1
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 4096])
+async def test_msgpack_messages_may_end_anywhere_in_a_chunk(size):
+    frames = [f async for f in over(msgpack_answer(*_msgpack_body(2), size=size)).aread()]
+    assert [f.timestamp for f in frames] == [FRAMES[0].timestamp, FRAMES[1].timestamp]
+    assert all(f.header.stations == ["NO 12345"] for f in frames)
+
+
+async def test_a_msgpack_error_message_fails_the_stream():
+    from pswamp_models.remote_data import ErrorMessage, ErrorResponse
+
+    error = ErrorResponse(mrid="q", v=1, ts=T0, kind="error", msg=ErrorMessage(message="disk on fire"))
+    with pytest.raises(RuntimeError, match="disk on fire"):
+        [f async for f in over(msgpack_answer(*_msgpack_body(1)[:1], _frame_of(error))).aread()]
+
+
+async def test_a_msgpack_answer_without_an_end_or_cut_short_fails_the_stream():
+    records = _msgpack_body(2)[:2]
+    with pytest.raises(RuntimeError, match="without an end line"):
+        [f async for f in over(msgpack_answer(*records)).aread()]
+    with pytest.raises(RuntimeError, match="in the middle of a message"):
+        [f async for f in over(msgpack_answer(*records[:1], records[1][:-5])).aread()]
+
+
+async def test_a_msgpack_message_the_contract_does_not_describe_fails_the_stream():
+    garbage = (1).to_bytes(4, "big") + b"\xc1"  # 0xc1 is never valid MessagePack
+    with pytest.raises(RuntimeError, match="does not describe"):
+        [f async for f in over(msgpack_answer(garbage)).aread()]
+
+
+def test_the_format_is_msgpack_unless_set_and_must_be_known(monkeypatch):
+    assert RemoteHistory(url="u").format == "msgpack"
+    assert RemoteHistory(url="u", format="JSON").format == "json"
+    with pytest.raises(ValueError, match="FORMAT"):
+        RemoteHistory(url="u", format="xml")
+    monkeypatch.setenv("REMOTE_URL", "http://remote-data:8100")
+    monkeypatch.setenv("REMOTE_FORMAT", "json")
+    assert RemoteHistory.from_env("remote").format == "json"
+
+
+@pytest.mark.parametrize("accept, media", [
+    (None, "application/x-ndjson"),
+    ("*/*", "application/x-ndjson"),
+    ("application/x-ndjson", "application/x-ndjson"),
+    ("application/x-msgpack", "application/x-msgpack"),
+    ("application/x-msgpack, application/x-ndjson;q=0.5", "application/x-msgpack"),
+    ("application/x-ndjson, application/x-msgpack;q=0.5", "application/x-ndjson"),
+    ("application/x-msgpack;q=0, application/x-ndjson", "application/x-ndjson"),
+])
+def test_the_stub_answers_in_the_format_the_client_prefers(accept, media):
+    from remote_data_stub.app import negotiate
+
+    assert negotiate(accept) == media
+
+
+async def test_the_stub_streams_length_prefixed_msgpack_when_asked():
+    import msgspec
+    from pswamp_modules.remote_history.source import _split_frames
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(Served("served"))), base_url="http://stub") as http:
+        response = await http.post("/v1/phasors", json={"limit": 3}, headers={"accept": "application/x-msgpack"})
+    assert response.headers["content-type"] == "application/x-msgpack"
+    messages, rest = _split_frames(response.content)
+    assert rest == b""
+    decoded = [msgspec.msgpack.decode(message) for message in messages]
+    assert [m["kind"] for m in decoded] == ["timestamp"] * 3 + ["end"]
+    assert [m["msg"]["ts"] for m in decoded[:3]] == [FRAMES[i].timestamp for i in range(3)]
+    assert decoded[0]["msg"]["len"] == 6 and decoded[-1]["msg"]["count"] == 3
+
+
+class TestRemoteHistoryAsNdjson(SourceConformance):
+    """The conformance cases again, asking the service for NDJSON."""
+
+    @pytest.fixture
+    def source_under_test(self):
+        return over(create_app(Served("served")), format="json")
+
+    @pytest.fixture
+    def conformance_records(self):
+        return FRAMES

@@ -11,18 +11,23 @@ and knows nothing of the store::
     REMOTE_TIMEOUT=30
     REMOTE_COVERAGE_TIMEOUT=10
     REMOTE_PAGE=30000
+    REMOTE_FORMAT=msgpack
     REMOTE_WORKERS=0
 
 - ``acoverage`` is ``GET /v1/coverage``.
 - ``aread`` is ``POST /v1/phasors``, targeting ``PAGE`` timestamp records (not
-  phasor rows): each streamed NDJSON line is one timestamp, holding the phasors of
+  phasor rows): each streamed message is one timestamp, holding the phasors of
   every station at that instant. A full
   page is followed by the next, from the instant after its last timestamp, so
   a range of months is many small queries and a gap of weeks costs none. The
   connection paces the service, and
   closing the stream early (a seek) closes the connection, which is the
   service's cue to stop.
-- ``TIMEOUT`` bounds the wait for a response to start and for the lines of each
+- ``FORMAT`` (default ``msgpack``) is what the source asks the service to stream: ``msgpack``
+  (length-prefixed MessagePack messages, about half the bytes and cheaper to decode) or ``json``
+  (NDJSON). It is only what is asked for: the service says what it sent in its ``Content-Type``,
+  and a service that speaks only NDJSON is read as NDJSON whatever ``FORMAT`` is.
+- ``TIMEOUT`` bounds the wait for a response to start and for the messages of each
   stream chunk;
   a paused replay reads nothing and is not timed out.
 - ``COVERAGE_TIMEOUT`` bounds the coverage call, which a seek and a switch
@@ -87,7 +92,18 @@ _PhasorsData = struct_type(PhasorsData)
 _PhasorsRes  = struct_type(PhasorsResponse, exclude=_ENVELOPE, tag_field="kind")
 _EndRes      = struct_type(EndResponse    , exclude=_ENVELOPE, tag_field="kind")
 _ErrorRes    = struct_type(ErrorResponse  , exclude=_ENVELOPE, tag_field="kind")
-_RESPONSE = msgspec.json.Decoder(_PhasorsRes | _EndRes | _ErrorRes)
+_RESPONSE_JSON    = msgspec.json.Decoder(_PhasorsRes | _EndRes | _ErrorRes)
+_RESPONSE_MSGPACK = msgspec.msgpack.Decoder(_PhasorsRes | _EndRes | _ErrorRes)
+
+#: The two ways a service may stream its answer (doc/remote-data-integration-contract.md): NDJSON,
+#: which every service speaks, and MessagePack, each message behind a 4-byte big-endian length.
+_NDJSON = "application/x-ndjson"
+_MSGPACK = "application/x-msgpack"
+_LENGTH = 4
+_FORMATS = ("msgpack", "json")
+#: What each ``FORMAT`` asks for. MessagePack is asked for with NDJSON as the fallback, so that a
+#: service that has only NDJSON still answers.
+_ACCEPT = {"msgpack": f"{_MSGPACK}, {_NDJSON};q=0.5", "json": _NDJSON}
 
 _PhasorsDataLike     = PhasorsData     | _PhasorsData
 _PhasorsResponseLike = PhasorsResponse | _PhasorsRes
@@ -104,6 +120,27 @@ Columns = tuple[
     list[float | None]
 ]
 
+
+def _split_lines(data: bytes) -> tuple[list[bytes], bytes]:
+    """The whole NDJSON lines in ``data``, and what follows the last newline."""
+    *lines, rest = data.split(b"\n")
+    return lines, rest
+
+
+def _split_frames(data: bytes) -> tuple[list[bytes], bytes]:
+    """The whole MessagePack messages in ``data`` (each behind its 4-byte big-endian length), and
+    the start of the one whose end has not arrived."""
+    frames: list[bytes] = []
+    at = 0
+    while len(data) - at >= _LENGTH:
+        end = at + _LENGTH + int.from_bytes(data[at:at + _LENGTH], "big")
+        if end > len(data):
+            break
+        frames.append(data[at + _LENGTH:end])
+        at = end
+    return frames, data[at:]
+
+
 class RemoteHistory(Playable, SourceModule):
     """A history from a remote data service. ``http_client`` (an
     ``httpx.AsyncClient``) replaces the connection, for tests."""
@@ -116,6 +153,7 @@ class RemoteHistory(Playable, SourceModule):
         EnvSetting("TIMEOUT", "Seconds to wait for an answer to start, and for the lines of each timestamp", default="30", kind="seconds"),
         EnvSetting("COVERAGE_TIMEOUT", "Seconds to wait for the coverage, which a seek waits on", default="10", kind="seconds"),
         EnvSetting("PAGE", "Timestamp records per query (not phasor rows); a full page is followed by the next", default="30000", kind="int"),
+        EnvSetting("FORMAT", "What to ask the service to stream: msgpack (length-prefixed MessagePack) or json (NDJSON); a service that only speaks NDJSON is read as such", default="msgpack"),
         EnvSetting("WORKERS", "Most worker processes that read, decode and map the stream, shared by all streams (0: in this process)", default="0", kind="int"),
     )
 
@@ -133,6 +171,9 @@ class RemoteHistory(Playable, SourceModule):
         self.page: int = self.settings.page
         if not isinstance(self.page, int) or self.page < 1:
             raise ValueError(f"{type(self).__name__}: PAGE must be a positive number of records, not {self.page!r}")
+        self.format: str = str(self.settings.format).strip().lower()
+        if self.format not in _FORMATS:
+            raise ValueError(f"{type(self).__name__}: FORMAT must be one of {', '.join(_FORMATS)}, not {self.settings.format!r}")
         self.workers: int = self.settings.workers
         if not isinstance(self.workers, int) or self.workers < 0:
             raise ValueError(f"{type(self).__name__}: WORKERS must be a number of processes, not {self.workers!r}")
@@ -193,7 +234,7 @@ class RemoteHistory(Playable, SourceModule):
         """``_acolumns``, read by a worker process: only its results are made here."""
         spec = {
             "source": self.source, "url": self.url, "timeout": self.timeout,
-            "coverage_timeout": self.coverage_timeout, "page": self.page,
+            "coverage_timeout": self.coverage_timeout, "page": self.page, "format": self.format,
         }
         async with contextlib.aclosing(shared_pool(self.workers).columns(spec, start, end, stations)) as stream:
             async for item in stream:
@@ -268,11 +309,15 @@ class RemoteHistory(Playable, SourceModule):
     ) -> AsyncIterator[_PhasorsDataLike]:
         """One page as timestamp records, decoded into only the fields the source uses.
 
-        ``TIMEOUT`` bounds the wait for one timestamp, not each line, and never
+        The answer is NDJSON or length-prefixed MessagePack, as its ``Content-Type`` says: a
+        service that does not know MessagePack answers NDJSON, and is read so.
+
+        ``TIMEOUT`` bounds the wait for one timestamp, not each message, and never
         spans a ``yield`` that a paused replay may hold for as long as it likes."""
         request = http.build_request(
             "POST", "/v1/phasors", json=query.model_dump(mode="json"),
-            headers={"x-request-id": request_id}, timeout=httpx.Timeout(self.timeout, read=None)
+            headers={"x-request-id": request_id, "accept": _ACCEPT[self.format]},
+            timeout=httpx.Timeout(self.timeout, read=None),
         )
         try:
             async with asyncio.timeout(self.timeout):
@@ -285,9 +330,11 @@ class RemoteHistory(Playable, SourceModule):
             if response.status_code != 200:
                 await response.aread()
                 raise RuntimeError(f"{self.source}: query refused: HTTP {response.status_code} {response.text[:200]}")
+            binary = response.headers.get("content-type", "").partition(";")[0].strip().lower() == _MSGPACK
+            split = _split_frames if binary else _split_lines
             chunks = response.aiter_bytes()
-            ready: collections.deque[bytes] = collections.deque()  # whole lines, not yet read
-            pending = b""  # the start of a line whose end has not arrived
+            ready: collections.deque[bytes] = collections.deque()  # whole messages, not yet read
+            pending = b""  # the start of a message whose end has not arrived
             exhausted = False
             sent = 0
             last: datetime | None = None
@@ -296,9 +343,9 @@ class RemoteHistory(Playable, SourceModule):
                 record: _PhasorsDataLike | None = None
                 async with asyncio.timeout(self.timeout):
                     while True:
-                        # Lines are cut here out of the chunks as they arrive (one chunk may hold
-                        # several lines, or end in the middle of one), which is cheaper than
-                        # httpx's text decoding and line splitting: the lines go to msgspec as bytes.
+                        # Messages are cut here out of the chunks as they arrive (one chunk may hold
+                        # several, or end in the middle of one), which is cheaper than httpx's text
+                        # decoding and line splitting: they go to msgspec as bytes.
                         while not ready:
                             if exhausted:
                                 raise RuntimeError(f"{self.source}: the answer to request {request_id} stopped without an end line")
@@ -306,16 +353,21 @@ class RemoteHistory(Playable, SourceModule):
                                 chunk = await anext(chunks)
                             except StopAsyncIteration:
                                 exhausted = True
-                                ready.append(pending)  # a last line with no newline
+                                if pending and binary:
+                                    raise RuntimeError(
+                                        f"{self.source}: the answer to request {request_id} stopped in the middle of a message"
+                                    )
+                                if pending:
+                                    ready.append(pending)  # a last line with no newline
                                 pending = b""
                                 continue
-                            *complete, pending = (pending + chunk).split(b"\n")
+                            complete, pending = split(pending + chunk)
                             ready.extend(complete)
-                        line = ready.popleft()
-                        if not line.strip():
+                        message = ready.popleft()
+                        if not binary and not message.strip():
                             continue
-                        parsed = self._parse(line, request_id)
-                        if parsed is None:  # the end line
+                        parsed = self._parse(message, request_id, binary=binary)
+                        if parsed is None:  # the end message
                             finished = True
                             break
                         if last is not None and parsed.ts < last:
@@ -333,14 +385,15 @@ class RemoteHistory(Playable, SourceModule):
             await response.aclose()  # closing early closes the connection: the service stops
 
 
-    def _parse(self, line: bytes, request_id: str) -> _PhasorsDataLike | None:
-        """A timestamp line as its phasor data; ``None`` for end; errors fail the stream."""
+    def _parse(self, message: bytes, request_id: str, *, binary: bool = False) -> _PhasorsDataLike | None:
+        """A timestamp message as its phasor data; ``None`` for end; errors fail the stream."""
         try:
-            result = _RESPONSE.decode(line)
+            result = (_RESPONSE_MSGPACK if binary else _RESPONSE_JSON).decode(message)
         except msgspec.DecodeError as error:
+            shown = message[:80].hex() if binary else message[:200].decode("utf-8", "replace")
             raise RuntimeError(
-                f"{self.source}: request {request_id}: a line the contract does not describe "
-                f"({error}): {line[:200].decode('utf-8', 'replace')}"
+                f"{self.source}: request {request_id}: a message the contract does not describe "
+                f"({error}): {shown}"
             ) from error
         if isinstance(result, _PhasorsResponseLike):
             record = result.msg

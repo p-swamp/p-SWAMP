@@ -15,7 +15,7 @@ requests:
 
 - **coverage**: what time range it holds;
 - **query**: the timestamp records in a range, at most `limit` of them, streamed back
-  as the response body, one JSON line per record, closed by one terminal line.
+  as the response body, one message per record, closed by one terminal message.
 
 The connection that asks is the one that answers. Closing it cancels the
 query. p-SWAMP never sees the store, its schema or its location.
@@ -26,7 +26,8 @@ p-SWAMP (RemoteHistory)                    deployment
    |  POST /v1/phasors                         |
    +------------------------------------------>| remote data service ──> any store
    |<------------------------------------------+
-   |  200, NDJSON streamed as the store reads  |
+   |  200, NDJSON or MessagePack, streamed     |
+   |       as the store reads                  |
 ```
 
 In this repo:
@@ -94,6 +95,8 @@ UTC (`Z`). Ranges are half-open: `[start, end)`.
   of phasor rows: a record holds the rows of every station at one instant, however
   many there are.
 - `x-request-id` optional header is used to match request_id in logs between client and server. Is automatically generated on server if omitted.
+- `Accept` optional header says how the client wants the answer streamed: see
+  "Formats" below. The request body is always JSON.
 
 ### Pages
 
@@ -110,24 +113,25 @@ the range ends. Each page is its own query, with its own `x-request-id` header
   `PmuFrame` of each record as it arrives. A record whose `msg.ts` is earlier
   than the one before it fails the stream. The sampling interval is 20 ms (50 Hz).
 - A malformed body is `422`. Refuse whatever you can
-  refuse *before* the first line: once the body starts, the status is sent.
+  refuse *before* the first message: once the body starts, the status is sent.
 
 ## The streamed response
 
-`200`, `Content-Type: application/x-ndjson`. One JSON object per line, UTF-8,
-each line ending in `\n`:
+`200`. A stream of messages, in one of two formats (see "Formats"), the default
+being NDJSON: `Content-Type: application/x-ndjson`, one JSON object per line,
+UTF-8, each line ending in `\n`. The messages are:
 
-| Line | Shape | When |
+| Message | Shape | When |
 |---|---|---|
 | timestamp | `{"kind": "timestamp", "msg": {...}}` | once per timestamp, ordered by `msg.ts`, inside `[start, end)` |
 | end | `{"kind": "end", "msg": {"count": 60}}` | exactly once, last, when the query is complete |
 | error | `{"kind": "error", "msg": {"message": "..."}}` | instead of `end`, when the query failed part way |
 
-A body that stops without an `end` or `error` line is a broken connection, not
+A body that stops without an `end` or `error` message is a broken connection, not
 an empty answer, and the client fails the stream.
 
 **Let the connection pace you.** Stream records as you read them, rather than
-building the whole answer first. The client reads a line only when its player
+building the whole answer first. The client reads a message only when its player
 wants the next frame, so a replay at real time holds the connection open for
 the length of the page, and TCP backpressure paces your reads.
 
@@ -137,6 +141,30 @@ is no cancel route.
 
 Set `X-Accel-Buffering: no` and `Cache-Control: no-cache`, so a proxy in
 between does not buffer the stream into one blob.
+
+### Formats
+
+A service answers in NDJSON, which every client reads, and may also answer in
+MessagePack, which is half the bytes and cheaper to decode (a record of a hundred
+stations is 41 kB as a JSON line and 21 kB as MessagePack, and decodes in about
+two thirds of the time). The client says which it prefers in `Accept`, and the
+service says which it sent in `Content-Type`; the client reads what it is given:
+
+| `Content-Type` | Stream |
+|---|---|
+| `application/x-ndjson` | One JSON object per line. The default: what a service sends when `Accept` is missing, names neither type or the service has no MessagePack |
+| `application/x-msgpack` | Each message is a 4-byte big-endian unsigned length, then that many bytes of one MessagePack map, with the same keys and values as the JSON object. Timestamps (`ts`, `msg.ts`) are the MessagePack timestamp extension, in UTC |
+
+- The client asks for MessagePack by default: `Accept: application/x-msgpack,
+  application/x-ndjson;q=0.5`. A service that only speaks NDJSON ignores that and
+  answers NDJSON, which the client reads, so such a service needs no change.
+  `REMOTE_FORMAT=json` asks for NDJSON only.
+- A service that speaks MessagePack answers it when the `Accept` header prefers it
+  (by `q`, then by order) and NDJSON otherwise. The `end` and `error` messages are
+  in the same format as the rest.
+- The messages mean the same in both: "The record" below is written in JSON, and the
+  MessagePack map has the same keys. A MessagePack stream that stops in the middle of
+  a message, or without an `end` or `error`, fails like a broken NDJSON one.
 
 ## The record
 
@@ -169,9 +197,9 @@ one station with three phases:
 }
 ```
 
-- `mRID` carries the `x-request-id` on every response line (`timestamp`, `end`,
+- `mRID` carries the `x-request-id` on every response message (`timestamp`, `end`,
   or `error`).
-- `v` is the version of the line format, the number `1`. (The query's own
+- `v` is the version of the message format, the number `1`. (The query's own
   `version` is the string `"v1"`.)
 - `ts` is the time response chunk was created
 - `seq` is the chunk number
@@ -191,7 +219,7 @@ one station with three phases:
   current (amps) of the row.
 - `msg.v_ang` and `msg.i_ang` are their phase angles, in degrees, between -180
   and 180.
-- No value is `null`: the arrays hold numbers only, and a line with a `null`
+- No value is `null`: the arrays hold numbers only, and a message with a `null`
   in one fails the stream.
 - The remote schema is `PhasorsResponse` in `pswamp_models.remote_data`;
   it is not the downstream `PmuFrame` schema. The backend builds one frame per
@@ -216,17 +244,21 @@ REMOTE_URL=http://remote-data:8100      # required
 REMOTE_TIMEOUT=30                       # seconds; default 30
 REMOTE_COVERAGE_TIMEOUT=10              # seconds; default 10
 REMOTE_PAGE=30000                       # timestamp records per query; default 30000
+REMOTE_FORMAT=msgpack                   # msgpack or json; default msgpack
 ```
 
 - `REMOTE_TIMEOUT` bounds the wait for a response to start, and for each next
-  line while the client is reading. A paused replay reads nothing and is not
+  message while the client is reading. A paused replay reads nothing and is not
   timed out.
 - `REMOTE_PAGE` is each query's `limit`, in timestamp records: 30000 is ten minutes at 50 Hz.
+- `REMOTE_FORMAT` is what the client asks for in `Accept` (see "Formats"): `msgpack`,
+  the default, prefers MessagePack and accepts NDJSON; `json` asks for NDJSON only. Either
+  way the client reads what the service answers.
 - `REMOTE_COVERAGE_TIMEOUT` bounds `GET /v1/coverage`, which a seek and a
   switch to the source wait on. A switch away from a source that hangs does
   not wait: it stops the command in progress.
-- An unreachable service, a non-200 status, an `error` line and a missing
-  `end` line all fail the stream. The player stops and shows the error, which
+- An unreachable service, a non-200 status, an `error` message and a missing
+  `end` message all fail the stream. The player stops and shows the error, which
   also reaches the error tray.
 
 ## Checking a service

@@ -4,9 +4,10 @@
 """The two shapes of the remote data contract (doc/remote-data-integration-contract.md).
 
 ``RemoteDataQuery`` is what the client POSTs to ``/v1/phasors``.
-``RemoteDataResult`` is one NDJSON line of the streamed response: a ``timestamp``
-line per timestamp, each holding every station's phasors as parallel arrays,
-closed by exactly one ``end`` (or ``error``) line. The
+``RemoteDataResult`` is one message of the streamed response (an NDJSON line, or a
+length-prefixed MessagePack map with the same keys): a ``timestamp``
+message per timestamp, each holding every station's phasors as parallel arrays,
+closed by exactly one ``end`` (or ``error``) message. The
 response's status is sent before the first record, so the body is where a
 failure part way, or the difference between "done" and "the connection
 broke", is said.

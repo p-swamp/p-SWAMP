@@ -76,7 +76,7 @@ async def _main(down, up) -> None:
                 case ("start", job, spec, start, end, stations):
                     source = RemoteHistory(
                         spec["source"], url=spec["url"], timeout=spec["timeout"],
-                        coverage_timeout=spec["coverage_timeout"], page=spec["page"],
+                        coverage_timeout=spec["coverage_timeout"], page=spec["page"], format=spec["format"],
                     )
                     credits[job] = asyncio.Semaphore(WINDOW)
                     tasks[job] = asyncio.create_task(_read(job, source, start, end, stations, credits[job], up))

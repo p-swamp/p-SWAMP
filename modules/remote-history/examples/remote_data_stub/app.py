@@ -6,7 +6,8 @@
     GET  /health/live                     200 {status}
     GET  /health/ready                    200 {status}
     GET  /v1/coverage                     200 {start, end, stations: [{id, name}]}
-    POST /v1/phasors   RemoteDataQuery    200 NDJSON: one record per timestamp, then one end or error line
+    POST /v1/phasors   RemoteDataQuery    200 one record per timestamp, then one end or error message,
+                                          NDJSON, or length-prefixed MessagePack when the Accept header asks
 
 A client that closes the connection has cancelled: Starlette stops the
 generator where it stands.
@@ -19,6 +20,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import msgspec
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter
@@ -28,6 +30,7 @@ from pswamp_core.sources import SourceModule, SourceSet
 from pswamp_models.remote_data import (
     RemoteDataQuery,
     PhasorsData,
+    RemoteDataResult,
     PhasorsResponse,
     EndResponse,
     ErrorResponse,
@@ -35,12 +38,44 @@ from pswamp_models.remote_data import (
     EndMessage,
 )
 
-__all__ = ["create_app"]
+__all__ = ["create_app", "negotiate"]
 
 logger = get_logger("remote-data-stub")
 
 #: Keeps a proxy from buffering the stream into one blob.
 STREAM_HEADERS = {"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
+
+#: What a client may be answered in: NDJSON, which every client reads, or MessagePack, each message
+#: behind a 4-byte big-endian length.
+NDJSON = "application/x-ndjson"
+MSGPACK = "application/x-msgpack"
+
+
+def negotiate(accept: str | None) -> str:
+    """The media type to answer in: of the two supported, the one the ``Accept`` header prefers (by
+    ``q``, then by order), and NDJSON when it names neither or none."""
+    best, best_q = NDJSON, 0.0
+    for part in (accept or "").split(","):
+        media, *params = (piece.strip() for piece in part.split(";"))
+        media = media.lower()
+        if media not in (NDJSON, MSGPACK):
+            continue
+        q = 1.0
+        for param in params:
+            if param.startswith("q="):
+                with contextlib.suppress(ValueError):
+                    q = float(param[2:])
+        if q > best_q:
+            best, best_q = media, q
+    return best
+
+
+def encode(message: RemoteDataResult, media: str) -> bytes:
+    """One message of the answer: a JSON line, or a length-prefixed MessagePack map of the same fields."""
+    if media == MSGPACK:
+        body = msgspec.msgpack.encode(message.model_dump(by_alias=True))
+        return len(body).to_bytes(4, "big") + body
+    return message.to_line()
 
 
 #: The two stations with fixed values in ``PhasorsResponse.test_record``; any further station gets values derived from its number.
@@ -168,17 +203,18 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
         request: Request,
     ) -> StreamingResponse:
         request_id = request.headers.get("x-request-id") or str(uuid4())
+        media = negotiate(request.headers.get("accept"))
         headers = STREAM_HEADERS.copy()
         headers["x-request-id"] = request_id
         return StreamingResponse(
-            answer(request_id, query),
-            media_type="application/x-ndjson",
+            answer(request_id, query, media),
+            media_type=media,
             headers=headers,
         )
 
 
-    async def answer(request_id: str, query: RemoteDataQuery) -> AsyncIterator[bytes]:
-        logger.info(f"query {request_id}: {query.stations} [{query.start}, {query.end}) limit {query.limit}")
+    async def answer(request_id: str, query: RemoteDataQuery, media: str) -> AsyncIterator[bytes]:
+        logger.info(f"query {request_id}: {query.stations} [{query.start}, {query.end}) limit {query.limit} as {media}")
 
         stations = sorted(query.stations if query.stations is not None else all_stations)
 
@@ -191,30 +227,34 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
                 stream = await sources.consume(query.start, query.end)
                 async with contextlib.aclosing(stream):
                     async for frame in stream:
-                        # One record per timestamp, holding every station.
-                        head, mid = frame_parts(mrid, frame.timestamp, datetime.now())
-                        yield head + str(seq).encode() + mid + table.msg_tail(rows, table.row(frame.timestamp))
+                        # One record per timestamp, holding every station. ``limit`` counts these
+                        # records, not the phasor rows in them.
+                        if media == MSGPACK:
+                            yield encode(PhasorsResponse.test_record(request_id, frame.timestamp, seq, stations), media)
+                        else:
+                            head, mid = frame_parts(mrid, frame.timestamp, datetime.now())
+                            yield head + str(seq).encode() + mid + table.msg_tail(rows, table.row(frame.timestamp))
                         seq += 1
                         if query.limit is not None and seq > query.limit:
                             break
-        except Exception as error:  # past the first byte a failure is a line
-            yield ErrorResponse(
+        except Exception as error:  # past the first byte a failure is a message
+            yield encode(ErrorResponse(
                 mrid = request_id,
                 v    = 1,
                 ts   = datetime.now(timezone.utc),
                 seq  = seq,
                 kind = "error",
                 msg  = ErrorMessage(message = f"{type(error).__name__}: {error}"),
-            ).to_line()
+            ), media)
             return
 
-        yield EndResponse(
+        yield encode(EndResponse(
             mrid = request_id,
             v    = 1,
             ts   = datetime.now(timezone.utc),
             seq  = seq,
             kind = "end",
             msg  = EndMessage(count = seq - 1),
-        ).to_line()
+        ), media)
         logger.info(f"query {request_id}: sent {seq - 1} records")
     return app

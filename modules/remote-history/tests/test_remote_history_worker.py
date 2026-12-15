@@ -78,10 +78,11 @@ async def in_this_process(url: str, **settings) -> list[PmuFrame]:
         return [frame async for frame in remote.aread()]
 
 
-async def test_a_worker_reads_the_frames_this_process_would_read():
+@pytest.mark.parametrize("wire_format", ["msgpack", "json"])
+async def test_a_worker_reads_the_frames_this_process_would_read(wire_format):
     with serve(Many("served")) as url:
-        expected = await in_this_process(url, page=100)
-        got = [frame async for frame in RemoteHistory("remote", url=url, page=100, workers=1).aread()]
+        expected = await in_this_process(url, page=100, format=wire_format)
+        got = [frame async for frame in RemoteHistory("remote", url=url, page=100, workers=1, format=wire_format).aread()]
 
     assert len(got) == COUNT
     assert got == expected  # in order and whole, through more frames than the credit window
