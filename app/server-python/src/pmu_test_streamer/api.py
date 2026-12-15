@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, WebSocket
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 from shared import (
     COMMAND_RESPONSES,
     ClientId,
@@ -28,6 +28,7 @@ from shared import (
     connected_pipeline,
     dispatch_command,
     get_logger,
+    playback_router,
     push_changes,
     run_registry,
     serve_pipeline,
@@ -37,15 +38,7 @@ from pswamp_core.pipeline import PipelineRun
 from pswamp_models.common import Command
 from pswamp_models.excursion import AutoPauseCommand, ExcursionResult
 from pswamp_models.frame_stats import FrameStatsResult
-from pswamp_models.player import (
-    PauseCommand,
-    PlayCommand,
-    PlayerStatus,
-    SeekCommand,
-    SpeedCommand,
-    StepCommand,
-    SwitchSourceCommand,
-)
+from pswamp_models.player import PlayerStatus
 from pswamp_models.pmu import PmuFrame
 from pswamp_models.range_summary import RangeSummaryResult, SummarizeRangeCommand
 
@@ -110,65 +103,8 @@ def dispatch(command: Command) -> CommandAck:
     return dispatch_command(REGISTRY, command, logger)
 
 
-@router.post("/playback/play", operation_id="pmu_test_streamer_play", responses=COMMAND_RESPONSES)
-async def play(client_id: ClientId) -> CommandAck:
-    """Play the recording from the cursor."""
-    return dispatch(PlayCommand(client_id=client_id))
-
-
-@router.post("/playback/pause", operation_id="pmu_test_streamer_pause", responses=COMMAND_RESPONSES)
-async def pause(client_id: ClientId) -> CommandAck:
-    """Pause the recording at the cursor."""
-    return dispatch(PauseCommand(client_id=client_id))
-
-
-class StepBody(BaseModel):
-    n: int = Field(description="Frames to step; negative steps back.")
-
-
-@router.post("/playback/step", operation_id="pmu_test_streamer_step", responses=COMMAND_RESPONSES)
-async def step(client_id: ClientId, body: StepBody) -> CommandAck:
-    """Step ``n`` frames, forward or back."""
-    return dispatch(StepCommand(client_id=client_id, n=body.n))
-
-
-class SeekBody(BaseModel):
-    at: datetime = Field(description="The instant to go to, UTC; the first frame at or after it is shown.")
-    until: datetime | None = Field(default=None, description="Stop here, exclusive, UTC: play a chunk.")
-    play: bool = Field(default=False, description="Also start playing.")
-
-    @model_validator(mode="after")
-    def _until_after_at(self) -> SeekBody:
-        if self.until is not None and self.until <= self.at:
-            raise ValueError("until must be after at")  # a 422 here, not a 500 from SeekCommand
-        return self
-
-
-@router.post("/playback/seek", operation_id="pmu_test_streamer_seek", responses=COMMAND_RESPONSES)
-async def seek(client_id: ClientId, body: SeekBody) -> CommandAck:
-    """Go to an instant in the recording; with an end, play only that chunk."""
-    return dispatch(SeekCommand(client_id=client_id, **body.model_dump()))
-
-
-class SpeedBody(BaseModel):
-    speed: float = Field(gt=0, le=10, description="Speed multiplier; 1 is real time.")
-
-
-@router.post("/playback/speed", operation_id="pmu_test_streamer_speed", responses=COMMAND_RESPONSES)
-async def speed(client_id: ClientId, body: SpeedBody) -> CommandAck:
-    """Change the replay speed."""
-    return dispatch(SpeedCommand(client_id=client_id, speed=body.speed))
-
-
-class SourceBody(BaseModel):
-    name: str = Field(description="One of PlayerStatus.sources.")
-
-
-@router.post("/playback/source", operation_id="pmu_test_streamer_source", responses=COMMAND_RESPONSES)
-async def source(client_id: ClientId, body: SourceBody) -> CommandAck:
-    """Read another source: a recording lands paused at its start, a live feed
-    is followed from now."""
-    return dispatch(SwitchSourceCommand(client_id=client_id, source=body.name))
+# The player's commands: the shared ones, under /playback.
+router.include_router(playback_router(REGISTRY, logger, operation_prefix="pmu_test_streamer"))
 
 
 # Module commands: published as they are, and checked where the module runs.
