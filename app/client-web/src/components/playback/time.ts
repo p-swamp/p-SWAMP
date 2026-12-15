@@ -1,4 +1,4 @@
-/** UTC instants for the streamer's page: everything it shows and sends is UTC. */
+/** UTC instants, for a player's controls and readouts: everything they show and send is UTC. */
 
 /** Seconds from one ISO instant to another. */
 export function secondsBetween(from?: string | null, to?: string | null): number | null {
