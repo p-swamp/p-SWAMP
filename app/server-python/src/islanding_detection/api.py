@@ -4,23 +4,21 @@ pushing the module's latest result. server.py mounts ``router`` under /api/islan
 The pipeline is ``grid-monitor``: the one simulation of the grid (``rtsim-from-cim``) and every module
 that analyses it. This app serves it, so its lifespan starts the simulation's shared run, which
 every client's run follows, and which ``cim_live`` reads too. Nothing else may serve that pipeline:
-a second ``serve_pipeline`` of it would start a second simulation."""
+a second ``serve_pipeline`` of it would start a second simulation. The runs are the grid monitor's
+(``grid_monitor.REGISTRY``), so this page and the monitor hold one run per browser."""
 
 import contextlib
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, WebSocket
+from grid_monitor import PIPELINE, REGISTRY
 from pydantic import BaseModel, Field
-from shared import app_pipeline, connected_pipeline, push_changes, run_registry, serve_pipeline
+from shared import connected_pipeline, push_changes, serve_pipeline
 
 from pswamp_core.pipeline import PipelineRun
 from pswamp_models.common import AlarmEvent
 from pswamp_models.islanding_detection import IslandingDetectionResult
 from pswamp_models.player import PlayerStatus
-
-PIPELINE = app_pipeline("grid-monitor")
-
-REGISTRY = run_registry(PIPELINE)
 
 
 @contextlib.asynccontextmanager

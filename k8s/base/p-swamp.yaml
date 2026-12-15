@@ -90,6 +90,11 @@ spec:
               value: /etc/p-swamp/pmu/deployment_pmu_data_file_example.txt
             - name: REMOTE_URL
               value: http://$(PSWAMP_REMOTE_DATA_HOST):8100
+            # The grid monitor's sources: its file's simulation first (a browser starts on the live
+            # grid), and the remote history (REMOTE_URL), which a browser can replay instead, in a run
+            # of its own while everyone else stays on live. Only the server reads them.
+            - name: GRID_MONITOR_SOURCES
+              value: rtsim:rtsim-from-cim,remote:remote-history
             # The CIM graph, in the Oxigraph below, of which this server is the only writer: it
             # loads the grid into the empty store when it starts. The grid is PSWAMP_CIM_PATH, a folder
             # of CGMES files: the repo's modified Nordic44, which the image carries (CC BY-NC-SA 4.0,

@@ -10,7 +10,9 @@
 # second simulation, unsynchronised with this one. A module that analyses the live
 # grid joins this file rather than naming the source again.
 #
-# GRID_MONITOR_SOURCES, when set (name:entry-point,...), replaces the sources.
+# GRID_MONITOR_SOURCES, when set (name:entry-point,...), replaces the sources. Compose and
+# k8s set it to add the remote history after the simulation: a browser can replay it in a run
+# of its own, while the simulation stays the one live source, and first.
 
 app = "grid-monitor"
 modules = ["islanding-detection", "line-outage", "n4sid", "mode-bank"]

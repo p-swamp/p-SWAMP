@@ -56,6 +56,10 @@ services:
       <<: [*transport, *streamer-sources, *cim]
       HOST: "0.0.0.0"
       PORT: "8000"
+      # The grid monitor's sources: its file's simulation first (a browser starts on the live
+      # grid), and the remote history above (REMOTE_URL), which a browser can replay instead,
+      # in a run of its own while everyone else stays on live. Only the server reads them.
+      GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,remote:remote-history"
       # The streamer's run cap, from the shell when set (more than 8 clients:
       # a load test, many browser tabs); 8 otherwise, as in the code.
       PMU_TEST_STREAMER_MAX_RUNS: "${PMU_TEST_STREAMER_MAX_RUNS:-8}"
