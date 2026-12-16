@@ -1,8 +1,9 @@
-"""The measurement window: the last ``seconds`` of every column of the live grid's frames.
+"""The measurement window: the last ``seconds`` of every column of a feed's frames.
 
-One for the process, written by the live grid's follower (``live.py``) and read by the panels, all
-on the event loop: nothing here needs a lock. A frame with a new layout (the simulation rebuilt its
-model) starts the window over, and moves ``generation``, which is how a reader knows that the
+One per feed (``live.GridFeed``: the live grid's, and each replay's), written by its follower and
+read by the panels, all on the event loop: nothing here needs a lock. A frame with a new layout (the
+simulation rebuilt its model, or another recording) starts the window over, and so does ``clear``
+(a replay that went back); either moves ``generation``, which is how a reader knows that the
 columns it chose are no longer the same columns.
 """
 
@@ -59,6 +60,13 @@ class MeasurementWindow:
         self._data[self._k] = np.array(frame.values, dtype=float)  # None is NaN
         self._k = (self._k + 1) % len(self._t)
         self.appended += 1
+
+    def clear(self) -> None:
+        """Start over: forget the layout, so the next frame starts a new generation even in the same
+        one (a replay that went back). Until then there is no header, which every reader checks."""
+        self.header = None
+        self.channels = []
+        self.appended = 0
 
     def _start(self, header: PmuHeader) -> None:
         n = max(int(round(self.seconds * header.data_rate)), 1)

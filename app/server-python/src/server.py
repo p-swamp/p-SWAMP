@@ -42,6 +42,7 @@ import grid_monitor.islanding
 import grid_monitor.line_outage
 import grid_monitor.oscillations
 import grid_monitor.phasors
+import grid_monitor.player
 import grid_monitor.time_window
 import pmu_test_streamer
 import reference_subapp
@@ -131,6 +132,11 @@ APPS = [
         grid_monitor.phasors,
         "Voltage phasors, referred to a rotating reference. "
         "Only downstream snapshots, no upstream commands to it yet.",
+    ),
+    AppEntry(
+        "player",
+        grid_monitor.player,
+        "The grid monitor's player, per browser: the live grid or a history to replay, and its playback controls.",
     ),
     AppEntry(
         "reference-subapp",
