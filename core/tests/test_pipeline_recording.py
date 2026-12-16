@@ -115,3 +115,42 @@ async def test_a_tape_is_fed_the_module_results_of_its_live_run_and_no_other():
     await asyncio.sleep(0.1)
     assert [r.result.value for r in tape.results] == [1.0]
     await live.stop()
+
+
+class RecordsTape(Tape):
+    """A tape of a module's results alone, as a recorder of records is (ADR-019): no frames."""
+
+    name = "records-tape"
+    inputs = (NumberResult,)
+
+    def __init__(self, source: str = "records", **settings) -> None:
+        super().__init__(source, **settings)
+        self.results: list[NumberResult] = []
+
+    def process(self, result: NumberResult) -> None:
+        self.results.append(result)
+
+
+async def test_a_tape_of_results_alone_is_fed_them_and_no_frame():
+    transport = InMemoryTransport()
+    app = Pipeline("app", lambda: SourceSet([TickingSource("tick"), RecordsTape(feed="tick")]))
+    (live,) = await start_live_runs(app, transport)
+    tape = live.sources.instances["records"]
+    await asyncio.sleep(0.1)  # frames tick meanwhile
+    await transport.publish(number(1.0), app="app", key=str(live.stream_key))
+    await until(lambda: len(tape.results) >= 1, timeout=2)
+    assert [r.result.value for r in tape.results] == [1.0] and tape.got == []
+    await live.stop()
+    assert tape.torn_down
+
+
+async def test_two_tapes_of_one_feed_are_each_fed_what_they_read():
+    """Records with one retention and frames with another are two recorders on one feed."""
+    transport = InMemoryTransport()
+    app = Pipeline("app", lambda: SourceSet([TickingSource("tick"), Tape(feed="tick"), RecordsTape(feed="tick")]))
+    (live,) = await start_live_runs(app, transport)
+    frames, records = live.sources.instances["tape"], live.sources.instances["records"]
+    await transport.publish(number(2.0), app="app", key=str(live.stream_key))
+    await until(lambda: len(records.results) >= 1 and len(frames.got) >= 1, timeout=2)
+    assert [r.result.value for r in records.results] == [2.0] and records.got == []
+    await live.stop()

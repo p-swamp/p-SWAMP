@@ -40,6 +40,12 @@ class Recorder(Playable, SourceModule):
         EnvSetting("ROLL_HOURS", "Hours of frames after which a new segment starts", default="6", kind="float"),
         EnvSetting("FLUSH_SECONDS", "Seconds between writes to disk", default="1", kind="seconds"),
         EnvSetting("MAX_BYTES", "Bytes kept: the oldest segments go first", default=str(5 * 1024**3), kind="int"),
+        EnvSetting(
+            "MAX_AGE_DAYS",
+            "Days a segment is kept after it was last written; 0: no age limit, only MAX_BYTES",
+            default="0",
+            kind="float",
+        ),
     )
 
     def __init__(self, source: str | None = None, **settings: Any) -> None:
@@ -53,6 +59,7 @@ class Recorder(Playable, SourceModule):
             roll=timedelta(hours=self.settings.roll_hours),
             flush_every=self.settings.flush_seconds,
             max_bytes=self.settings.max_bytes,
+            max_age=timedelta(days=self.settings.max_age_days) if self.settings.max_age_days > 0 else None,
             codecs=[codec_for(model) for model in self.recorded],
         )
 
