@@ -157,6 +157,15 @@ class _Worker:
         with self._sending:
             self._down.send(message)
 
+    def _send_to_job(self, message: tuple) -> None:
+        """``send``, for a stream that is reading: a pipe already broken says the worker is gone, as the
+        ``dead`` its receiving thread delivers later would, and can arrive before it."""
+        try:
+            self.send(message)
+        except (BrokenPipeError, OSError) as error:
+            self.alive = False
+            raise RuntimeError("the remote-history worker process ended") from error
+
     async def columns(
         self,
         job: int,
@@ -168,7 +177,7 @@ class _Worker:
     ) -> AsyncIterator[tuple]:
         finished = False
         try:
-            self.send(("start", job, spec, start, end, stations))
+            self._send_to_job(("start", job, spec, start, end, stations))
             taken = 0
             while True:
                 message = await queue.get()
@@ -177,7 +186,7 @@ class _Worker:
                         yield item
                         taken += 1
                         if taken % STEP == 0:
-                            self.send(("credit", job, STEP))
+                            self._send_to_job(("credit", job, STEP))
                     case ("end", _):
                         finished = True
                         return
