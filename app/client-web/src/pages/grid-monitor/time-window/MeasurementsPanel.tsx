@@ -27,7 +27,7 @@ export function MeasurementsPanel({
 }: {
   variant?: PanelVariant
 }) {
-  const { buffer, subscribe, channels, samplingRate, status, connected, selectChannels } =
+  const { buffer, subscribe, channels, samplingRate, catalogue, status, connected, selectChannels } =
     useTimeWindowSocket()
 
   const ready = connected && channels.length > 0
@@ -66,7 +66,7 @@ export function MeasurementsPanel({
           channels={channels}
           height={CHART_HEIGHT[variant]}
         />
-        <ChannelPicker selected={channels} onChange={selectChannels} />
+        <ChannelPicker catalogue={catalogue} selected={channels} onChange={selectChannels} />
       </div>
     </Panel>
   )

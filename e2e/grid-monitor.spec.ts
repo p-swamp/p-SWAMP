@@ -108,7 +108,7 @@ test.describe('Grid monitor', () => {
         expect(overflow).toBeLessThanOrEqual(0)
     })
 
-    test('opens five sockets, one per stream, however many views read them', async ({ page }) => {
+    test('opens six sockets, one per stream, however many views read them', async ({ page }) => {
         // Only the monitor's: under the Vite dev server the page also holds a
         // hot-reload socket, and every page holds the error tray's.
         const sockets: string[] = []
@@ -123,6 +123,7 @@ test.describe('Grid monitor', () => {
             '/api/islanding/ws',
             '/api/line-outage/ws',
             '/api/phasors/ws',
+            '/api/player/ws',
             '/api/time-window/ws',
         ])
     })
