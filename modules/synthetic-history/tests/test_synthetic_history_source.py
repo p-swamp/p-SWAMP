@@ -3,6 +3,7 @@
 
 """The Synthetic history source: the conformance every source passes, and what is its own."""
 
+import asyncio
 import time
 from datetime import datetime, timedelta
 
@@ -10,6 +11,7 @@ import pytest
 
 from pswamp_core.testing import SourceConformance
 from pswamp_core.util.time import UTC
+from pswamp_models.pmu import PmuFrame
 from pswamp_modules.synthetic_history import SyntheticHistory
 
 T0 = datetime(2025, 10, 1, tzinfo=UTC)
@@ -122,3 +124,20 @@ def test_bad_settings_are_refused(settings):
 def test_it_is_a_playable_history():
     assert SyntheticHistory.kind == "history"
     assert SyntheticHistory.commands
+
+
+async def test_a_run_plays_it_from_its_first_frame():
+    """A run starts it as its player, paused on its first frame. (Its first instant was once kept as
+    ``start``, which hid ``Playable.start``: no run could switch to it.)"""
+    published = []
+    source = SyntheticHistory(**SMALL)
+    await source.start(type("Sink", (), {"publish": staticmethod(published.append)})())
+    try:
+        for _ in range(200):
+            if any(isinstance(m, PmuFrame) for m in published):
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        await source.stop()
+    frames = [m for m in published if isinstance(m, PmuFrame)]
+    assert frames and frames[0].timestamp == T0 and source.status().paused
