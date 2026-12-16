@@ -62,7 +62,7 @@ a script can do with any module:
   over the same store. That store has no version stamp, so the simulation looks
   for edits every couple of seconds.
 
-```
+```shell
 uv run --package pswamp-frame-stats --extra rtsim python modules/frame-stats/examples/rtsim_frame_stats.py --save fs.png
 ```
 

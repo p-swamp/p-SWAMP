@@ -238,7 +238,7 @@ A deployment names the source in its pipeline's source list, either in
 or, as compose and k8s do, through the environment; each source reads its own
 `{NAME}_{SETTING}` variables, `REMOTE_*` for the source named `remote`:
 
-```
+```shell
 PMU_TEST_STREAMER_SOURCES=sample:sample-replay,live:live-synthetic,remote:remote-history
 REMOTE_URL=http://remote-data:8100      # required
 REMOTE_TIMEOUT=30                       # seconds; default 30

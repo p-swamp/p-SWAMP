@@ -563,7 +563,7 @@ for label, mods in (("two producers of BodyResult", (A, B)), ("a module that rea
 Under its own project name and ports, so a developer's `p-swamp` stack on
 :8000 is untouched:
 
-```
+```shell
 docker build -t p-swamp:review .
 docker compose -p pswamp-review -f docker-compose.yml -f compose.review.yml up -d --wait   # :8132
 ```

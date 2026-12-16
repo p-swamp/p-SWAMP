@@ -148,7 +148,7 @@ Commit both generated artifacts with the model change.
 
 ### I want to add a whole new page and its api
 
-```
+```shell
 uv run pswamp new subapp flow-map "Flow Map"
 ```
 
@@ -185,7 +185,7 @@ anything that changes on the socket. Then regenerate and commit.
 You changed the api and left the committed contract behind. The check prints the
 diff:
 
-```
+```shell
 uv run pswamp api generate      # regenerate both artifacts
 ```
 
@@ -196,7 +196,7 @@ then commit both. Hand-edit nothing — that is the whole fix.
 Run a server and open `/docs` (Swagger UI, grouped by app) or `/redoc`. Without
 one, query the committed file:
 
-```
+```shell
 jq '.paths | keys' doc/api/openapi.json                  # every HTTP operation
 jq '.["x-websocket-channels"]' doc/api/openapi.json      # every socket channel
 jq '.components.schemas | keys' doc/api/openapi.json     # every model

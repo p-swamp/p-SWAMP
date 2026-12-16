@@ -167,7 +167,7 @@ same in both; only the transport differs.
 A worker is the same image running `python -m pswamp_core.worker`, configured
 by the same transport variables as the server plus:
 
-```
+```shell
 PSWAMP_WORKER_PIPELINES=pmu-test-streamer.toml   # pipeline files whose modules to host (relative to the working directory)
 PSWAMP_WORKER_MODULES=range-summary              # optional: only these
 ```
@@ -511,7 +511,7 @@ pipeline file (`pipelines/<app>.toml`; `name` and `module`, an entry point; the
 first is the default), which `<APP>_SOURCES` (`name:entry-point,...`) replaces
 when set. Each source reads its own `{NAME}_{SETTING}` variables:
 
-```
+```shell
 PMU_TEST_STREAMER_SOURCES=sample:sample-replay,live:acme-feed
 LIVE_BOOTSTRAP_SERVERS=kafka.acme:9092
 ```

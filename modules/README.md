@@ -71,7 +71,7 @@ docstrings.
 
 ## Commands
 
-```
+```shell
 uv run pswamp test module frame-stats     # one module's tests (folder or entry-point name)
 uv run pswamp test server                 # every suite, these included
 uv run pswamp new module <slug> "<Label>" # a new module project, its models, pipeline, api and page
