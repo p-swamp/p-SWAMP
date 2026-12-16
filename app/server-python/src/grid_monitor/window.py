@@ -82,8 +82,12 @@ class MeasurementWindow:
         return [] if self.header is None else self.header.columns(measurement=measurement)
 
     def snapshot(self, columns: list[int]) -> tuple[np.ndarray, np.ndarray]:
-        """The window's times and ``columns``, oldest first; NaN where nothing has been appended yet."""
-        order = np.roll(np.arange(len(self._t)), -self._k)
+        """The window's times and ``columns``, oldest first: only the rows appended so far, so a
+        window still filling (a new layout, a replay just started) has no rows without a time. A
+        chart takes its time axis from the first and last times, and a NaN there draws nothing."""
+        n = len(self._t)
+        filled = min(self.appended, n)
+        order = (self._k - filled + np.arange(filled)) % max(n, 1)
         return self._t[order], self._data[np.ix_(order, columns)]
 
     def recent(self, columns: list[int], seconds: float) -> np.ndarray:

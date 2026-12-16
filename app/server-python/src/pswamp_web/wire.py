@@ -235,7 +235,9 @@ class TimeWindowSlice(BaseModel):
     client; an "append" carries only the samples added since the last message.
     The server sends "full" on connect and whenever the selection changes, and
     "append" the rest of the time. ``seq`` counts messages so a client can tell
-    it missed one and ask for a fresh "full".
+    it missed one and ask for a fresh "full". A "full" carries only the samples
+    the window holds so far: fewer than ``n_samples`` while it fills (a new
+    layout, a replay just started), never rows without a time.
     """
 
     type: Literal["state"] = "state"

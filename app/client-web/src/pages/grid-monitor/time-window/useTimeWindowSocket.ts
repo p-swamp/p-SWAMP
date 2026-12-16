@@ -37,12 +37,15 @@ export type WindowBuffer = {
   channels: ChannelInfo[]
   /** Capacity, so appends know when to start discarding from the front. */
   capacity: number
+  /** The window's length in seconds (`capacity` at the sampling rate), the
+   *  chart's fixed x span; `null` when the rate is unknown. */
+  span: number | null
 }
 
 type TimeWindowMessage = Wire['TimeWindowSlice']
 
 function emptyBuffer(): WindowBuffer {
-  return { t: [], series: [], channels: [], capacity: 0 }
+  return { t: [], series: [], channels: [], capacity: 0, span: null }
 }
 
 export function useTimeWindowSocket() {
@@ -68,6 +71,10 @@ export function useTimeWindowSocket() {
       buf.series = message.series.map((s) => [...s])
       buf.channels = message.channels ?? []
       buf.capacity = message.n_samples ?? message.t.length
+      buf.span =
+        message.n_samples && message.sampling_rate
+          ? message.n_samples / message.sampling_rate
+          : null
       // Only on a full message: on connect, on a selection change, and when
       // what this browser reads changes (a new layout, a replay and back).
       setShape({

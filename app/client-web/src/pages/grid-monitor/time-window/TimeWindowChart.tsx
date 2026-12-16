@@ -94,6 +94,17 @@ export function TimeWindowChart({
         height,
         // Times are epoch seconds, uPlot's native x scale, so the axis formats
         // as wall-clock time with no extra configuration.
+        scales: {
+          x: {
+            // The window's whole length back from the newest sample, so a
+            // window still filling grows in from the right on a steady axis
+            // rather than stretching from its first sample to its last.
+            range: (_u, min, max) => {
+              const span = buffer.current?.span
+              return span && Number.isFinite(max) ? [max - span, max] : [min, max]
+            },
+          },
+        },
         series: [
           {},
           ...channels.map((channel, i) => ({

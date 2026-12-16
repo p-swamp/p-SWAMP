@@ -62,6 +62,22 @@ def test_a_replay_starts_over_when_its_stream_does():
     assert feed.window.generation == generation + 1 and feed.window.appended == 1  # the same layout, a new generation
 
 
+def test_a_window_still_filling_is_sent_without_rows_that_have_no_time(monkeypatch):
+    import grid_monitor.time_window.api as api
+
+    feed = replay_feed()
+    for frame in frames(5):
+        feed.on_frame(frame)
+    monkeypatch.setattr(api, "feed_for", lambda _client_id: feed)
+    state = api.ClientState()
+    full = api.build_message(state)
+    assert full.mode == "full" and full.n_samples == 1500
+    assert len(full.t) == 5 and None not in full.t  # a chart's time axis is its first and last time
+    feed.on_frame(frames(1, start=T0 + timedelta(seconds=1))[0])
+    append = api.build_message(state)
+    assert append.mode == "append" and len(append.t) == 1
+
+
 def test_a_view_is_woken_by_the_feed_its_browser_reads_only():
     from grid_monitor.live import ALARMS, GridFeed, Views
 
