@@ -13,7 +13,6 @@ import {
 import { ALARM_PARAM } from './monitorTime'
 
 import { MonitorTimeData } from './MonitorTimeData'
-import { PortCaveat } from './PortCaveat'
 import { AppStatusPanel } from './app-status/AppStatusPanel'
 import { GridViewPanel } from './grid-view/GridViewPanel'
 import { MapOverlayData } from './grid-view/MapOverlayData'
@@ -93,7 +92,6 @@ export function MonitorShell() {
                       everything scrolls inside its own dock. Below that there is no
                       room for a window, so the docks stack and the page scrolls. */}
                   <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
-                    <PortCaveat />
                     <PlayerBar />
 
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
