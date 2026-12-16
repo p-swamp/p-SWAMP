@@ -15,6 +15,7 @@ broke", is said.
 
 from __future__ import annotations
 
+import functools
 from datetime import datetime
 from typing import Annotated, Literal
 import math
@@ -45,7 +46,14 @@ __all__ = [
 
 #: Phase-to-neutral volts per kV of nominal (line-to-line) voltage.
 _V_PER_KV_PHASE_TO_NEUTRAL = 1_000.0 / math.sqrt(3)
-
+#: Phase rows per station.
+_PER_STATION = 3
+# Per phase: its phase shift, and the base angle of a balanced three-phase set.
+_PHASE_SHIFTS = tuple((0.2 * phase, angle) for phase, angle in enumerate((-80.0, 160.0, 40.0)))
+_KNOWN_STATIONS = {
+    "NO 12345": ("Ba1",  0.0, 420),
+    "NO 54321": ("Ab3", 17.0, 132),
+}
 
 class RemoteDataQuery(BaseModel):
     """A range query: the timestamp records in ``[start, end)``; a null bound is
@@ -114,57 +122,49 @@ class PhasorsResponse(RemoteDataResult):
         Ids are ``"<country> <pmu number>"``. The two base stations keep fixed
         peers and offsets; any other id gets them derived from its number.
         """
-        phases = (1, 2, 3)
-        # Per-phase base angle of a balanced three-phase set.
-        base_angles = {1: -80.0, 2: 160.0, 3: 40.0}
-        known = {
-            "NO 12345": ("Ba1",  0.0, 420),
-            "NO 54321": ("Ab3", 17.0, 132),
-        }
-        msg = PhasorsData(
-            ts=ts,
-            len=0,
-            country=[],
-            pmu    =[],
-            peer   =[],
-            kv_feed=[],
-            phase  =[],
-            freq   =[],
-            rocof  =[],
-            v_mag  =[],
-            i_mag  =[],
-            v_ang  =[],
-            i_ang  =[],
-        )
-        for station_id in station_ids:
-            country, _, number = station_id.partition(" ")
-            pmu = int(number)
-            peer, offset, kv_feed = known.get(
-                station_id,
-                (f"{chr(65 + pmu % 26)}{chr(97 + pmu // 26 % 26)}{pmu % 10}", float(pmu % 100), 300),
-            )
-            freq  = _sine_at(ts, center=50.0, amplitude=0.1 , period_seconds=60.0, phase=offset)
-            rocof = _sine_at(ts, center= 0.0, amplitude=0.02, period_seconds=10.0, phase=offset)
-            for p in phases:
-                msg.country.append(country)
-                msg.pmu    .append(pmu)
-                msg.freq   .append(freq)
-                msg.rocof  .append(rocof)
-                msg.peer   .append(peer)
-                msg.kv_feed.append(kv_feed)
-                msg.phase  .append(p)
-                msg.v_mag  .append(_sine_at(ts, center=kv_feed * _V_PER_KV_PHASE_TO_NEUTRAL, amplitude=5_000.0, period_seconds=300.0, phase=0.2 * (p - 1) +       offset))
-                msg.i_mag  .append(_sine_at(ts, center=                                10.0, amplitude=    0.2, period_seconds= 45.0, phase=0.2 * (p - 1) + 0.6 + offset))
-                msg.v_ang  .append(_normalize_angle(base_angles[p] + _sine_at(ts, center=0.0, amplitude=2.0, period_seconds=600.0, phase=0.2 * (p - 1) + 0.1 + offset)))
-                msg.i_ang  .append(_normalize_angle(base_angles[p] + _sine_at(ts, center=0.0, amplitude=5.0, period_seconds=120.0, phase=0.2 * (p - 1) + 0.7 + offset)))
-        msg.len = len(msg.phase)
+        sin = math.sin
+        # ``2 * pi * t``, the same for every value of the record.
+        w = 2 * math.pi * ts.timestamp()
+        stations = [_station(station_id) for station_id in station_ids]
+        count = len(stations)
+        rows = _PER_STATION * count
+
+        def spread(per_station: list) -> list:
+            """Each station's value repeated for its rows."""
+            column = [None] * rows
+            for phase in range(_PER_STATION):
+                column[phase::_PER_STATION] = per_station
+            return column
+
+        offsets = [station[3] for station in stations]
+        centers = [station[5] for station in stations]
+        v_mag, i_mag, v_ang, i_ang = ([None] * rows for _ in range(4))
+        for phase, (shift, base_angle) in enumerate(_PHASE_SHIFTS):
+            v_mag[phase::_PER_STATION] = [c + 5_000.0 * sin(w / 300.0 + (shift + o)      ) for c, o in zip(centers, offsets)]
+            i_mag[phase::_PER_STATION] = [10.0 + 0.2  * sin(w / 45.0  + (shift + 0.6 + o)) for o    in offsets              ]
+            v_ang[phase::_PER_STATION] = [_normalize_angle(base_angle + (0.0 + 2.0 * sin(w / 600.0 + (shift + 0.1 + o)))) for o in offsets]
+            i_ang[phase::_PER_STATION] = [_normalize_angle(base_angle + (0.0 + 5.0 * sin(w / 120.0 + (shift + 0.7 + o)))) for o in offsets]
         return PhasorsResponse(
             mrid = request_id,
             v    = 1,
             ts   = datetime.now(),
             seq  = seq,
             kind = "timestamp",
-            msg  = msg,
+            msg  = PhasorsData.model_construct(
+                ts     =ts,
+                len    =rows,
+                country=spread([station[0] for station in stations]),
+                pmu    =spread([station[1] for station in stations]),
+                peer   =spread([station[2] for station in stations]),
+                kv_feed=spread([station[4] for station in stations]),
+                phase  =[1, 2, 3] * count,
+                freq   =spread([50.0 + 0.1 * sin(w / 60.0 + o) for o in offsets]),
+                rocof  =spread([0.0 + 0.02 * sin(w / 10.0 + o) for o in offsets]),
+                v_mag  =v_mag,
+                i_mag  =i_mag,
+                v_ang  =v_ang,
+                i_ang  =i_ang,
+            ),
         )
 
 
@@ -182,18 +182,17 @@ class ErrorResponse(RemoteDataResult):
     msg: ErrorMessage
 
 
-def _sine_at(
-    ts: datetime,
-    center: float,
-    amplitude: float,
-    period_seconds: float,
-    phase: float = 0.0,
-) -> float:
-    t = ts.timestamp()
-
-    return center + amplitude * math.sin(
-        2 * math.pi * t / period_seconds + phase
+@functools.lru_cache(maxsize=None)
+def _station(station_id: str) -> tuple[str, int, str, float, int, float]:
+    """What a test station's rows hold apart from the time: country, pmu number, peer,
+    phase offset, kV and the centre of its voltage."""
+    country, _, number = station_id.partition(" ")
+    pmu = int(number)
+    peer, offset, kv_feed = _KNOWN_STATIONS.get(
+        station_id,
+        (f"{chr(65 + pmu % 26)}{chr(97 + pmu // 26 % 26)}{pmu % 10}", float(pmu % 100), 300),
     )
+    return country, pmu, peer, offset, kv_feed, kv_feed * _V_PER_KV_PHASE_TO_NEUTRAL
 
 
 def _normalize_angle(angle: float) -> float:

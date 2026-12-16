@@ -110,15 +110,59 @@ _PhasorsResponseLike = PhasorsResponse | _PhasorsRes
 _EndResponseLike     = EndResponse     | _EndRes
 _ErrorResponseLike   = ErrorResponse   | _ErrorRes
 
-#: One timestamp as the worker sends it: the frame time, its header rows, and its values.
-Columns = tuple[
-    datetime,
-    list[str],
-    list[str],
-    list[str],
-    list[str],
-    list[float | None]
-]
+#: The labels of a frame's columns: station, channel, measurement and unit of each. Four lists as long
+#: as the frame, and the same for as long as the rows are the same ones.
+Layout = tuple[list[str], list[str], list[str], list[str]]
+
+#: One timestamp as the worker sends it: its time, its values, and its layout when that is not the
+#: one of the timestamp before (so a worker sends the labels once, not with every frame).
+Columns = tuple[datetime, list[float | None], Layout | None]
+
+#: Columns each phasor row contributes: f, df, V_Magnitude, I_Magnitude, V_Angle, I_Angle.
+_PER_ROW = 6
+
+
+class _Layouts:
+    """What a stream's phasor rows are, kept from record to record. The labels of the columns follow
+    from who and what each row is (country, PMU, peer, voltage level, phase), which hardly ever
+    changes, so they are built when it does, and ``rows_for`` says ``None`` for every record in
+    between. Building them is most of what mapping a record costs, and the labels are most of a
+    frame's bytes."""
+
+    def __init__(self) -> None:
+        self._identity: tuple | None = None
+
+    def rows_for(self, record: _PhasorsDataLike) -> Layout | None:
+        identity = (record.country, record.pmu, record.peer, record.kv_feed, record.phase)
+        if identity == self._identity:
+            return None
+
+        self._identity = identity
+        count = record.len
+        # One slice per column kind (they run in C) over names built once per row, instead of a Python
+        # step for each of the six labels of each row.
+        names = [f"{country} {pmu}" for country, pmu in zip(record.country, record.pmu)]
+        voltages = [f"{kv}_{peer}_U_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
+        currents = [f"{kv}_{peer}_I_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
+
+        stations = [""] * (_PER_ROW * count)
+        for column in range(_PER_ROW):
+            stations[column::_PER_ROW] = names
+        channels = [""] * (_PER_ROW * count)
+        channels[0::_PER_ROW] = ["f" ] * count
+        channels[1::_PER_ROW] = ["df"] * count
+        channels[2::_PER_ROW] = voltages
+        channels[3::_PER_ROW] = currents
+        channels[4::_PER_ROW] = voltages
+        channels[5::_PER_ROW] = currents
+        measurements = ["f" , "df"  , "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle"] * count
+        units        = ["Hz", "Hz/s", "kV"         , "A"          , "deg"    , "deg"    ] * count
+        return stations, channels, measurements, units
+
+
+def _header(layout: Layout, rate: float) -> PmuHeader:
+    station, channel, measurement, units = layout
+    return PmuHeader(station=station, channel=channel, measurement=measurement, units=units, data_rate=rate)
 
 
 def _split_lines(data: bytes) -> tuple[list[bytes], bytes]:
@@ -220,9 +264,14 @@ class RemoteHistory(Playable, SourceModule):
         rate = await self._measure_rate()
         columns = self._worker_columns(start, end, stations) if self.workers else self._acolumns(start, end, stations)
         # aclosing: a stream closed early (a seek) stops the worker's read too.
+        header: PmuHeader | None = None  # one for as long as the layout is the same: built, hashed and compared once
         async with contextlib.aclosing(columns) as stream:
-            async for item in stream:
-                yield self._to_frame(item, rate)
+            async for timestamp, values, layout in stream:
+                if layout is not None:
+                    header = _header(layout, rate)
+                if header is None:
+                    raise RuntimeError(f"{self.source}: a frame came before its layout")
+                yield self._to_frame(timestamp, values, header)
 
 
     async def _worker_columns(
@@ -250,6 +299,7 @@ class RemoteHistory(Playable, SourceModule):
         """Read and page timestamp records in the process that owns the connection."""
         window = TimeRange(start, end)
         request_id = uuid4().hex
+        layouts = _Layouts()
         page_start = window.start
         async with self._http() as http:
             for page in itertools.count(1):
@@ -271,7 +321,7 @@ class RemoteHistory(Playable, SourceModule):
                             raise RuntimeError(f"{self.source}: records are not in timestamp order")
                         last = timestamp
                         if wanted.contains(timestamp):
-                            yield self._columns(record)
+                            yield self._columns(record, layouts)
                 if received < self.page or last is None:
                     return  # the service has no more
                 following = last + _MICROSECOND
@@ -405,8 +455,8 @@ class RemoteHistory(Playable, SourceModule):
         return None
 
 
-    def _columns(self, record: _PhasorsDataLike) -> Columns:
-        """Turn each phase row into frequency, ROCOF and its voltage/current phasors."""
+    def _columns(self, record: _PhasorsDataLike, layouts: _Layouts) -> Columns:
+        """A record as its time, its values and, when it is new, its layout."""
         count = record.len
         fields = (
             record.country,
@@ -427,70 +477,28 @@ class RemoteHistory(Playable, SourceModule):
                 "but its fields have different lengths"
             )
 
-        stations    : list[str] = []
-        channels    : list[str] = []
-        measurements: list[str] = []
-        units       : list[str] = []
-        values      : list[float | None] = []
-        for index in range(count):
-            station = f"{record.country[index]} {record.pmu[index]}"
-            phase   = f"L{record.phase[index]}"
-            voltage_channel = f"{record.kv_feed[index]}_{record.peer[index]}_U_{phase}"
-            current_channel = f"{record.kv_feed[index]}_{record.peer[index]}_I_{phase}"
-            stations.extend([station] * 6)
-            channels.extend([
-                "f",
-                "df",
-                voltage_channel,
-                current_channel,
-                voltage_channel,
-                current_channel,
-            ])
-            measurements.extend([
-                "f",
-                "df",
-                "V_Magnitude",
-                "I_Magnitude",
-                "V_Angle",
-                "I_Angle",
-            ])
-            units.extend(["Hz", "Hz/s", "kV", "A", "deg", "deg"])
-            values.extend([
-                record.freq[index],
-                record.rocof[index],
-                record.v_mag[index] / 1_000.0,  # V to kV
-                record.i_mag[index],
-                record.v_ang[index],
-                record.i_ang[index],
-            ])
-        return (
-            ensure_utc(record.ts),
-            stations,
-            channels,
-            measurements,
-            units,
-            values,
-        )
+        # Each row is f, df, V_Magnitude, I_Magnitude, V_Angle, I_Angle: the arrays are interleaved
+        # by slices, which run in C, where a loop over the rows is a Python step for each value.
+        values: list[float | None] = [0.0] * (_PER_ROW * count)
+        values[0::_PER_ROW] = record.freq
+        values[1::_PER_ROW] = record.rocof
+        values[2::_PER_ROW] = [volts / 1_000.0 for volts in record.v_mag]  # V to kV
+        values[3::_PER_ROW] = record.i_mag
+        values[4::_PER_ROW] = record.v_ang
+        values[5::_PER_ROW] = record.i_ang
+        return ensure_utc(record.ts), values, layouts.rows_for(record)
 
 
-    def _to_frame(self, columns: Columns, rate: float) -> PmuFrame:
-        timestamp, station, channel, measurement, units, values = columns
-        return PmuFrame(
-            timestamp=timestamp,
-            mRID=self.source,
-            header=PmuHeader(
-                station=station,
-                channel=channel,
-                measurement=measurement,
-                units=units,
-                data_rate=rate,
-            ),
-            values=values,
-        )
+    def _to_frame(self, timestamp: datetime, values: list[float | None], header: PmuHeader) -> PmuFrame:
+        # Not validated again: the values were made with the header's rows, so they are as many as its
+        # columns, and the checks of a model run for every frame, 50 a second a stream.
+        return PmuFrame.model_construct(timestamp=timestamp, mRID=self.source, header=header, values=values)
 
 
     def _frame(self, record: _PhasorsDataLike, rate: float) -> PmuFrame:
-        return self._to_frame(self._columns(record), rate)
+        timestamp, values, layout = self._columns(record, _Layouts())
+        assert layout is not None  # the first record of its own stream
+        return self._to_frame(timestamp, values, _header(layout, rate))
 
 
 

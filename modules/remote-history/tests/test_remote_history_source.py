@@ -545,6 +545,31 @@ def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
     ]
 
 
+def test_the_layout_comes_with_the_first_record_and_again_only_when_the_rows_change():
+    from datetime import timedelta
+
+    from pswamp_models.remote_data import PhasorsResponse
+    from pswamp_modules.remote_history.source import _Layouts
+
+    source, layouts = RemoteHistory(url="u"), _Layouts()
+    first  = PhasorsResponse.test_record("q", T0, 1, ["NO 12345"]).msg
+    later  = PhasorsResponse.test_record("q", T0 + timedelta(milliseconds=20), 2, ["NO 12345"]).msg
+    joined = PhasorsResponse.test_record("q", T0 + timedelta(milliseconds=40), 3, ["NO 12345", "NO 54321"]).msg
+
+    _, values, layout = source._columns(first, layouts)
+    assert layout is not None and len(values) == len(layout[0]) == 18
+    assert source._columns(later, layouts)[2] is None  # the same rows, new values: no layout
+    _, values, layout = source._columns(joined, layouts)
+    assert layout is not None and len(values) == len(layout[0]) == 36  # a station joined
+    assert source._columns(joined, layouts)[2] is None
+
+
+async def test_one_header_serves_every_frame_of_a_layout():
+    frames = [f async for f in over(create_app(Served("served"))).aread()]
+    assert len(frames) == len(FRAMES) and len({id(f.header) for f in frames}) == 1
+    assert len({f.header.header_id for f in frames}) == 1
+
+
 def test_timestamp_phasor_arrays_must_match_declared_length():
     from pswamp_models.remote_data import PhasorsData
 

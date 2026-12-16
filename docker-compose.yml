@@ -87,6 +87,7 @@ services:
         "uvicorn", "server:app",
         "--host", "0.0.0.0",
         "--port", "8000",
+        "--ws-per-message-deflate", "false",
         "--reload",
         "--reload-dir", "/workspace/p-SWAMP/app/server-python/src",
         "--reload-dir", "/workspace/p-SWAMP/models/src",

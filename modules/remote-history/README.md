@@ -88,8 +88,9 @@ it however many threads it has, so one process serves a few streams at 50 Hz. Wi
 `REMOTE_WORKERS=N` the reading, decoding and mapping of each stream is done by one of at most
 `N` worker processes (`worker.py`, as the live simulation has its engine process), shared by
 every stream of the server, each started when a stream finds the others busy. A worker sends up
-one small message per frame (its time, the header rows of its columns and their values), and the
-server only builds the `PmuFrame`.
+one small message per frame (its time and its values, and the labels of its columns only when they
+change: a frame's labels are most of its size), and the
+server only builds the `PmuFrame`, from one `PmuHeader` that serves every frame of a layout.
 
 A worker may be at most 256 frames ahead of what the server has taken, so a paused replay leaves
 the connection unread and the service waiting as before, and a seek closes the connection at

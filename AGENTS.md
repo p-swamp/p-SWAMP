@@ -454,6 +454,9 @@ Key invariants to preserve:
   and a command the outage swallowed reaches the tray. A readiness probe failing
   on the broker would also take the grid monitor, which needs no broker, off the
   Service.
+- **WebSocket compression is off.** uvicorn's permessage-deflate compresses every message
+  of every socket on the event loop: with eight clients on the PMU test streamer (a state of
+  tens of kB, 50 times a second) it was a third of the server's CPU. `server.py` turn it off.
 - **Every api lives under `/api/<app>/`.** The prefix is `AppEntry.prefix`,
   derived from that entry's slug in `APPS` in `server.py` rather than from the
   package, so a router declares plain paths (`"/ws"`, `"/count/bump"`) and is
