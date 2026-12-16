@@ -509,6 +509,18 @@ async def test_the_stub_yields_one_chunk_per_timestamp():
     assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 7, 6)
 
 
+@pytest.mark.parametrize(("station", "index"), [("NO 12345", 0), ("NO 54321", 1), ("NO 20007", 2), ("NO 20008", 3)])
+@pytest.mark.parametrize("offset_ms", [0, 37, 980, 86_400_013])
+def test_a_stub_table_line_is_the_record_of_its_row(station, index, offset_ms):
+    """The pre-built line, byte for byte, is ``to_line`` of the record built at its row's instant."""
+    from remote_data_stub.app import _TABLE_START, TABLE_ROWS, TABLE_SPAN, RecordTable, _record
+
+    ts, now = T0 + timedelta(milliseconds=offset_ms), datetime(2026, 2, 3, 4, 5, 6, 789)
+    built = _record("q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, station, index)
+    expected = built.model_copy(update={"ts": now, "msg": built.msg.model_copy(update={"ts": ts})}).to_line()
+    assert RecordTable().line("q-ø", ts, 41, station, index, now) == expected
+
+
 @pytest.mark.parametrize("request_id", ["caller-request.1", None])
 async def test_the_stub_echoes_or_generates_a_request_id(request_id):
     from uuid import UUID

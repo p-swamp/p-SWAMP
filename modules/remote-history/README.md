@@ -91,9 +91,12 @@ its end, so the source holds no connection between reads.
     uv run python modules/remote-history/examples/read_remote.py --url http://127.0.0.1:8100
 
 The remote data stub (`examples/remote_data_stub/`, `python -m remote_data_stub` with
-`examples/` on the `PYTHONPATH`) is a service to try it against: it generates two
-synthetic stations at each timestamp held by a history source,
+`examples/` on the `PYTHONPATH`) is a service to try it against: it serves
+synthetic stations (122: two, and relabelled copies of them) at each timestamp held by a history source,
 `sample-replay` by default (`REMOTE_DATA_STUB_SOURCE=name:entry-point`).
+Each station's records are built once, at start, for 50 instants of a second, and a
+frame takes the one of its place in its second: the values repeat every second, and
+serving a frame builds no model (`RecordTable`), so the stub keeps up with many clients.
 Compose and k8s run it with `history:synthetic-history`: a year with outages, as
 a long-term store would hold. The source's cadence and outages are preserved;
 the stub never generates records inside a gap. It yields the NDJSON lines for all stations at a
