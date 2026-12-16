@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   CheckCircle2Icon,
   LayersIcon,
+  MapPinOffIcon,
   RotateCcwIcon,
   WifiOffIcon,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { Panel } from '../Panel'
 import { useIslandingData } from '../islanding/islandingContext'
 import { useLineOutageData } from '../line-outage/lineOutageContext'
+import { useMonitorTime } from '../monitorTime'
 import { PLOT_BACKGROUND } from '../palette'
 import { PhasorsContext } from '../phasors/phasorsContext'
 import { TimeWindowContext } from '../time-window/timeWindowContext'
@@ -22,6 +24,7 @@ import type { PanelVariant } from '../variant'
 import { type FieldKind, FIELDS } from './field'
 import { createLiveValues, type LiveValues } from './liveValues'
 import { useMapOverlay } from './mapOverlay'
+import { onTheGrid } from './onTheGrid'
 import type { GridLayers, GridViewData, GridViewMode } from './renderer'
 import { loadMode, saveMode } from './savedView'
 import { buildScene } from './scene'
@@ -203,6 +206,21 @@ export function GridViewPanel({
     : 0
   const ready = connected && state !== null
 
+  // A replay from another grid has nothing to draw on this one: say so rather
+  // than show the live grid's map with none of the replay on it.
+  const time = useMonitorTime()
+  const catalogue = timeWindow?.catalogue
+  const replayStations = useMemo(() => {
+    const stations = new Set<string>()
+    catalogue?.forEach((channel) => stations.add(channel.station))
+    islands?.forEach((island) => island.stations.forEach((station) => stations.add(station)))
+    return stations
+  }, [catalogue, islands])
+  const offTheGrid =
+    time.mode === 'replay' &&
+    model !== null &&
+    onTheGrid(replayStations, model.buses.map((bus) => bus.name)) === false
+
   return (
     <Panel
       title="Grid view"
@@ -268,7 +286,12 @@ export function GridViewPanel({
         </div>
       }
       badge={
-        connected ? (
+        offTheGrid ? (
+          <Badge variant="outline" className="text-muted-foreground">
+            <MapPinOffIcon className="size-3" />
+            Not on this grid
+          </Badge>
+        ) : connected ? (
           separated.length > 0 ? (
             <Badge className="border-transparent bg-red-600/20 text-red-700 dark:text-red-400">
               <AlertTriangleIcon className="size-3" />
@@ -295,7 +318,19 @@ export function GridViewPanel({
         )}
         style={{ background: PLOT_BACKGROUND }}
       >
-        {scene ? (
+        {offTheGrid ? (
+          <div
+            className="flex size-full flex-col items-center justify-center gap-1 px-6 text-center text-sm text-white/70"
+            data-testid="grid-view-off-grid"
+          >
+            <MapPinOffIcon className="mb-1 size-6 text-white/50" />
+            <p>This replay is not on the grid in the CIM graph.</p>
+            <p className="text-xs text-white/50">
+              None of its {replayStations.size} station{replayStations.size === 1 ? '' : 's'} is a
+              bus of the map, so there is nothing of it to draw. The other docks show it.
+            </p>
+          </div>
+        ) : scene ? (
           <Suspense
             fallback={
               <div className="flex size-full items-center justify-center text-sm text-white/60">

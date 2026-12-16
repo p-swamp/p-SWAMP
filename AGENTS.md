@@ -910,7 +910,8 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   and starts over with it: window, islands, outage log and oscillations cleared,
   open alarms retired ("the replay moved"). It ends with its run. The topology
   stays the live grid's, since a history's stations need not be the grid's (the
-  remote history's are not): on a replay the map shows none of them.
+  remote history's are not): on a replay none of whose stations is a bus, the
+  grid view says so in place of the map (`grid-view/onTheGrid.ts`).
 - **`feeds.py`** — `REGISTRY`, the pipeline's runs, one per browser (the
   islanding detection page's too), and `feed_for(client_id)` (`FEEDS.of`): `LIVE`
   for a browser with no run or one on a live source, else a `GridFeed` of its run,

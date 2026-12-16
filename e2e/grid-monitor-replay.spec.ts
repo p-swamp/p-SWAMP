@@ -63,6 +63,8 @@ test.describe('grid monitor replay', () => {
     await expect(status(page).getByText(/Replay \(remote\) · \d+ channels @ 50 Hz/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/)
     await expect(frequencyFooter(page)).not.toHaveText(live!)
+    // Its stations are none of the grid's: the grid view says so in place of the map.
+    await expect(page.getByTestId('grid-view-off-grid')).toBeVisible()
 
     // Another browser (a context of its own, so another client id) is on the live grid.
     const other = await browser.newContext()
@@ -91,5 +93,6 @@ test.describe('grid monitor replay', () => {
     await expect(cursor(page)).toHaveCount(0)
     await expect(status(page).getByText(/Live simulation \(rtsim\)/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(live!, { timeout: 30_000 })
+    await expect(page.getByTestId('grid-view-off-grid')).toHaveCount(0)
   })
 })
