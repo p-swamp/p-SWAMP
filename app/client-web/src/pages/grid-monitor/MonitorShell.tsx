@@ -92,8 +92,6 @@ export function MonitorShell() {
                       everything scrolls inside its own dock. Below that there is no
                       room for a window, so the docks stack and the page scrolls. */}
                   <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
-                    <PlayerBar />
-
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
                       {/* The map, and the dashboard under or beside it. The
                           alarm list that opens an alarm stays where it was, in
@@ -108,6 +106,8 @@ export function MonitorShell() {
                               )
                             }
                           />
+                          {/* What the map shows, live or a replay, right under it. */}
+                          <PlayerBar />
                           {showDashboard && placement === 'under' && (
                             // A share of the window's height, scrolling inside:
                             // the map keeps the rest.

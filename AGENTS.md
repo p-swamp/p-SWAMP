@@ -289,8 +289,8 @@ Two deployables, one wire protocol:
   **`src/pages/grid-monitor/` is the p-SWAMP application**. Its main window is
   `MonitorShell`, a pathless layout route that owns the grid view (the central
   widget) and a column of docks on its right — frequency, status, alarms — over
-  six p-SWAMP sockets, under the player's bar: what this browser shows, the live
-  grid or a history it replays (`player/`). Under the map, or in a column beside it (a toggle in the
+  six p-SWAMP sockets, with the player's bar right under the map: what this browser shows, the live
+  grid or a history it replays (`player/`). Under that, or in a column beside the map (a toggle in the
   grid view's title bar, kept per browser), is the shell's outlet: each module's
   **dashboard** renders there at `/<slug>` (`/islanding`, `/oscillations`), so
   moving between them never remounts the map (see "Dashboards" under "Adding a
