@@ -327,7 +327,7 @@ export function GridViewPanel({
             <p>This replay is not on the grid in the CIM graph.</p>
             <p className="text-xs text-white/50">
               None of its {replayStations.size} station{replayStations.size === 1 ? '' : 's'} is a
-              bus of the map, so there is nothing of it to draw. The other docks show it.
+              bus of the map, so there is nothing of it to draw. The other docks may still show module results.
             </p>
           </div>
         ) : scene ? (
