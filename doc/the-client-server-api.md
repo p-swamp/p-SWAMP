@@ -436,15 +436,18 @@ that fails mid-send, so one dead connection cannot break delivery to the rest.
 
 **The grid monitor** (`src/grid_monitor/`) is the real one, with a live simulation
 behind it. Every panel is a view of one thing: `LIVE` (`grid_monitor/live.py`), one
-`LiveGrid` for the whole process, which follows the **shared live run** of the
+`GridFeed` for the whole process, which follows the **shared live run** of the
 `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the `rtsim-from-cim` source,
 a real-time simulation of the grid in the CIM graph, and the `islanding-detection`,
 `line-outage`, `n4sid` and `mode-bank` modules) off the transport, as `cim_live` does. It is entered as a
 *service* (`SERVICES` in `server.py`), before any app, and keeps one measurement
 window (the last 30 s of every column), the latest islanding assessment, one alarm
 list, the line-outage log, the modules' statuses and the feed's. **Everything the
-grid monitor shows is shared by every client**: there is no pipeline per client, no
-cap and no idle eviction. Every endpoint opens the same way:
+grid monitor shows on the live grid is shared by every client.** The exception is a
+browser whose player (`/api/player`) is on a history: it gets a `GridFeed` of its own
+run, and its panels read that. A panel therefore builds every message from
+`feed_for(client_id)` (`grid_monitor/feeds.py`): `LIVE`, or that browser's replay.
+Every endpoint opens the same way:
 
 ```python
 if not await accept(ws):
@@ -460,13 +463,13 @@ Then each page picks one of **two delivery patterns**:
 
 | pattern | apps | how it works |
 |---|---|---|
-| **Poll the window** | `time_window` (10 Hz), `phasors` (5 Hz), `app_status` (2 Hz) | `serve_ticks` reads `LIVE`'s window or stores on its own timer and sends |
-| **Subscribe to updates** | `islanding`, `line_outage` | `LIVE.updates(*topics)` gives an `asyncio.Queue` woken by those results; `serve_updates` blocks on it |
+| **Poll the window** | `time_window` (10 Hz), `phasors` (5 Hz), `app_status` (2 Hz), `player` (10 Hz) | `serve_ticks` reads the feed's window or stores on its own timer and sends |
+| **Subscribe to updates** | `islanding`, `line_outage` | `VIEWS.updates(client_id, *topics)` gives an `asyncio.Queue` woken by those results of the feed that browser reads; `serve_updates` blocks on it |
 
 Polling translates directly from what the Qt widgets do, and it keeps a 50 Hz sample
 stream from becoming 50 event-loop callbacks a second. Subscribing suits results and
 events, which arrive about once a second. Both update-driven pages re-read the
-payload from `LIVE` rather than carrying it on the queue, so a dropped notification
+payload from the feed rather than carrying it on the queue, so a dropped notification
 costs latency and never content.
 
 Every page sends through **`send_state()`** (`pswamp_web/wire.py`), never
@@ -580,16 +583,18 @@ POST /api/reference-subapp/count/bump?client_id=42
   → 200 CommandAck(applied="bump")
 ```
 
-**2. State shared by everyone** — `islanding`. The alarm list is `LIVE.alarms`, one
-for the process, so an acknowledgement applies for every viewer. The handler can
-reach the list, but not the *push tasks*, which sit blocked on their queues inside
-socket handlers. So the endpoint mutates and then wakes them all:
+**2. State shared by everyone** — `islanding`. The alarm list is the feed's: on the
+live grid `LIVE.alarms`, one for the process, so an acknowledgement applies for every
+viewer (on a replay, the one browser's). The handler can reach the list, but not the
+*push tasks*, which sit blocked on their queues inside socket handlers. So the
+endpoint mutates and then wakes them all:
 
 ```
 POST /api/islanding/alarms/<uuid>/acknowledge?client_id=42
-  → LIVE.alarms.annotate(uuid, …)        ← False for an unknown alarm → 404
-  → LIVE.nudge()  → offer(queue) for every open view, whoever's it is
-  → each push task wakes, re-reads LIVE, send_state()
+  → feed = feed_for("42")                 ← LIVE, unless 42 replays a history
+  → feed.alarms.annotate(uuid, …)        ← False for an unknown alarm → 404
+  → feed.nudge()  → offer(queue) for every open view reading that feed
+  → each push task wakes, re-reads its feed, send_state()
   → 200 CommandAck(applied="acknowledge")
 ```
 
