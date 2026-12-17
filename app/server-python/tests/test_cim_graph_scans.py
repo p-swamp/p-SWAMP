@@ -79,6 +79,28 @@ def test_a_value_for_no_scada_measurement_of_the_grid_is_left_out(writer):
     assert latest(writer) == {p[0]: 1.0}
 
 
+def test_the_text_a_remote_store_is_written_with_is_the_graph_a_local_one_is():
+    from datetime import datetime, timezone
+
+    from rdflib import Graph, URIRef
+    from rdflib.compare import isomorphic
+
+    from cim_graph.grid import _scan_graph, _scan_triples
+
+    source = URIRef("urn:uuid:source")
+    readings = [
+        ("11111111-1111-1111-1111-111111111111", "Analog", URIRef("urn:uuid:m1"), -230.5),
+        ("22222222-2222-2222-2222-222222222222", "Analog", URIRef("urn:uuid:m2"), 1e-07),
+        ("33333333-3333-3333-3333-333333333333", "Analog", URIRef("urn:uuid:m3"), 12.0),
+        ("44444444-4444-4444-4444-444444444444", "Discrete", URIRef("urn:uuid:m4"), 1),
+    ]
+    for at in (datetime(2026, 12, 16, 12, 30, 1, 250000, tzinfo=timezone.utc), None):
+        parsed = Graph().parse(data=_scan_triples(readings, source, at), format="nt")
+        assert len(parsed) == len(_scan_graph(readings, source, at)) == (24 if at else 20)
+        assert isomorphic(parsed, _scan_graph(readings, source, at))
+    assert _scan_triples([], source, None) == ""
+
+
 @needs_profiles
 def test_a_reset_forgets_the_latest_values(writer):
     writer.write_scan(scan({scada(writer, "P")[0]: 1.0}))

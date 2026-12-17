@@ -247,6 +247,19 @@ def test_the_latest_scada_values_replace_the_last_without_moving_the_stamp(store
     assert not GraphVersion(store).changed()
 
 
+def test_the_latest_scada_values_may_be_given_as_text(store):
+    store.put_measurement_triples(
+        '<urn:uuid:v> <http://iec.ch/TC57/CIM100#AnalogValue.value> "1.5"^^<http://www.w3.org/2001/XMLSchema#double> .'
+    )
+    store.put_measurement_triples(
+        '<urn:uuid:v> <http://iec.ch/TC57/CIM100#AnalogValue.value> "2.5"^^<http://www.w3.org/2001/XMLSchema#double> .'
+    )
+    assert [float(o) for _, _, o in _latest(store)] == [2.5]  # replaced, not added to
+    assert store.scans() == 2 and store.in_process
+    store.put_measurement_triples("")
+    assert _latest(store) == set() and store.scans() == 3
+
+
 def test_a_reset_forgets_the_latest_scada_values(store):
     store.put_measurements(_values(1.0))
     store.reset()
