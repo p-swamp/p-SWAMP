@@ -17,9 +17,20 @@ from lazycim.demo import CIM100
 
 from .grid import NAMESPACE_ALIASES
 from .settings import CimSettings
-from .store import open_store
+from .store import open_store, DevStore
 
-__all__ = ["edit", "reset"]
+
+__all__ = ["edit", "reset", "StubStore"]
+
+
+class StubStore(DevStore):
+    """A throwaway store for unit tests: identical to ``DevStore`` today, kept as its own name so
+    a test can ask for one explicitly rather than ``open_store()`` inferring it from settings.
+
+    Never selected automatically — construct it directly. If ``DevStore``'s behavior ever diverges
+    from what a unit test needs (for example, skipping the reachability wait, since an in-process
+    store is always immediately reachable), override the relevant method here rather than changing
+    ``DevStore`` itself."""
 
 
 def edit(settings: CimSettings, mrid: str, **values: Any) -> None:

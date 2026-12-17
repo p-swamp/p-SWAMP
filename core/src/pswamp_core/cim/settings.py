@@ -44,11 +44,17 @@ class CimSettings:
     #: before any store sees it (``grid.stage``). The same folder can then hold many variants of a
     #: grid: its controllers tuned, a machine's inertia changed. ``None``: the grid as it is.
     cim_case: Path | None = None
+    #: PATCH, pending a redesign (see the team's CIM-store-role discussion): whether a ``url``
+    #: store is this deployment's own to fill, reset and stamp (``True``, unchanged default) or
+    #: one it only sends operational writes to, owned and loaded by someone else (``False`` — RNDP's
+    #: shared Jena). Has no effect on ``backend``, already always read-only.
+    managed: bool = True
 
     @classmethod
     def from_env(cls) -> CimSettings:
-        """``PSWAMP_CIM_URL``, ``PSWAMP_CIM_PATH``, ``PSWAMP_CIM_CASE``."""
+        """``PSWAMP_CIM_URL``, ``PSWAMP_CIM_PATH``, ``PSWAMP_CIM_CASE``, ``PSWAMP_CIM_MANAGED``."""
         path = os.environ.get("PSWAMP_CIM_PATH", "").strip()
         url = os.environ.get("PSWAMP_CIM_URL", "").strip().rstrip("/") or None
         case = os.environ.get("PSWAMP_CIM_CASE", "").strip()
-        return cls(url, Path(path) if path else None, cim_case=Path(case) if case else None)
+        managed = os.environ.get("PSWAMP_CIM_MANAGED", "").strip().lower() not in ("false", "0", "no")
+        return cls(url, Path(path) if path else None, cim_case=Path(case) if case else None, managed=managed)

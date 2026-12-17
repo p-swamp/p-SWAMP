@@ -122,16 +122,19 @@ def _operating_breaker(ends: list[list[str]]) -> str | None:
 
 
 class Writer:
-    """The one writer of the CIM graph: it fills the store, and edits it. For one thread."""
+    """The one writer of the CIM graph: it fills the store, and edits it. For one thread.
+
+    What "ready" means, and whether a fresh grid may be written at all, is the store's own mode
+    to decide (``Store.ensure_ready``, ``Store.writer_graphs``) — not this class's concern."""
 
     def __init__(self, settings: CimSettings | None = None) -> None:
         self.store: Store = open_store(settings)
-        self.store.fill()
-        self.writable = self.store.grid.writable
+        self.store.ensure_ready()
+        self.writable, graphs = self.store.writer_graphs()
         self.repo = CIMRepository(
             self.store.writer_backend(),  # every commit also moves the version stamp
             default_namespace=CIM100,
-            graphs=self.store.layout if self.writable else "discover",
+            graphs=graphs,
             namespace_aliases=NAMESPACE_ALIASES,
         )
         #: The tables the state is read from, kept: refreshed from the repository's own cache, which its
@@ -209,7 +212,7 @@ class Writer:
         read once, from the Operation profile, which nothing edits."""
         if self._measured is None:
             op = model_graph("OP")
-            found = self.store.backend.execute(
+            found = self.store.query(
                 f"SELECT ?m ?id ?kind ?source WHERE {{ GRAPH <{op}> {{ "
                 f"?source <{CIM}IdentifiedObject.name> \"SCADA\" . "
                 f"?value <{CIM}MeasurementValue.MeasurementValueSource> ?source . "
