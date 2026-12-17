@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
+import { activeMeasurement } from './activeMeasurement'
 import type { ChannelInfo } from './useTimeWindowSocket'
 
 /** Cap on how many traces can be shown at once — past this they stop being
@@ -21,12 +22,13 @@ export function ChannelPicker({
   selected: ChannelInfo[]
   onChange: (indices: number[]) => void
 }) {
-  const [measurement, setMeasurement] = useState('f')
+  const [chosen, setChosen] = useState('f')
 
   const measurements = useMemo(
     () => [...new Set(all.map((c) => c.measurement))],
     [all],
   )
+  const measurement = activeMeasurement(chosen, measurements)
   const visible = useMemo(
     () => all.filter((c) => c.measurement === measurement),
     [all, measurement],
@@ -61,7 +63,7 @@ export function ChannelPicker({
             key={m}
             size="sm"
             variant={m === measurement ? 'default' : 'outline'}
-            onClick={() => setMeasurement(m)}
+            onClick={() => setChosen(m)}
           >
             {m}
           </Button>

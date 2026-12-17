@@ -7,7 +7,9 @@ import { resolveServerUrl } from '@/lib/servers'
 export type ConnStatus =
   | { kind: 'connecting'; label: string }
   | { kind: 'online' }
-  | { kind: 'offline'; label: string; isError: boolean }
+  /** `refused`: the server meant it (see TERMINAL_CLOSE_CODES), so there is no
+   *  retry, and what it sent before is no longer about this client. */
+  | { kind: 'offline'; label: string; isError: boolean; refused?: boolean }
 
 const RECONNECT_MS = 2000
 
@@ -138,6 +140,7 @@ export function useServerSocket<M = unknown>(
           setStatus({
             kind: 'offline',
             isError: true,
+            refused: true,
             label: terminalLabel(event.code),
           })
           return

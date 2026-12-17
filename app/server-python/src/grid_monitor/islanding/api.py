@@ -65,7 +65,7 @@ class AlarmNote(BaseModel):
 def _annotate(client_id: str, alarm_uuid: str, event_type: str, message: str) -> None:
     """Apply one operator event to the alarm, for everyone reading the browser's feed, or 404."""
     feed = feed_for(client_id)
-    if not feed.alarms.annotate(alarm_uuid, event_type, message):
+    if not feed.alarms.annotate(alarm_uuid, event_type, message, feed.now()):
         raise HTTPException(status_code=404, detail=f"no alarm {alarm_uuid}")
     logger.info("alarm %s: %s, from client %s", alarm_uuid, event_type, client_id)
     feed.nudge()

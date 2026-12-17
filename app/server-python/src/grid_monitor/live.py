@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import math
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from typing import get_args
 
 from fastapi import WebSocket
@@ -147,6 +147,8 @@ class GridFeed:
         self.key = key
         #: The browser's run this feed replays; ``None`` for the live grid's.
         self.run = run
+        #: The source this feed shows: the history its run was on when the feed started.
+        self.source = SOURCE if run is None else run.sources.source
         self._views = VIEWS if views is None else views
         self._topology: asyncio.Future | None = None
         #: Whether the grid must be read again once the read under way is done.
@@ -171,6 +173,10 @@ class GridFeed:
         self.feed: PlayerStatus | None = None
         self.frames = 0
         self._last_frame_at: float | None = None
+        #: The newest frame's own time, kept when a replay starts over (``now``).
+        self._frame_time: float | None = None
+        #: The time of the frame a replay was started from (``seed``), until its stream starts over.
+        self._seeded: datetime | None = None
         #: One row per module, by name: a run that starts over gets new instances, which replace the old.
         self._statuses: dict[str, tuple[str, _Status]] = {}
         #: Each module's current instance (its app uuid), by name.
@@ -203,14 +209,18 @@ class GridFeed:
 
     async def _frames(self, frames) -> None:
         async for key, frame in frames:
-            if self._current(key):
-                self.on_frame(frame)
+            if not self._current(key):
+                continue
+            if self._seeded is not None and frame.timestamp <= self._seeded:
+                continue  # the frame it was seeded with, which was still on its way
+            self.on_frame(frame)
 
     def on_frame(self, frame: PmuFrame) -> None:
         generation = self.window.generation
         self.window.append(frame)
         self.frames += 1
         self._last_frame_at = time.time()
+        self._frame_time = frame.timestamp.timestamp()
         self._header.set()
         if generation and self.window.generation != generation and self.run is None:
             self._layout_changed()
@@ -230,15 +240,30 @@ class GridFeed:
             self._stream = parsed.stream
         return parsed.stream == self._stream
 
+    def catch_up(self) -> None:
+        """Start a replay's feed over when its run's stream has and then stopped with nothing to show:
+        a seek to where there is no data, or one that failed. No message says so (a browser's run keeps
+        its status to itself), so what was heard before it would stay on screen as if it were there. A
+        stream still running is left to its first message, so a seek does not blank the panels."""
+        stream = self.run.stream_key.stream
+        if self._stream is None or stream <= self._stream:
+            return
+        status = self.run.status()
+        if status.error or status.ended:
+            self._start_over()
+            self._stream = stream
+
     def _start_over(self) -> None:
         """The replay's stream started over: what was heard is not about what comes next. Its open
         alarms are closed, at the last instant played, and kept; the rest starts again, and every
         view of the feed is sent it."""
-        t, _ = self.window.latest([])
-        t = t if math.isfinite(t) else time.time()
+        t = self.now()
         for uuid in {alarm.app_uuid for alarm in self.alarms.list() if alarm.t_end is None}:
             self.alarms.retire(uuid, t, "Alarm cleared: the replay moved.")
         self.window.clear()
+        self._header.clear()
+        self._seeded = None
+        self._statuses.clear()  # each module says its own again, once it has assessed what comes next
         self.islanding, self.island_of = None, {}
         self.outages = LineOutageLog(events=[])
         self._oscillations = Oscillations()
@@ -249,7 +274,13 @@ class GridFeed:
         which a paused run published before the feed subscribed."""
         self._stream = stream
         if frame is not None:
+            self._seeded = frame.timestamp
             self.on_frame(frame)
+
+    def now(self) -> float:
+        """What time it is on this feed, epoch seconds: the wall clock's on the live grid; on a replay,
+        the instant last played, which is when what an operator does to its alarms happens."""
+        return time.time() if self.run is None or self._frame_time is None else self._frame_time
 
     def _layout_changed(self) -> None:
         """The simulation rebuilt its model: the grid may not be the one read, so read it again."""
@@ -288,6 +319,8 @@ class GridFeed:
                 self.islanding, self.island_of = assessment, island_of(assessment)
                 self._wake(ISLANDING)
         elif isinstance(message, AlarmMessage):
+            if self.run is not None and message.type == "not_critical" and message.alarm_uuid not in self.alarms:
+                return  # raised while this browser's run was on another history: not this replay's
             self.alarms.handle(
                 {
                     "uuid": message.alarm_uuid,
@@ -376,8 +409,13 @@ class GridFeed:
         when the simulation rebuilds its model."""
         return await asyncio.shield(self._read())
 
+    def _stale(self, entry: _Status) -> bool:
+        """Whether a module has gone unheard for too long. On a replay, also by its own time: the
+        modules of a paused one have nothing to say, and what they said last still holds."""
+        unheard = time.time() - entry.received_at > STALE_AFTER
+        return unheard and (self.run is None or self.now() - entry.t > STALE_AFTER)
+
     def statuses(self) -> list[AppStatus]:
-        now = time.time()
         return [
             AppStatus(
                 uuid=uuid,
@@ -385,7 +423,7 @@ class GridFeed:
                 status=entry.status,
                 t=entry.t,
                 received_at=entry.received_at,
-                stale=now - entry.received_at > STALE_AFTER,
+                stale=self._stale(entry),
                 dashboard=self._dashboards.get(entry.app_name),
             )
             for _, (uuid, entry) in sorted(self._statuses.items())
@@ -403,7 +441,7 @@ class GridFeed:
         header = self.window.header
         replay = self.run is not None
         return FeedStatus(
-            source=self.run.sources.source if replay else SOURCE,
+            source=self.source,
             mode="replay" if replay else "live",
             streaming=self._last_frame_at is not None and time.time() - self._last_frame_at < STREAMING_WITHIN,
             data_rate=header.data_rate if header else 0.0,

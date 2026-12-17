@@ -20,6 +20,7 @@ import {
 import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
+import { useClock } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import { ModeMap } from './ModeMap'
 import { MODE_MAP_VIEWS, type ModeMapView } from './modeMapView'
@@ -32,12 +33,6 @@ const LEVEL_CLASS: Record<OscillationMode['level'], string> = {
   Alert:
     'border-transparent bg-amber-500/20 text-amber-800 dark:text-amber-300',
   OK: 'border-transparent bg-muted text-muted-foreground',
-}
-
-function clockTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleTimeString(undefined, {
-    hour12: false,
-  })
 }
 
 function percent(ratio: number | null): string {
@@ -82,6 +77,7 @@ export function OscillationsPanel({
   const modes = state?.modes ?? []
   const ready = connected && state !== null
   const compact = variant === 'dashboard'
+  const clock = useClock()
   const active = modes.filter((m) => m.active).length
   const nEstimates = state?.estimates.t.length ?? 0
 
@@ -160,7 +156,7 @@ export function OscillationsPanel({
                 <TableHead className="text-right">Damping</TableHead>
                 <TableHead className="text-right">|z| [mHz]</TableHead>
                 {!compact && <TableHead>State</TableHead>}
-                {!compact && <TableHead>Last seen</TableHead>}
+                {!compact && <TableHead>{clock.heading('Last seen')}</TableHead>}
                 <TableHead>Level</TableHead>
               </TableRow>
             </TableHeader>
@@ -206,7 +202,7 @@ export function OscillationsPanel({
                   )}
                   {!compact && (
                     <TableCell className="tabular-nums">
-                      {clockTime(m.last_seen)}
+                      {clock.at(m.last_seen)}
                     </TableCell>
                   )}
                   <TableCell>

@@ -340,7 +340,8 @@ Key invariants to preserve:
   in the core: recordings are per client, live is shared. Each monitor page holds
   its browser's run (`grid_monitor.REGISTRY`, shared with the islanding detection
   page), so `GRID_MONITOR_MAX_RUNS` (8) caps the browsers with a player; past it a
-  browser's bar is refused (1013) and its docks stay on live. (It was all per
+  browser's bar is refused (1013), says so, and its docks stay on live. A viewer on the
+  live grid counts too. (It was all per
   client for a while: each had its own replay of a recording, its own detector
   threads and its own alarms, built by a `HubRegistry` with a cap of eight. That
   went with the recording.) The PMU test streamer's runs are per client too,
@@ -599,7 +600,8 @@ The rules to keep:
   `<APP>_DATA_CLIENTS` is an error naming its replacement. A new source is
   `uv run pswamp new module <slug> <label> --source [--playable]`.
   `<APP>_MAX_RUNS` (default 8, `run_registry` in `shared.py`) caps the app's
-  runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` through from the shell.
+  runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` and `GRID_MONITOR_MAX_RUNS`
+  through from the shell.
   `<APP>_EXTRA_MODULES` (`name,...`) **adds** installed analysis modules to the
   file's list (never a source, never a name already there). It exists so that a
   module developed outside the repo can be tried in the stack
@@ -907,15 +909,23 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   `?client_id=` (1008 without one) and accepts.
   **A replay's feed** (`GridFeed(run.key, run=run)`) keeps its run's current
   stream only (`pswamp_core.keys`: a seek, a step back or a loop starts another)
-  and starts over with it: window, islands, outage log and oscillations cleared,
-  open alarms retired ("the replay moved"). It ends with its run. The topology
+  and starts over with it: window, module statuses, islands, outage log and
+  oscillations cleared, open alarms retired ("the replay moved"; the module's own
+  clearing, which comes later and from where the replay went, changes nothing). Its
+  time is the instant last played (`feed.now()`): what an operator does to its alarms
+  is stamped with that. A stream that stopped before its first
+  frame (a seek to where there is no data) says nothing on the transport, so
+  `feed_for` has the feed look (`catch_up`). It ends with its run. The topology
   stays the live grid's, since a history's stations need not be the grid's (the
   remote history's are not): on a replay none of whose stations is a bus, the
   grid view says so in place of the map (`grid-view/onTheGrid.ts`).
 - **`feeds.py`** — `REGISTRY`, the pipeline's runs, one per browser (the
   islanding detection page's too), and `feed_for(client_id)` (`FEEDS.of`): `LIVE`
   for a browser with no run or one on a live source, else a `GridFeed` of its run,
-  started on the first call and dropped when the run leaves the history. **A panel
+  started on the first call and dropped when the run leaves that history, for the
+  live grid or another one. **A feed with no frame is a state to send, not to skip**:
+  a history that cannot be opened has none, and a panel that sends nothing leaves the
+  previous source's data on screen under this one's name. **A panel
   builds from `feed_for(client_id)` on every tick or wake**, never from a feed taken
   at connect, so a switch reaches it at the next one.
 - **`window.py`** — `MeasurementWindow`: the last 30 s of every column of the
@@ -985,7 +995,8 @@ Three things worth knowing before touching it:
   (`mode: "full"`) and then only new samples (`mode: "append"`), counted by the
   window's `appended`. Re-sending a 30 s window ten times a second would be
   megabytes a second per view. That is the difference between a page that works
-  and one that does not.
+  and one that does not. Samples are only what there is: an outage in a history has no
+  rows, and the client breaks the line there (`time-window/appendSamples.ts`).
 - **Keep the sample path out of React.** The chart's data lives in a `useRef` and
   redraws come through the hook's own `subscribe`, never a `setState` — see
   `useServerSocket`'s `onMessage` option, which exists for exactly this. Putting a
@@ -1093,7 +1104,9 @@ of the module's results), so:
   else the time in the URL (only live so far; ADR-019 plans a past time there),
   and the providers pass it on, so a dashboard reads the grid at that time
   without knowing where the data comes from. A replay comes down the same
-  sockets: the server picks the feed by client id. Build links within the
+  sockets: the server picks the feed by client id. **A time in a dock is written by
+  `useClock()`** (`clock.ts`): the viewer's time of day on the live grid, UTC with its
+  date on a replay, as the player is. Build links within the
   monitor with `useShellHref`, which keeps every search param but the open alarm.
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode

@@ -237,7 +237,9 @@ class TimeWindowSlice(BaseModel):
     "append" the rest of the time. ``seq`` counts messages so a client can tell
     it missed one and ask for a fresh "full". A "full" carries only the samples
     the window holds so far: fewer than ``n_samples`` while it fills (a new
-    layout, a replay just started), never rows without a time.
+    layout, a replay just started), never rows without a time. A "full" with no
+    channels says there is nothing to show (a history that cannot be opened):
+    the view drops what it showed, and the next message is a "full" again.
     """
 
     type: Literal["state"] = "state"

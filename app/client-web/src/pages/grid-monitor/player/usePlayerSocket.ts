@@ -19,6 +19,9 @@ const fire = (promise: Promise<void>) => fireCommand('player', promise)
  * long as a monitor page is open. A command that does not apply now is a 409,
  * which `fireCommand` logs; the bar renders its controls from `player`, so it
  * does not offer one.
+ *
+ * A browser the server refuses a run (it is at its cap) reads the live grid, so
+ * its `state` is null then, not the replay it may have had before.
  */
 export function usePlayerSocket() {
   const { message, status, connected } = useServerSocket<PlayerState>(PLAYER_WS_PATH)
@@ -47,5 +50,6 @@ export function usePlayerSocket() {
     [play, pause, step, seek, setSpeed, switchSource],
   )
 
-  return { state: message, status, connected, commands }
+  const refused = status.kind === 'offline' && status.refused === true
+  return { state: refused ? null : message, status, connected, commands }
 }

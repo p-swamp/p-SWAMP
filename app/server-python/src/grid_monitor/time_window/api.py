@@ -9,7 +9,8 @@ only the samples that are new (``"append"``), on a ticker: a 30 s window of 44 c
 66,000 numbers, and re-sending it ten times a second would be megabytes a second per view. When the
 layout changes (the simulation rebuilt its model), or the browser switches between the live grid and
 a replay, a view starts over: on every channel of its measurement, if it chose one, else on its
-default selection.
+default selection. When what it read is gone and nothing has come instead (a history that cannot be
+opened), it is sent a full message with no channels, once, so it does not go on showing the last one.
 """
 
 from dataclasses import dataclass, field
@@ -53,6 +54,8 @@ class ClientState:
     last_appended: int = 0
     seq: int = 0
     needs_full: bool = True
+    #: Whether the view shows samples: the last message it was sent had channels.
+    showing: bool = False
 
 
 SESSIONS: SessionRegistry[ClientState] = SessionRegistry()
@@ -82,7 +85,12 @@ def build_message(state: ClientState, client_id: str | None = None) -> TimeWindo
     feed = feed_for(client_id)
     window = feed.window
     if window.header is None:
-        return None
+        if not state.showing:
+            return None
+        state.showing = False
+        state.feed = None  # whatever comes next is chosen from, and sent whole
+        state.seq += 1
+        return TimeWindowSlice(mode="full", seq=state.seq, t=[], series=[], channels=[], catalogue=[])
     if state.feed is not feed or state.generation != window.generation:
         state.feed = feed
         state.generation = window.generation
@@ -97,6 +105,7 @@ def build_message(state: ClientState, client_id: str | None = None) -> TimeWindo
     if not full and new_rows <= 0:
         return None
     state.needs_full = False
+    state.showing = True
 
     times, data = window.snapshot(state.selection)
     rows = slice(None) if full else slice(-new_rows, None)
@@ -128,7 +137,8 @@ class ChannelSelection(BaseModel):
     measurement: str | None = Field(
         default=None,
         description="Every channel of this measurement (a Channel's measurement, such as f), on whatever "
-        "this browser reads: kept when the layout changes, or the browser switches to a replay and back.",
+        "this browser reads: kept when the layout changes, or the browser switches to a replay and back. "
+        "422 when nothing read now measures it.",
         examples=["f"],
     )
 
@@ -154,6 +164,8 @@ async def select_channels(client_id: ClientId, body: ChannelSelection) -> Comman
     feed = feed_for(client_id)
     window = feed.window
     if body.measurement is not None:
+        if window.header is not None and not window.columns(body.measurement):
+            raise HTTPException(status_code=422, detail=f"no channel measures {body.measurement!r}")
         for state in sessions:
             state.measurement = body.measurement
             state.feed = None  # chosen again, on whatever window it reads, at its next tick

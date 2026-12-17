@@ -63,8 +63,14 @@ test.describe('grid monitor replay', () => {
     await expect(status(page).getByText(/Replay \(remote\) · \d+ channels @ 50 Hz/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/)
     await expect(frequencyFooter(page)).not.toHaveText(live!)
-    // Its stations are none of the grid's: the grid view says so in place of the map.
+    // Its stations are none of the grid's: the grid view says so in place of the map,
+    // whose controls go with it.
     await expect(page.getByTestId('grid-view-off-grid')).toBeVisible()
+    const layers = page.getByRole('region', { name: 'Grid view' }).getByRole('button', { name: 'Layers' })
+    await expect(layers).toHaveCount(0)
+    // The docks are in the player's time: UTC, with the date.
+    await expect(status(page).getByRole('columnheader', { name: 'Time stamp (UTC)' })).toBeVisible()
+    await expect(status(page).getByRole('cell', { name: /^2025-10-02 \d\d:\d\d:\d\d$/ }).first()).toBeVisible({ timeout: 30_000 })
 
     // Another browser (a context of its own, so another client id) is on the live grid.
     const other = await browser.newContext()
@@ -86,13 +92,75 @@ test.describe('grid monitor replay', () => {
     await expect(bar(page).getByText(/^Recorded · Paused$/)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(/Replay \(remote\) · \d+ channels/)).toBeVisible({ timeout: 30_000 })
 
-    // Back on the live grid.
+    // The islanding detection page reads the same run: it says it shows a
+    // replay, and can leave it, which the monitor then has too.
+    await page.goto('/islanding-detection')
+    const picker = page.getByRole('group', { name: 'Source' })
+    await expect(page.getByText(/^Recorded · Paused$/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('player-cursor')).toHaveText(/^2025-10-02 .* UTC$/)
+    await picker.getByRole('button', { name: 'rtsim', exact: true }).click()
+    await expect(page.getByText('LIVE', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('player-cursor')).toHaveCount(0)
+
+    // Back on a history, and from there on the live grid.
     await page.goto('/')
+    await switchTo(page, 'remote')
+    await expect(bar(page).getByText(/^Recorded · Paused$/)).toBeVisible()
     await switchTo(page, 'rtsim')
     await expect(bar(page).getByText('LIVE', { exact: true })).toBeVisible()
     await expect(cursor(page)).toHaveCount(0)
     await expect(status(page).getByText(/Live simulation \(rtsim\)/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(live!, { timeout: 30_000 })
     await expect(page.getByTestId('grid-view-off-grid')).toHaveCount(0)
+    await expect(layers).toBeVisible()
+    await expect(status(page).getByRole('columnheader', { name: 'Time stamp', exact: true })).toBeVisible()
+  })
+
+  test('a move of the replay leaves no module status, and no verdict, from before it', async ({ page }) => {
+    test.setTimeout(COLD_START_MS + 90_000)
+    await openLive(page)
+    test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')
+    await switchTo(page, 'remote')
+    await bar(page).getByLabel('Jump to (UTC)').fill('2025-10-02 00:00')
+    await bar(page).getByRole('button', { name: 'Go', exact: true }).click()
+    await choose(page, 'Speed', '5×')
+    await bar(page).getByRole('button', { name: 'Play', exact: true }).click()
+    const row = status(page).getByRole('row', { name: /islanding-detection/ })
+    await expect(row).toContainText('2025-10-02', { timeout: 30_000 }) // the replay's row, not the live grid's
+    await bar(page).getByRole('button', { name: 'Pause', exact: true }).click()
+    await expect(bar(page).getByText(/^Recorded · Paused$/)).toBeVisible()
+    // Paused, its modules have nothing to say; what they said last still holds.
+    await page.waitForTimeout(4000)
+    await expect(row).not.toContainText('(stale)')
+
+    await bar(page).getByLabel('Jump to (UTC)').fill('2025-10-03 00:00')
+    await bar(page).getByRole('button', { name: 'Go', exact: true }).click()
+    await expect(cursor(page)).toHaveText('2025-10-03 00:00:00.000 UTC')
+    await expect(row).toHaveCount(0)
+    await switchTo(page, 'rtsim')
+  })
+
+  test('a switch of source closes the alarm that was open', async ({ page }) => {
+    test.setTimeout(COLD_START_MS + 60_000)
+    await openLive(page, '/islanding?alarm=of-the-live-grid')
+    test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')
+    await expect(page).toHaveURL(/alarm=/) // a page that has just opened keeps it
+    await switchTo(page, 'remote')
+    await expect(page).toHaveURL(/\/islanding$/)
+    // Nothing has assessed the history yet: that must not read as all clear.
+    const islands = page.getByRole('region', { name: 'Islands' })
+    await expect(islands.getByText('Not assessed', { exact: true })).toBeVisible()
+    await expect(page.getByText('Intact', { exact: true })).toHaveCount(0)
+    await switchTo(page, 'rtsim')
+  })
+
+  test('a browser the server has no run for is told so, and still shows the live grid', async ({ page }) => {
+    test.setTimeout(COLD_START_MS + 60_000)
+    await page.routeWebSocket(/\/api\/player\/ws/, (ws) => ws.close({ code: 1013 }))
+    await page.goto('/')
+    await expect(bar(page).getByTestId('player-offline')).toContainText('The server is at capacity')
+    await expect(bar(page).getByTestId('player-offline')).toContainText('shows the live grid and cannot replay')
+    await expect(status(page).getByText(/Live simulation \(rtsim\)/)).toBeVisible({ timeout: COLD_START_MS })
+    await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/, { timeout: 60_000 })
   })
 })

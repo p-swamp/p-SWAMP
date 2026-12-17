@@ -24,7 +24,8 @@ export interface PlayerView {
 
 export function playerView(player: PlayerFlags | undefined, connected: boolean): PlayerView {
   const live = player?.mode === 'live'
-  const controls = connected && !live
+  // Before the first status there is nothing to control: what it is is not known.
+  const controls = connected && player !== undefined && !live
   return {
     live,
     playing: player !== undefined && !player.paused && !live,

@@ -3,7 +3,8 @@
 The web counterpart of the desktop's ``visualization.voltage_phasor_plot``. Reads the newest frame
 of the measurement window the time window plots (its browser's feed's), so it adds no store of its
 own, and sends it as a snapshot: a dial reads the same at 5 Hz as at 10, and every message is every
-station. A stream with no voltage phasors (a replay of frequencies alone) has no station to show.
+station. A stream with no voltage phasors (a replay of frequencies alone) has no station to show, and
+neither has a replay with no frame (a history that cannot be opened).
 
 The simulation measures a voltage in kV and an angle in degrees; the wire carries volts and radians,
 as the dial has always been sent them.
@@ -60,7 +61,9 @@ def snapshot_message(client_id: str | None = None) -> PhasorSnapshot | None:
     feed = feed_for(client_id)
     window = feed.window
     if window.header is None:
-        return None
+        # The live grid is about to stream; a replay may have nothing to come, and must not leave the
+        # phasors of what the browser read before it on the dial.
+        return None if feed.run is None else PhasorSnapshot(t=0.0, phasors=[])
     columns = _voltage_columns(window)
     t, latest = window.latest([c for entry in columns for c in (entry[2], entry[3])])
     magnitudes = latest[0::2] * np.array([entry[4] for entry in columns])

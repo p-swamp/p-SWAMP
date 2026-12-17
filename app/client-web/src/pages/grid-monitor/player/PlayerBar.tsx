@@ -21,7 +21,7 @@ import { usePlayerData } from './playerContext'
  * browser's alone, alarms included, which the row says while one plays.
  */
 export function PlayerBar({ className }: { className?: string }) {
-  const { state, connected, commands } = usePlayerData()
+  const { state, status, connected, commands } = usePlayerData()
   const player = state?.player
   const view = playerView(player, connected)
   const [timeline, setTimeline] = useState(true)
@@ -51,6 +51,12 @@ export function PlayerBar({ className }: { className?: string }) {
           </>
         )}
         {player?.error && <span className="text-destructive">{player.error}</span>}
+        {status.kind === 'offline' && (
+          <span className="text-destructive" data-testid="player-offline">
+            {status.label}
+            {status.refused && ' Until then this browser shows the live grid and cannot replay.'}
+          </span>
+        )}
         {view.canSeek && (
           <Button
             variant="ghost"

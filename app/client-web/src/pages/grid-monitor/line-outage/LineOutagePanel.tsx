@@ -10,15 +10,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
+import { useClock } from '../monitorTime'
 import { Panel } from '../Panel'
 import { type PanelVariant, tableDensity } from '../variant'
 import { useLineOutageData } from './lineOutageContext'
-
-function clockTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleTimeString(undefined, {
-    hour12: false,
-  })
-}
 
 /**
  * Branch connect/disconnect events, from p-SWAMP's `LineOutageDetectionApp`.
@@ -39,6 +34,7 @@ export function LineOutagePanel({
   const ready = connected && state !== null
   const outages = events.filter((e) => e.kind === 'disconnect').length
   const compact = variant === 'dashboard'
+  const clock = useClock()
 
   return (
     <Panel
@@ -74,7 +70,7 @@ export function LineOutagePanel({
       <Table className={tableDensity(variant)}>
         <TableHeader>
           <TableRow>
-            <TableHead>Time</TableHead>
+            <TableHead>{clock.heading('Time')}</TableHead>
             <TableHead>Event</TableHead>
             <TableHead>Branches</TableHead>
             {!compact && <TableHead className="text-right">Stations</TableHead>}
@@ -84,7 +80,7 @@ export function LineOutagePanel({
           {events.map((event, i) => (
             <TableRow key={`${event.t}-${event.kind}-${i}`}>
               <TableCell className="tabular-nums">
-                {clockTime(event.t)}
+                {clock.at(event.t)}
               </TableCell>
               <TableCell>
                 <Badge

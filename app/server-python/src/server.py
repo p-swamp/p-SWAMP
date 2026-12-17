@@ -97,7 +97,7 @@ APPS = [
     AppEntry(
         "app-status",
         grid_monitor.app_status,
-        "The modules analysing the live grid, their status, and the feed they read. "
+        "The modules analysing the grid this browser reads (live, or its replay), their status, and the feed they read. "
         "Only downstream status overview, no upstream commands to it yet.",
     ),
     AppEntry(
@@ -108,12 +108,13 @@ APPS = [
     AppEntry(
         "time-window",
         grid_monitor.time_window,
-        "The live grid's measurement window: channel selection and the sample stream.",
+        "The measurement window of the grid this browser reads (live, or its replay): channel selection and the sample stream.",
     ),
     AppEntry(
         "islanding",
         grid_monitor.islanding,
-        "Islanding detection over the live grid, and the alarms derived from it (shared by every viewer).",
+        "Islanding detection over the grid this browser reads, and the alarm list: every viewer's on the live grid, "
+        "one browser's on a replay.",
     ),
     AppEntry(
         "line-outage",
@@ -124,7 +125,8 @@ APPS = [
     AppEntry(
         "oscillations",
         grid_monitor.oscillations,
-        "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. "
+        "The modes of the grid this browser reads (live, or its replay): the mode bank, its alarms' inputs, and the "
+        "N4SID estimates it clusters. "
         "Only downstream state, no upstream commands to it yet.",
     ),
     AppEntry(

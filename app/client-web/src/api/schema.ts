@@ -883,7 +883,7 @@ export interface components {
             channels?: number[] | null;
             /**
              * Measurement
-             * @description Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back.
+             * @description Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back. 422 when nothing read now measures it.
              * @example f
              */
             measurement?: string | null;
@@ -2155,6 +2155,12 @@ export interface components {
              * @description Frames per second of the stream shown; null before its first frame.
              */
             data_rate: number | null;
+            /**
+             * Other Grid
+             * @description The replay was recorded under another grid model than the live grid's, the one the map draws: stations of the same name may be connected differently.
+             * @default false
+             */
+            other_grid: boolean;
             /** @description Which source this browser's monitor reads, and where it is. */
             player: components["schemas"]["PlayerStatus"];
             /**
@@ -2611,7 +2617,9 @@ export interface components {
          *     "append" the rest of the time. ``seq`` counts messages so a client can tell
          *     it missed one and ask for a fresh "full". A "full" carries only the samples
          *     the window holds so far: fewer than ``n_samples`` while it fills (a new
-         *     layout, a replay just started), never rows without a time.
+         *     layout, a replay just started), never rows without a time. A "full" with no
+         *     channels says there is nothing to show (a history that cannot be opened):
+         *     the view drops what it showed, and the next message is a "full" again.
          */
         TimeWindowSlice: {
             /**

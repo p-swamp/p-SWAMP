@@ -30,7 +30,9 @@ export function AppStatusPanel({
   return (
     <Panel
       title="Status"
-      subtitle="Modules analysing the live grid simulation"
+      subtitle={
+        feed?.mode === 'replay' ? "Modules analysing this browser's replay" : 'Modules analysing the live grid simulation'
+      }
       status={status}
       ready={ready}
       focusedClassName="w-full max-w-3xl"

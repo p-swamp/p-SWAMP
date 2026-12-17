@@ -5,6 +5,8 @@ import { fireCommand, postCommand } from '@/lib/commands'
 import { TIME_WINDOW_API_PATH, TIME_WINDOW_WS_PATH } from '@/lib/servers'
 import type { Wire } from '@/api/wire'
 
+import { appendSamples, gapFor } from './appendSamples'
+
 export type ChannelInfo = {
   idx: number
   station: string
@@ -40,12 +42,14 @@ export type WindowBuffer = {
   /** The window's length in seconds (`capacity` at the sampling rate), the
    *  chart's fixed x span; `null` when the rate is unknown. */
   span: number | null
+  /** Samples further apart than this many seconds are not joined. */
+  gap: number
 }
 
 type TimeWindowMessage = Wire['TimeWindowSlice']
 
 function emptyBuffer(): WindowBuffer {
-  return { t: [], series: [], channels: [], capacity: 0, span: null }
+  return { t: [], series: [], channels: [], capacity: 0, span: null, gap: gapFor(null) }
 }
 
 export function useTimeWindowSocket() {
@@ -67,8 +71,10 @@ export function useTimeWindowSocket() {
     const buf = buffer.current
 
     if (message.mode === 'full') {
-      buf.t = message.t.map((v) => v ?? NaN)
-      buf.series = message.series.map((s) => [...s])
+      buf.t = []
+      buf.series = message.series.map(() => [])
+      buf.gap = gapFor(message.sampling_rate)
+      appendSamples(buf, message.t, message.series, buf.gap)
       buf.channels = message.channels ?? []
       buf.capacity = message.n_samples ?? message.t.length
       buf.span =
@@ -87,10 +93,7 @@ export function useTimeWindowSocket() {
       // and an append crossed on the wire; dropping it is harmless, since the
       // next full message re-establishes everything.
       if (buf.capacity === 0) return
-      buf.t.push(...message.t.map((v) => v ?? NaN))
-      message.series.forEach((incoming, i) => {
-        buf.series[i]?.push(...incoming)
-      })
+      appendSamples(buf, message.t, message.series, buf.gap)
       // Trim from the front in one splice with the whole overflow, rather than
       // shifting per sample.
       const overflow = buf.t.length - buf.capacity

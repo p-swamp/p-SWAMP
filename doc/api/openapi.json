@@ -346,7 +346,7 @@
                 "type": "null"
               }
             ],
-            "description": "Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back.",
+            "description": "Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back. 422 when nothing read now measures it.",
             "examples": [
               "f"
             ],
@@ -2823,6 +2823,12 @@
             "description": "Frames per second of the stream shown; null before its first frame.",
             "title": "Data Rate"
           },
+          "other_grid": {
+            "default": false,
+            "description": "The replay was recorded under another grid model than the live grid's, the one the map draws: stations of the same name may be connected differently.",
+            "title": "Other Grid",
+            "type": "boolean"
+          },
           "player": {
             "$ref": "#/components/schemas/PlayerStatus",
             "description": "Which source this browser's monitor reads, and where it is."
@@ -3603,7 +3609,7 @@
         "type": "object"
       },
       "TimeWindowSlice": {
-        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\". A \"full\" carries only the samples\nthe window holds so far: fewer than ``n_samples`` while it fills (a new\nlayout, a replay just started), never rows without a time.",
+        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\". A \"full\" carries only the samples\nthe window holds so far: fewer than ``n_samples`` while it fills (a new\nlayout, a replay just started), never rows without a time. A \"full\" with no\nchannels says there is nothing to show (a history that cannot be opened):\nthe view drops what it showed, and the next message is a \"full\" again.",
         "properties": {
           "catalogue": {
             "anyOf": [
@@ -5794,7 +5800,7 @@
       "name": "pmu-test-streamer"
     },
     {
-      "description": "The modules analysing the live grid, their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
+      "description": "The modules analysing the grid this browser reads (live, or its replay), their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
       "name": "app-status"
     },
     {
@@ -5802,11 +5808,11 @@
       "name": "grid"
     },
     {
-      "description": "The live grid's measurement window: channel selection and the sample stream.",
+      "description": "The measurement window of the grid this browser reads (live, or its replay): channel selection and the sample stream.",
       "name": "time-window"
     },
     {
-      "description": "Islanding detection over the live grid, and the alarms derived from it (shared by every viewer).",
+      "description": "Islanding detection over the grid this browser reads, and the alarm list: every viewer's on the live grid, one browser's on a replay.",
       "name": "islanding"
     },
     {
@@ -5814,7 +5820,7 @@
       "name": "line-outage"
     },
     {
-      "description": "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
+      "description": "The modes of the grid this browser reads (live, or its replay): the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
       "name": "oscillations"
     },
     {

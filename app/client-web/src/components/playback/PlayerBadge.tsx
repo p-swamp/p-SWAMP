@@ -5,7 +5,7 @@ import type { PlayerStatus } from './types'
 import { Badge } from '@/components/ui/badge'
 
 /** What the player is reading: LIVE, a recording and whether it plays, or
- *  nothing while the socket is down. */
+ *  nothing while the socket is down or has yet to say. */
 export function PlayerBadge({
   player,
   view,
@@ -20,6 +20,13 @@ export function PlayerBadge({
       <Badge className="bg-red-600 text-white" aria-label="Live">
         <span className="size-2 animate-pulse rounded-full bg-white" aria-hidden />
         LIVE
+      </Badge>
+    )
+  }
+  if (connected && player === undefined) {
+    return (
+      <Badge variant="outline" className="text-muted-foreground">
+        Connecting…
       </Badge>
     )
   }

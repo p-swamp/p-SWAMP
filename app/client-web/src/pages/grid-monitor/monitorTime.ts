@@ -1,6 +1,8 @@
 import { createContext, use, useCallback } from 'react'
 import { useLocation } from 'react-router'
 
+import { type Clock, LOCAL_CLOCK, UTC_CLOCK } from './clock'
+
 /**
  * The time the monitor is showing the grid at.
  *
@@ -17,7 +19,14 @@ import { useLocation } from 'react-router'
  * (`TIME_PARAM`). A dashboard never needs to know which: it reads through the
  * providers' hooks either way.
  */
-export type MonitorTime = { mode: 'live' } | { mode: 'replay'; source: string }
+export type MonitorTime =
+  | { mode: 'live' }
+  | {
+      mode: 'replay'
+      source: string
+      /** It was recorded under another grid model than the one the map draws. */
+      otherGrid: boolean
+    }
 
 export const LIVE: MonitorTime = { mode: 'live' }
 
@@ -90,4 +99,10 @@ export const MonitorTimeContext = createContext<MonitorTime>(LIVE)
 
 export function useMonitorTime(): MonitorTime {
   return use(MonitorTimeContext)
+}
+
+/** How the docks write times now: the viewer's own on the live grid, UTC with
+ *  the date on a replay. */
+export function useClock(): Clock {
+  return useMonitorTime().mode === 'replay' ? UTC_CLOCK : LOCAL_CLOCK
 }

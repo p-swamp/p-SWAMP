@@ -5,11 +5,11 @@ source entry points. The loader itself is tested in core/tests/test_pipeline_con
 from __future__ import annotations
 
 import asyncio
-import re
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
+import yaml  # uvicorn[standard] brings it
 
 from pswamp_core.host import serve_hosts
 from pswamp_core.pipeline import Pipeline, PipelineRun
@@ -75,15 +75,20 @@ OWN_SOURCES = "GRID_MONITOR_SOURCES"
 
 
 def _sources_settings(deployment: str) -> list[tuple[str, str]]:
-    """Every <APP>_SOURCES ``deployment`` sets, as (name, value): compose's ``NAME: "value"``, or
-    k8s's ``- name: NAME`` with its ``value:`` on the next line. Comments are not settings."""
-    lines = (PIPELINES.parent / deployment).read_text().splitlines()
+    """Every <APP>_SOURCES ``deployment`` sets, as (name, value): compose's ``NAME: value``, or k8s's
+    ``name: NAME`` with its ``value``."""
     settings = []
-    for i, line in enumerate(lines):
-        if k8s := re.match(r"\s*- name: ([A-Z0-9_]+_SOURCES)\s*$", line):
-            settings.append((k8s[1], re.sub(r"^\s*value:\s*", "", lines[i + 1]).strip().strip('"')))
-        elif compose := re.match(r"\s*([A-Z0-9_]+_SOURCES):\s*(.*)$", line):
-            settings.append((compose[1], compose[2].strip().strip('"')))
+
+    def look(node) -> None:
+        if isinstance(node, dict):
+            if str(node.get("name")).endswith("_SOURCES") and "value" in node:
+                settings.append((node["name"], node["value"]))
+            settings.extend((key, value) for key, value in node.items() if str(key).endswith("_SOURCES"))
+        for child in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+            look(child)
+
+    for document in yaml.safe_load_all((PIPELINES.parent / deployment).read_text()):
+        look(document)
     return settings
 
 

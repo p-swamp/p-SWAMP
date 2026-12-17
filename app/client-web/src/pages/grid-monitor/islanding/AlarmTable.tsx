@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
+import { useClock } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { Alarm, AlarmStatus } from './useIslandingSocket'
 
@@ -29,12 +30,6 @@ const STATUS_LABELS: Record<AlarmStatus, string> = {
   acknowledged: 'Acknowledged',
   not_critical: 'Cleared',
   silenced: 'Silenced',
-}
-
-function clockTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleTimeString(undefined, {
-    hour12: false,
-  })
 }
 
 export function AlarmTable({
@@ -58,11 +53,12 @@ export function AlarmTable({
 }) {
   const compact = variant === 'dashboard'
   const columns = compact ? 3 : 4
+  const clock = useClock()
   return (
     <Table className={tableDensity(variant)}>
       <TableHeader>
         <TableRow>
-          <TableHead>Time</TableHead>
+          <TableHead>{clock.heading('Time')}</TableHead>
           <TableHead>App</TableHead>
           <TableHead>Alarm status</TableHead>
           {!compact && <TableHead className="text-right">Actions</TableHead>}
@@ -89,9 +85,9 @@ export function AlarmTable({
                 : undefined
             }
           >
-            <TableCell className="tabular-nums">
-              {clockTime(alarm.t_start)}
-              {alarm.t_end !== null && <> – {clockTime(alarm.t_end)}</>}
+            {/* A replay's carry their date: wrapped, or they would push the status out of the dock. */}
+            <TableCell className={cn('tabular-nums', clock.utc && 'whitespace-normal')}>
+              {clock.between(alarm.t_start, alarm.t_end ?? null)}
             </TableCell>
             <TableCell className="font-medium">{alarm.app_name}</TableCell>
             <TableCell>{STATUS_LABELS[alarm.status]}</TableCell>

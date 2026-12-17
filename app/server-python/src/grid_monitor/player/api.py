@@ -21,6 +21,7 @@ from pswamp_models.player import PlayerStatus
 from pswamp_web.pump import serve_ticks
 
 from ..feeds import REGISTRY, feed_for
+from ..live import LIVE
 
 logger = get_logger("grid-monitor.player")
 
@@ -34,6 +35,21 @@ class PlayerState(BaseModel):
     type: Literal["state"] = "state"
     player: PlayerStatus = Field(description="Which source this browser's monitor reads, and where it is.")
     data_rate: float | None = Field(description="Frames per second of the stream shown; null before its first frame.")
+    other_grid: bool = Field(
+        default=False,
+        description="The replay was recorded under another grid model than the live grid's, the one the map draws: "
+        "stations of the same name may be connected differently.",
+    )
+
+
+def other_grid(client_id: str) -> bool:
+    """Whether this browser's replay says it is of another grid (``cimReferenceId``) than the live one.
+    A frame that says none is tied to the live grid's by the pipeline's enrichment."""
+    feed = feed_for(client_id)
+    if feed.run is None or feed.window.header is None or LIVE.window.header is None:
+        return False
+    recorded, live = feed.window.header.cimReferenceId, LIVE.window.header.cimReferenceId
+    return None not in (recorded, live) and recorded != live
 
 
 router = APIRouter()
@@ -51,7 +67,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
         def build() -> PlayerState | None:
             nonlocal last
             header = feed_for(client_id).window.header  # starts a replay's feed right after a switch
-            message = PlayerState(player=run.status(), data_rate=header.data_rate if header else None)
+            message = PlayerState(
+                player=run.status(), data_rate=header.data_rate if header else None, other_grid=other_grid(client_id)
+            )
             seen = message.model_dump(exclude={"player": {"timestamp"}})
             if seen == last:
                 return None

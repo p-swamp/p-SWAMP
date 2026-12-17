@@ -24,6 +24,10 @@ test('a recording that cannot seek still plays, pauses and steps forward', () =>
   assert.equal(view.canSeek, false)
 })
 
+test('nothing applies before the first status', () => {
+  assert.deepEqual(playerView(undefined, true), { live: false, playing: false, controls: false, canSeek: false })
+})
+
 test('nothing applies while disconnected', () => {
   const view = playerView(recording, false)
   assert.equal(view.controls, false)

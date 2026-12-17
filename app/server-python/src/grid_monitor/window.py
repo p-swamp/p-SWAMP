@@ -56,6 +56,7 @@ class MeasurementWindow:
     def append(self, frame: PmuFrame) -> None:
         if self.header is None or frame.header.header_id != self.header.header_id:
             self._start(frame.header)
+        self.header = frame.header  # the same layout, with what enrichment has added to it since
         self._t[self._k] = frame.timestamp.timestamp()
         self._data[self._k] = np.array(frame.values, dtype=float)  # None is NaN
         self._k = (self._k + 1) % len(self._t)

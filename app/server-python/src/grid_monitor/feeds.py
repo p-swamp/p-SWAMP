@@ -8,7 +8,7 @@ What:
   switch it to a history (``GRID_MONITOR_SOURCES``) and replay that in its own run.
 - ``FEEDS``: the feed each browser reads. ``LIVE`` unless its run is on a history: then a
   ``GridFeed`` of its own that follows that run, started when first asked for and dropped once the
-  run leaves the history (or ends). Starting or dropping one wakes that browser's views.
+  run leaves that history (or ends). Starting or dropping one wakes that browser's views.
 - ``feed_for(client_id)``: what every panel builds its message from, on each tick or wake, so a
   switch reaches every panel without any of them holding a feed.
 
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 
 from shared import get_logger, run_registry
 
@@ -35,6 +36,10 @@ from .live import lifespan as live_lifespan
 __all__ = ["FEEDS", "REGISTRY", "Feeds", "feed_for", "lifespan"]
 
 logger = get_logger("grid-monitor")
+
+#: A replay's follower that fails follows again after this many seconds, doubling to the maximum while
+#: it keeps failing; one that ran for the maximum before it failed starts the wait over.
+RESTART_S, MAX_RESTART_S = 1.0, 30.0
 
 REGISTRY = run_registry(PIPELINE)
 
@@ -51,7 +56,8 @@ class Feeds:
 
     def of(self, client_id: str | None) -> GridFeed:
         """The feed ``client_id`` reads now. Starts its replay's feed when its run has just switched to
-        a history, and drops it when the run has left it."""
+        a history, and drops it when the run has left it, for the live grid or another history: what
+        one history said is never shown as another's, not even while that one opens, or fails to."""
         if not client_id:
             return self._live
         run = self._registry.peek(client_id)
@@ -59,11 +65,14 @@ class Feeds:
         if run is None or run.sources.live:
             if entry is not None:
                 self._drop(client_id)
+                logger.info("client %s is back on the live grid", client_id)
             return self._live
         if entry is not None:
-            if entry[0].run is run:
-                return entry[0]
-            self._drop(client_id)  # a new run of this browser (the old one was evicted)
+            feed = entry[0]
+            if feed.run is run and feed.source == run.sources.source:
+                feed.catch_up()
+                return feed
+            self._drop(client_id)  # another history, or a new run of this browser (the old one was evicted)
         return self._start(client_id, run)
 
     def peek(self, client_id: str) -> GridFeed:
@@ -81,8 +90,8 @@ class Feeds:
         # not one it was following from the live grid before the switch.
         frame = run.frame if isinstance(run.frame, PmuFrame) and run.frame is run.router.last_frame else None
         feed.seed(frame, run.stream_key.stream)
-        task = asyncio.create_task(feed.follow(), name=f"grid-monitor.replay.{client_id}")
-        task.add_done_callback(lambda done: self._ended(client_id, feed, done))
+        task = asyncio.create_task(self._follow(client_id, feed), name=f"grid-monitor.replay.{client_id}")
+        task.add_done_callback(lambda _done: self._ended(client_id, feed))
         self._replays[client_id] = (feed, task)
         logger.info("client %s replays %s", client_id, run.sources.source)
         self._views.nudge(client_id)
@@ -91,13 +100,27 @@ class Feeds:
     def _drop(self, client_id: str) -> None:
         _, task = self._replays.pop(client_id)
         task.cancel()
-        logger.info("client %s is back on the live grid", client_id)
         self._views.nudge(client_id)
 
-    def _ended(self, client_id: str, feed: GridFeed, task: asyncio.Task) -> None:
-        """A replay's feed stopped following: its run closed, or it failed."""
-        if not task.cancelled() and task.exception() is not None:
-            logger.error("the replay feed of client %s failed", client_id, exc_info=task.exception())
+    async def _follow(self, client_id: str, feed: GridFeed) -> None:
+        """Follow ``feed``'s run until it closes. A follower that fails is started again after a wait,
+        and the feed keeps what it has: dropped, it would be started anew by the next view to ask, and
+        fail again at once."""
+        delay = RESTART_S
+        while True:
+            started = time.monotonic()
+            try:
+                await feed.follow()
+                return
+            except Exception:
+                logger.exception("the replay feed of client %s failed", client_id)
+            if time.monotonic() - started >= MAX_RESTART_S:
+                delay = RESTART_S
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, MAX_RESTART_S)
+
+    def _ended(self, client_id: str, feed: GridFeed) -> None:
+        """A replay's feed stopped following: its run closed."""
         entry = self._replays.get(client_id)
         if entry is not None and entry[0] is feed:
             del self._replays[client_id]
