@@ -1,6 +1,3 @@
-import { AlertTriangleIcon, CheckCircle2Icon } from 'lucide-react'
-
-import { Badge } from '@/components/ui/badge'
 import {
   Table,
   TableBody,
@@ -11,6 +8,8 @@ import {
 } from '@/components/ui/table'
 
 import { Panel } from '../Panel'
+import { gridStatus } from '../grid-view/gridStatus'
+import { GridStatusBadge } from '../grid-view/GridStatusBadge'
 import { islandColor, islandName } from '../palette'
 import { tableDensity } from '../variant'
 import { useIslandingData } from './islandingContext'
@@ -35,17 +34,7 @@ export function IslandsPanel() {
       minBodyClass="min-h-[120px]"
       contentClassName="p-0"
       badge={
-        separated > 0 ? (
-          <Badge className="border-transparent bg-red-600/20 text-red-700 dark:text-red-400">
-            <AlertTriangleIcon className="size-3" />
-            {separated} island{separated > 1 ? 's' : ''}
-          </Badge>
-        ) : (
-          <Badge className="border-transparent bg-emerald-600/15 text-emerald-700 dark:text-emerald-400">
-            <CheckCircle2Icon className="size-3" />
-            Intact
-          </Badge>
-        )
+        <GridStatusBadge grid={gridStatus(connected, false, islanding?.islands)} separated={separated} />
       }
     >
       <Table className={tableDensity('dashboard')}>

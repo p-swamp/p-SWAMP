@@ -43,6 +43,8 @@ which every app over a core pipeline uses:
     push_changes          one state message on connect and one per change
     dispatch_command      a POST's command into its client's run: 404, 409 or an ack
     dispatch_live         a POST's command to an app's live source (``LIVE_RUNS``): 503, 409 or an ack
+    playback_router(...)  the player's six POSTs (play, pause, step, seek, speed, source) over
+                          an app's runs, for every app with a player
 """
 
 import asyncio
@@ -50,11 +52,12 @@ import contextlib
 import logging
 import os
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from pathlib import Path
 
 from errors import HUB
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from fastapi import APIRouter, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field, model_validator
 
 from pswamp_core.command_routing import CommandRefused, NoReceiver
 from pswamp_core.host import serve_hosts
@@ -64,6 +67,14 @@ from pswamp_core.subscription import Overflow
 from pswamp_core.transport import Transport, transport_from_env
 from pswamp_core.util.tasks import cancel_and_wait
 from pswamp_models.common import Command, ErrorEvent
+from pswamp_models.player import (
+    PauseCommand,
+    PlayCommand,
+    SeekCommand,
+    SpeedCommand,
+    StepCommand,
+    SwitchSourceCommand,
+)
 
 from pswamp_web.log import get_logger
 from pswamp_web.pump import wait_for_disconnect
@@ -88,6 +99,7 @@ __all__ = [
     "connected_pipeline",
     "dispatch_command",
     "get_logger",
+    "playback_router",
     "push_changes",
     "read_client_id",
     "refuse_socket",
@@ -400,3 +412,80 @@ def dispatch_live(app: str, source: str, command: Command, log: logging.Logger) 
         raise HTTPException(503, str(missing)) from missing
     log.info("client %s: %s to %s (request %s)", command.client_id, command.name, source, command.request_id)
     return CommandAck(applied=command.name, request_id=command.request_id)
+
+
+# --- the player's commands ------------------------------------------------------------
+
+
+class StepBody(BaseModel):
+    n: int = Field(description="Frames to step; negative steps back.")
+
+
+class SeekBody(BaseModel):
+    at: datetime = Field(description="The instant to go to, UTC; the first frame at or after it is shown.")
+    until: datetime | None = Field(default=None, description="Stop here, exclusive, UTC: play a chunk.")
+    play: bool = Field(default=False, description="Also start playing.")
+
+    @model_validator(mode="after")
+    def _until_after_at(self) -> "SeekBody":
+        if self.until is not None and self.until <= self.at:
+            raise ValueError("until must be after at")  # a 422 here, not a 500 from SeekCommand
+        return self
+
+
+class SpeedBody(BaseModel):
+    speed: float = Field(gt=0, le=10, description="Speed multiplier; 1 is real time.")
+
+
+class SourceBody(BaseModel):
+    name: str = Field(description="One of PlayerStatus.sources.")
+
+
+def playback_router(
+    registry: PipelineRegistry, log: logging.Logger, *, operation_prefix: str, prefix: str = "/playback"
+) -> APIRouter:
+    """The player's six POSTs over ``registry``'s runs, to include in an app's router.
+
+    What: play, pause, step, seek, speed and source, at ``<prefix>/<name>``, each
+    with the operation id ``<operation_prefix>_<name>``; each builds its player
+    command and dispatches it (``dispatch_command``: 404, 409, 503 or an ack).
+    Why: every app with a player answers the same commands the same way; the
+    bodies are one set of models, so the contract has one schema for each.
+    """
+    router = APIRouter(prefix=prefix)
+
+    def dispatch(command: Command) -> CommandAck:
+        return dispatch_command(registry, command, log)
+
+    @router.post("/play", operation_id=f"{operation_prefix}_play", responses=COMMAND_RESPONSES)
+    async def play(client_id: ClientId) -> CommandAck:
+        """Play the recording from the cursor."""
+        return dispatch(PlayCommand(client_id=client_id))
+
+    @router.post("/pause", operation_id=f"{operation_prefix}_pause", responses=COMMAND_RESPONSES)
+    async def pause(client_id: ClientId) -> CommandAck:
+        """Pause the recording at the cursor."""
+        return dispatch(PauseCommand(client_id=client_id))
+
+    @router.post("/step", operation_id=f"{operation_prefix}_step", responses=COMMAND_RESPONSES)
+    async def step(client_id: ClientId, body: StepBody) -> CommandAck:
+        """Step ``n`` frames, forward or back."""
+        return dispatch(StepCommand(client_id=client_id, n=body.n))
+
+    @router.post("/seek", operation_id=f"{operation_prefix}_seek", responses=COMMAND_RESPONSES)
+    async def seek(client_id: ClientId, body: SeekBody) -> CommandAck:
+        """Go to an instant in the recording; with an end, play only that chunk."""
+        return dispatch(SeekCommand(client_id=client_id, **body.model_dump()))
+
+    @router.post("/speed", operation_id=f"{operation_prefix}_speed", responses=COMMAND_RESPONSES)
+    async def speed(client_id: ClientId, body: SpeedBody) -> CommandAck:
+        """Change the replay speed."""
+        return dispatch(SpeedCommand(client_id=client_id, speed=body.speed))
+
+    @router.post("/source", operation_id=f"{operation_prefix}_source", responses=COMMAND_RESPONSES)
+    async def source(client_id: ClientId, body: SourceBody) -> CommandAck:
+        """Read another source: a recording lands paused at its start, a live feed
+        is followed from now."""
+        return dispatch(SwitchSourceCommand(client_id=client_id, source=body.name))
+
+    return router

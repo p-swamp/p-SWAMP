@@ -1,3 +1,7 @@
+import { PlayerBadge } from '@/components/playback/PlayerBadge'
+import { playerView } from '@/components/playback/playerView'
+import { SourcePicker } from '@/components/playback/SourcePicker'
+import { formatUtc } from '@/components/playback/time'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -5,9 +9,17 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { useIslandingDetectionSocket } from './useIslandingDetectionSocket'
 
 /** The Islanding detection page (route `/islanding-detection`): the module's latest
- *  result, its status, and its alarm while one is active. */
+ *  result, its status, and its alarm while one is active.
+ *
+ *  It reads the run this browser's grid monitor does, so it shows a replay while
+ *  the monitor's player is on one: it says which source it reads, gives a
+ *  replay's instants with their date (UTC, as the player does), and can switch
+ *  back to the live grid itself. */
 export function IslandingDetectionPage() {
-  const { state, connected } = useIslandingDetectionSocket()
+  const { state, status, connected, switchSource } = useIslandingDetectionSocket()
+  const player = state?.player
+  const view = playerView(player, connected)
+  const replay = player?.mode === 'replay'
   const result = state?.result?.result
   const alarm = state?.alarm
   const alarmActive = alarm?.type === 'init'
@@ -17,23 +29,44 @@ export function IslandingDetectionPage() {
       <CardHeader>
         <CardTitle>Islanding</CardTitle>
         <CardAction>
-          <Badge variant={connected ? 'default' : 'outline'}>{connected ? 'Online' : 'Offline'}</Badge>
+          {player ? (
+            <PlayerBadge player={player} view={view} connected={connected} />
+          ) : (
+            <Badge variant={connected ? 'default' : 'outline'}>{connected ? 'Online' : 'Offline'}</Badge>
+          )}
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-3">
+        {player && player.sources.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <SourcePicker player={player} connected={connected} live={view.live} switchSource={switchSource} />
+            {replay && (
+              <span className="tabular-nums" data-testid="player-cursor">
+                {player.cursor ? formatUtc(player.cursor) : '—'}
+              </span>
+            )}
+            {replay && <span>· this browser only</span>}
+          </div>
+        )}
+        {player?.error && <div className="text-xs text-destructive">{player.error}</div>}
+        {status.kind === 'offline' && <div className="text-xs text-destructive">{status.label}</div>}
         {result && (
           <div>
             Status:{' '}
             <Badge variant={result.status === 'OK' ? 'secondary' : 'destructive'} data-testid="status">
               {result.status}
             </Badge>
+            {replay && state?.result && (
+              <span className="text-xs text-muted-foreground"> at {formatUtc(state.result.timestamp, { ms: false })}</span>
+            )}
           </div>
         )}
         {alarm && (
           <Alert variant={alarmActive ? 'destructive' : 'default'} data-testid="alarm">
             <AlertTitle>{alarmActive ? 'Alarm active' : 'Alarm cleared'}</AlertTitle>
             <AlertDescription>
-              {alarm.message} ({new Date(alarm.timestamp).toLocaleTimeString()})
+              {alarm.message} (
+              {replay ? formatUtc(alarm.timestamp, { ms: false }) : new Date(alarm.timestamp).toLocaleTimeString()})
             </AlertDescription>
           </Alert>
         )}

@@ -296,7 +296,7 @@
         "type": "object"
       },
       "ChannelCatalogue": {
-        "description": "Body of ``GET /api/time-window/channels``: every selectable channel.\n\nStatic for the life of the process, which is why it is a plain GET rather than\nsomething pushed down the socket. Declared as a model so the catalogue is in\nthe contract -- it used to be built as a hand-dumped dict, which published as\na bare `object` and left the client casting an implicitly-`any` response.",
+        "description": "Body of ``GET /api/time-window/channels``: every selectable channel of what a browser reads.\n\nThe same list rides on every full ``TimeWindowSlice`` as ``catalogue``, which is how a view\nhears that it changed (a new layout, or a switch between the live grid and a replay). Declared\nas a model so the catalogue is in the contract -- it used to be built as a hand-dumped dict,\nwhich published as a bare `object` and left the client casting an implicitly-`any` response.",
         "properties": {
           "channels": {
             "items": {
@@ -313,9 +313,20 @@
         "type": "object"
       },
       "ChannelSelection": {
-        "description": "Body of POST /selection.",
+        "description": "Body of POST /selection: channel indices, or a measurement (every channel of it).",
         "properties": {
           "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Channel indices, as listed by GET /channels.",
             "examples": [
               [
@@ -324,16 +335,24 @@
                 204
               ]
             ],
-            "items": {
-              "type": "integer"
-            },
-            "title": "Channels",
-            "type": "array"
+            "title": "Channels"
+          },
+          "measurement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back. 422 when nothing read now measures it.",
+            "examples": [
+              "f"
+            ],
+            "title": "Measurement"
           }
         },
-        "required": [
-          "channels"
-        ],
         "title": "ChannelSelection",
         "type": "object"
       },
@@ -672,7 +691,7 @@
         "type": "object"
       },
       "FeedStatus": {
-        "description": "The PMU stream feeding every application: the live grid simulation.",
+        "description": "The PMU stream feeding the applications this browser sees: the live grid simulation, or the\nhistory it replays.",
         "properties": {
           "data_rate": {
             "description": "Frames per second, as the stream declares it; 0 before the first.",
@@ -696,6 +715,16 @@
             "description": "Frames received since the server started.",
             "title": "Frames",
             "type": "integer"
+          },
+          "mode": {
+            "default": "live",
+            "description": "live: the simulation, shared by everyone; replay: this browser's own run of a history.",
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Mode",
+            "type": "string"
           },
           "n_channels": {
             "description": "Columns per frame; 0 before the first.",
@@ -1317,7 +1346,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest alarm event; null until the first."
+            "description": "The module's latest alarm event, likewise."
           },
           "player": {
             "$ref": "#/components/schemas/PlayerStatus",
@@ -1332,7 +1361,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest result; null until the first."
+            "description": "The module's latest result on what is shown now; null until the first, and again after a seek or a switch of source."
           },
           "type": {
             "const": "state",
@@ -2779,6 +2808,45 @@
         "title": "PhasorSnapshot",
         "type": "object"
       },
+      "PlayerState": {
+        "description": "Pushed on connect and whenever the player's status changes.",
+        "properties": {
+          "data_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Frames per second of the stream shown; null before its first frame.",
+            "title": "Data Rate"
+          },
+          "other_grid": {
+            "default": false,
+            "description": "The replay was recorded under another grid model than the live grid's, the one the map draws: stations of the same name may be connected differently.",
+            "title": "Other Grid",
+            "type": "boolean"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerStatus",
+            "description": "Which source this browser's monitor reads, and where it is."
+          },
+          "type": {
+            "const": "state",
+            "default": "state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "data_rate"
+        ],
+        "title": "PlayerState",
+        "type": "object"
+      },
       "PlayerStatus": {
         "description": "Where a run's player is and what it can do. A page renders its controls\nfrom this, so it never shows a button that would be refused.",
         "properties": {
@@ -3541,8 +3609,24 @@
         "type": "object"
       },
       "TimeWindowSlice": {
-        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\".",
+        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\". A \"full\" carries only the samples\nthe window holds so far: fewer than ``n_samples`` while it fills (a new\nlayout, a replay just started), never rows without a time. A \"full\" with no\nchannels says there is nothing to show (a history that cannot be opened):\nthe view drops what it showed, and the next message is a \"full\" again.",
         "properties": {
+          "catalogue": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Channel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Every channel of the window, on a full message: what can be chosen. It changes with the layout, and with what this browser reads (the live grid, or a replay).",
+            "title": "Catalogue"
+          },
           "channels": {
             "anyOf": [
               {
@@ -4573,6 +4657,376 @@
         ]
       }
     },
+    "/api/player/pause": {
+      "post": {
+        "description": "Pause the recording at the cursor.",
+        "operationId": "player_pause",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Pause",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/play": {
+      "post": {
+        "description": "Play the recording from the cursor.",
+        "operationId": "player_play",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Play",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/seek": {
+      "post": {
+        "description": "Go to an instant in the recording; with an end, play only that chunk.",
+        "operationId": "player_seek",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeekBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Seek",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/source": {
+      "post": {
+        "description": "Read another source: a recording lands paused at its start, a live feed\nis followed from now.",
+        "operationId": "player_source",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Source",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/speed": {
+      "post": {
+        "description": "Change the replay speed.",
+        "operationId": "player_speed",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Speed",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/step": {
+      "post": {
+        "description": "Step ``n`` frames, forward or back.",
+        "operationId": "player_step",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Step",
+        "tags": [
+          "player"
+        ]
+      }
+    },
     "/api/pmu-test-streamer/excursion/auto-pause": {
       "post": {
         "description": "Tell the excursion module whether to pause the player on an excursion.",
@@ -5167,8 +5621,29 @@
     },
     "/api/time-window/channels": {
       "get": {
-        "description": "Every selectable channel: every column of the live stream. Waits for the first frame; 503 when\nnone comes.",
+        "description": "Every selectable channel: every column of what this browser reads (the live grid, without a\nclient id). Waits for the first frame; 503 when none comes.",
         "operationId": "time_window_channels",
+        "parameters": [
+          {
+            "description": "The browser's client id: its replay's channels while it replays one.",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{1,20}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The browser's client id: its replay's channels while it replays one.",
+              "title": "Client Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5179,6 +5654,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Channels",
@@ -5315,7 +5800,7 @@
       "name": "pmu-test-streamer"
     },
     {
-      "description": "The modules analysing the live grid, their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
+      "description": "The modules analysing the grid this browser reads (live, or its replay), their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
       "name": "app-status"
     },
     {
@@ -5323,11 +5808,11 @@
       "name": "grid"
     },
     {
-      "description": "The live grid's measurement window: channel selection and the sample stream.",
+      "description": "The measurement window of the grid this browser reads (live, or its replay): channel selection and the sample stream.",
       "name": "time-window"
     },
     {
-      "description": "Islanding detection over the live grid, and the alarms derived from it (shared by every viewer).",
+      "description": "Islanding detection over the grid this browser reads, and the alarm list: every viewer's on the live grid, one browser's on a replay.",
       "name": "islanding"
     },
     {
@@ -5335,12 +5820,16 @@
       "name": "line-outage"
     },
     {
-      "description": "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
+      "description": "The modes of the grid this browser reads (live, or its replay): the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
       "name": "oscillations"
     },
     {
       "description": "Voltage phasors, referred to a rotating reference. Only downstream snapshots, no upstream commands to it yet.",
       "name": "phasors"
+    },
+    {
+      "description": "The grid monitor's player, per browser: the live grid or a history to replay, and its playback controls.",
+      "name": "player"
     },
     {
       "description": "The reference example: a per-client counter over the whole stack.",
@@ -5419,6 +5908,14 @@
         "$ref": "#/components/schemas/PhasorSnapshot"
       },
       "path": "/api/phasors/ws"
+    },
+    {
+      "app": "player",
+      "direction": "server-to-client",
+      "message": {
+        "$ref": "#/components/schemas/PlayerState"
+      },
+      "path": "/api/player/ws"
     },
     {
       "app": "reference-subapp",

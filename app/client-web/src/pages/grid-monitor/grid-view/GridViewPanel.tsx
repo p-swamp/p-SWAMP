@@ -1,27 +1,28 @@
 import { lazy, type ReactNode, Suspense, use, useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangleIcon,
   ArrowLeftIcon,
-  CheckCircle2Icon,
   LayersIcon,
+  MapPinOffIcon,
   RotateCcwIcon,
-  WifiOffIcon,
 } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { Panel } from '../Panel'
 import { useIslandingData } from '../islanding/islandingContext'
 import { useLineOutageData } from '../line-outage/lineOutageContext'
+import { useMonitorTime } from '../monitorTime'
 import { PLOT_BACKGROUND } from '../palette'
 import { PhasorsContext } from '../phasors/phasorsContext'
 import { TimeWindowContext } from '../time-window/timeWindowContext'
 import type { PanelVariant } from '../variant'
 import { type FieldKind, FIELDS } from './field'
+import { gridStatus } from './gridStatus'
+import { GridStatusBadge } from './GridStatusBadge'
 import { createLiveValues, type LiveValues } from './liveValues'
 import { useMapOverlay } from './mapOverlay'
+import { onTheGrid } from './onTheGrid'
 import type { GridLayers, GridViewData, GridViewMode } from './renderer'
 import { loadMode, saveMode } from './savedView'
 import { buildScene } from './scene'
@@ -203,6 +204,22 @@ export function GridViewPanel({
     : 0
   const ready = connected && state !== null
 
+  // A replay from another grid has nothing to draw on this one: say so rather
+  // than show the live grid's map with none of the replay on it.
+  const time = useMonitorTime()
+  const catalogue = timeWindow?.catalogue
+  const replayStations = useMemo(() => {
+    const stations = new Set<string>()
+    catalogue?.forEach((channel) => stations.add(channel.station.trim()))
+    islands?.forEach((island) => island.stations.forEach((station) => stations.add(station.trim())))
+    return stations
+  }, [catalogue, islands])
+  const offTheGrid =
+    time.mode === 'replay' &&
+    model !== null &&
+    onTheGrid(replayStations, model.buses.map((bus) => bus.name)) === false
+  const grid = gridStatus(connected, offTheGrid, islands)
+
   return (
     <Panel
       title="Grid view"
@@ -218,75 +235,61 @@ export function GridViewPanel({
       actions={
         <div className="flex items-center gap-1">
           {toolbar}
-          {focused && (
-            <Button
-              size="xs"
-              variant="outline"
-              title="Back to the view before the dashboard's focus"
-              onClick={() => setBackSignal((n) => n + 1)}
-            >
-              <ArrowLeftIcon />
-              Back
-            </Button>
-          )}
-          <div className="flex overflow-hidden rounded-md border">
-            {(['3d', '2d'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={mode === option}
-                onClick={() => setMode(option)}
-                className={cn(
-                  'px-2 py-0.5 text-xs font-medium uppercase transition-colors',
-                  mode === option
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-background text-muted-foreground hover:text-foreground',
-                )}
+          {/* The map's own controls: there is nothing to control without one. */}
+          {!offTheGrid && (
+            <>
+              {focused && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  title="Back to the view before the dashboard's focus"
+                  onClick={() => setBackSignal((n) => n + 1)}
+                >
+                  <ArrowLeftIcon />
+                  Back
+                </Button>
+              )}
+              <div className="flex overflow-hidden rounded-md border">
+                {(['3d', '2d'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={mode === option}
+                    onClick={() => setMode(option)}
+                    className={cn(
+                      'px-2 py-0.5 text-xs font-medium uppercase transition-colors',
+                      mode === option
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-background text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+              <Button
+                size="xs"
+                variant="outline"
+                aria-expanded={layersOpen}
+                onClick={() => setLayersOpen((open) => !open)}
               >
-                {option}
-              </button>
-            ))}
-          </div>
-          <Button
-            size="xs"
-            variant="outline"
-            aria-expanded={layersOpen}
-            onClick={() => setLayersOpen((open) => !open)}
-          >
-            <LayersIcon />
-            Layers
-          </Button>
-          <Button
-            size="icon-xs"
-            variant="outline"
-            aria-label="Reset view"
-            title="Reset view"
-            onClick={() => setResetSignal((n) => n + 1)}
-          >
-            <RotateCcwIcon />
-          </Button>
+                <LayersIcon />
+                Layers
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label="Reset view"
+                title="Reset view"
+                onClick={() => setResetSignal((n) => n + 1)}
+              >
+                <RotateCcwIcon />
+              </Button>
+            </>
+          )}
         </div>
       }
-      badge={
-        connected ? (
-          separated.length > 0 ? (
-            <Badge className="border-transparent bg-red-600/20 text-red-700 dark:text-red-400">
-              <AlertTriangleIcon className="size-3" />
-              {separated.length} island{separated.length > 1 ? 's' : ''}
-            </Badge>
-          ) : (
-            <Badge className="border-transparent bg-emerald-600/15 text-emerald-700 dark:text-emerald-400">
-              <CheckCircle2Icon className="size-3" />
-              Intact
-            </Badge>
-          )
-        ) : (
-          <Badge variant="outline" className="text-muted-foreground">
-            <WifiOffIcon className="size-3" />
-            Offline
-          </Badge>
-        )
-      }
+      badge={<GridStatusBadge grid={grid} separated={separated.length} />}
     >
       <div
         className={cn(
@@ -295,7 +298,19 @@ export function GridViewPanel({
         )}
         style={{ background: PLOT_BACKGROUND }}
       >
-        {scene ? (
+        {offTheGrid ? (
+          <div
+            className="flex size-full flex-col items-center justify-center gap-1 px-6 text-center text-sm text-white/70"
+            data-testid="grid-view-off-grid"
+          >
+            <MapPinOffIcon className="mb-1 size-6 text-white/50" />
+            <p>This replay is not on the grid in the CIM graph.</p>
+            <p className="text-xs text-white/50">
+              None of its {replayStations.size} station{replayStations.size === 1 ? '' : 's'} is a
+              bus of the map, so there is nothing of it to draw. The other docks may still show module results.
+            </p>
+          </div>
+        ) : scene ? (
           <Suspense
             fallback={
               <div className="flex size-full items-center justify-center text-sm text-white/60">
@@ -328,146 +343,160 @@ export function GridViewPanel({
           </div>
         )}
 
-        {field === 'voltage' && <VoltageFeed nominalKv={nominalKv} store={voltages} />}
-
-        {layersOpen && (
-          <div className="absolute top-2 right-2 z-10 space-y-2 rounded-md bg-black/55 px-3 py-2 text-xs backdrop-blur-sm">
-            <fieldset className="space-y-1">
-              <legend className="sr-only">Layers</legend>
-              {LAYER_LABELS.map(([key, label]) => (
-                <label key={key} className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={layers[key]}
-                    onChange={(event) =>
-                      setLayers((current) => ({ ...current, [key]: event.target.checked }))
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-              {/* Named after what the dashboard draws; offered only while a
-                  dashboard draws something. */}
-              {overlay && (
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={layers.overlay}
-                    onChange={(event) =>
-                      setLayers((current) => ({ ...current, overlay: event.target.checked }))
-                    }
-                  />
-                  {overlay.name}
-                </label>
-              )}
-            </fieldset>
-
-            {/* One at a time: two quantities spread over the same map are two
-                sets of colours meaning different things in the same place. */}
-            <fieldset className="space-y-1 border-t border-white/20 pt-2">
-              <legend className="sr-only">Field</legend>
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="radio"
-                  name="grid-field"
-                  checked={field === null}
-                  onChange={() => setField(null)}
-                />
-                No heat map
-              </label>
-              <label
-                className={cn(
-                  'flex items-center gap-2',
-                  frequencies ? 'cursor-pointer' : 'opacity-50',
-                )}
+        {/* Everything from here on is about the map: without one there is none of it. */}
+        {!offTheGrid && (
+          <>
+            {time.mode === 'replay' && time.otherGrid && (
+              <div
+                className="pointer-events-none absolute top-2 left-3 text-xs text-amber-300"
+                data-testid="grid-view-other-grid"
               >
-                <input
-                  type="radio"
-                  name="grid-field"
-                  checked={field === 'frequency'}
-                  disabled={!frequencies}
-                  onChange={() => setField('frequency')}
-                />
-                {FIELDS.frequency.label}
-              </label>
-              <VoltageChoice
-                checked={field === 'voltage'}
-                onChoose={() => setField('voltage')}
-              />
-              {field && mode === '3d' && (
-                <label className="flex items-center gap-2 pt-1">
-                  Surface height
-                  <input
-                    type="range"
-                    min={0}
-                    max={3}
-                    step={0.25}
-                    value={relief}
-                    onChange={(event) => setRelief(Number(event.target.value))}
-                    className="w-20"
-                  />
-                </label>
-              )}
-            </fieldset>
-          </div>
-        )}
-
-        {/* The overlay's legend, where its colours are: for the islanding
-            dashboard, the Qt alarm view's "System", "Island 1". */}
-        <div
-          className="pointer-events-none absolute bottom-2 left-3 space-y-0.5 text-xs"
-          aria-label="Map legend"
-        >
-          {layers.overlay &&
-            (overlay?.legend ?? []).map((item) => (
-              <div key={item.label} className="flex items-center gap-2">
-                <span
-                  className="size-2.5 shrink-0 rounded-full"
-                  style={{ background: item.color }}
-                />
-                <span className="font-medium">{item.label}</span>
-                {item.detail && (
-                  <span className="text-white/65 tabular-nums">{item.detail}</span>
-                )}
-                {item.names && (
-                  <span className="font-mono text-white/65">{item.names}</span>
-                )}
+                Recorded under another model of the grid: this map may not be connected as it was.
               </div>
-            ))}
-          {deadBranches > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="h-0.5 w-2.5 shrink-0 bg-[#ff3f40]" />
-              <span className="font-medium">
-                {deadBranches} branch{deadBranches > 1 ? 'es' : ''} carrying no
-                current
-              </span>
+            )}
+
+            {field === 'voltage' && <VoltageFeed nominalKv={nominalKv} store={voltages} />}
+
+            {layersOpen && (
+              <div className="absolute top-2 right-2 z-10 space-y-2 rounded-md bg-black/55 px-3 py-2 text-xs backdrop-blur-sm">
+                <fieldset className="space-y-1">
+                  <legend className="sr-only">Layers</legend>
+                  {LAYER_LABELS.map(([key, label]) => (
+                    <label key={key} className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={layers[key]}
+                        onChange={(event) =>
+                          setLayers((current) => ({ ...current, [key]: event.target.checked }))
+                        }
+                      />
+                      {label}
+                    </label>
+                  ))}
+                  {/* Named after what the dashboard draws; offered only while a
+                      dashboard draws something. */}
+                  {overlay && (
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={layers.overlay}
+                        onChange={(event) =>
+                          setLayers((current) => ({ ...current, overlay: event.target.checked }))
+                        }
+                      />
+                      {overlay.name}
+                    </label>
+                  )}
+                </fieldset>
+
+                {/* One at a time: two quantities spread over the same map are two
+                    sets of colours meaning different things in the same place. */}
+                <fieldset className="space-y-1 border-t border-white/20 pt-2">
+                  <legend className="sr-only">Field</legend>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="radio"
+                      name="grid-field"
+                      checked={field === null}
+                      onChange={() => setField(null)}
+                    />
+                    No heat map
+                  </label>
+                  <label
+                    className={cn(
+                      'flex items-center gap-2',
+                      frequencies ? 'cursor-pointer' : 'opacity-50',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="grid-field"
+                      checked={field === 'frequency'}
+                      disabled={!frequencies}
+                      onChange={() => setField('frequency')}
+                    />
+                    {FIELDS.frequency.label}
+                  </label>
+                  <VoltageChoice
+                    checked={field === 'voltage'}
+                    onChoose={() => setField('voltage')}
+                  />
+                  {field && mode === '3d' && (
+                    <label className="flex items-center gap-2 pt-1">
+                      Surface height
+                      <input
+                        type="range"
+                        min={0}
+                        max={3}
+                        step={0.25}
+                        value={relief}
+                        onChange={(event) => setRelief(Number(event.target.value))}
+                        className="w-20"
+                      />
+                    </label>
+                  )}
+                </fieldset>
+              </div>
+            )}
+
+            {/* The overlay's legend, where its colours are: for the islanding
+                dashboard, the Qt alarm view's "System", "Island 1". */}
+            <div
+              className="pointer-events-none absolute bottom-2 left-3 space-y-0.5 text-xs"
+              aria-label="Map legend"
+            >
+              {layers.overlay &&
+                (overlay?.legend ?? []).map((item) => (
+                  <div key={item.label} className="flex items-center gap-2">
+                    <span
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ background: item.color }}
+                    />
+                    <span className="font-medium">{item.label}</span>
+                    {item.detail && (
+                      <span className="text-white/65 tabular-nums">{item.detail}</span>
+                    )}
+                    {item.names && (
+                      <span className="font-mono text-white/65">{item.names}</span>
+                    )}
+                  </div>
+                ))}
+              {deadBranches > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="h-0.5 w-2.5 shrink-0 bg-[#ff3f40]" />
+                  <span className="font-medium">
+                    {deadBranches} branch{deadBranches > 1 ? 'es' : ''} carrying no
+                    current
+                  </span>
+                </div>
+              )}
+              {islands === undefined && scene && ready && (
+                <div className="text-white/60">Waiting for the first assessment…</div>
+              )}
             </div>
-          )}
-          {islands === undefined && scene && ready && (
-            <div className="text-white/60">Waiting for the first assessment…</div>
-          )}
-        </div>
 
-        {field && (
-          <div
-            className="pointer-events-none absolute right-3 bottom-7 flex items-center gap-2 text-[11px] text-white/80"
-            aria-label={`Colour scale: ${FIELDS[field].scaleOf}`}
-          >
-            <span className="text-white/55">{FIELDS[field].scaleOf}</span>
-            <span className="tabular-nums">{FIELDS[field].low}</span>
-            <span
-              className="h-2 w-28 rounded-sm ring-1 ring-white/25"
-              style={{ background: FIELD_SCALE }}
-            />
-            <span className="tabular-nums">{FIELDS[field].high}</span>
-          </div>
+            {field && (
+              <div
+                className="pointer-events-none absolute right-3 bottom-7 flex items-center gap-2 text-[11px] text-white/80"
+                aria-label={`Colour scale: ${FIELDS[field].scaleOf}`}
+              >
+                <span className="text-white/55">{FIELDS[field].scaleOf}</span>
+                <span className="tabular-nums">{FIELDS[field].low}</span>
+                <span
+                  className="h-2 w-28 rounded-sm ring-1 ring-white/25"
+                  style={{ background: FIELD_SCALE }}
+                />
+                <span className="tabular-nums">{FIELDS[field].high}</span>
+              </div>
+            )}
+
+            <div className="pointer-events-none absolute right-3 bottom-2 hidden text-[11px] text-white/40 sm:block">
+              {mode === '3d'
+                ? 'drag to orbit · shift-drag to pan · scroll to zoom · double-click to reset'
+                : 'drag to pan · scroll to zoom · double-click to reset'}
+            </div>
+          </>
         )}
-
-        <div className="pointer-events-none absolute right-3 bottom-2 hidden text-[11px] text-white/40 sm:block">
-          {mode === '3d'
-            ? 'drag to orbit · shift-drag to pan · scroll to zoom · double-click to reset'
-            : 'drag to pan · scroll to zoom · double-click to reset'}
-        </div>
       </div>
     </Panel>
   )

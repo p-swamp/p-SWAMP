@@ -4,27 +4,31 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { useChannelCatalogue } from './useChannelCatalogue'
+import { activeMeasurement } from './activeMeasurement'
 import type { ChannelInfo } from './useTimeWindowSocket'
 
 /** Cap on how many traces can be shown at once — past this they stop being
  *  readable, and the Qt plot draws the same line at 50. */
 const MAX_SELECTED = 12
 
+/** Picks what a view plots from `catalogue`, every channel of what this
+ *  browser reads: its socket's, so it follows a switch to a replay. */
 export function ChannelPicker({
+  catalogue: all,
   selected,
   onChange,
 }: {
+  catalogue: ChannelInfo[]
   selected: ChannelInfo[]
   onChange: (indices: number[]) => void
 }) {
-  const { channels: all, failed } = useChannelCatalogue()
-  const [measurement, setMeasurement] = useState('f')
+  const [chosen, setChosen] = useState('f')
 
   const measurements = useMemo(
     () => [...new Set(all.map((c) => c.measurement))],
     [all],
   )
+  const measurement = activeMeasurement(chosen, measurements)
   const visible = useMemo(
     () => all.filter((c) => c.measurement === measurement),
     [all, measurement],
@@ -47,10 +51,6 @@ export function ChannelPicker({
     onChange([...next])
   }
 
-  if (failed)
-    return (
-      <p className="text-sm text-muted-foreground">Could not load the channel list.</p>
-    )
   if (all.length === 0)
     return <p className="text-sm text-muted-foreground">Loading channels…</p>
 
@@ -63,7 +63,7 @@ export function ChannelPicker({
             key={m}
             size="sm"
             variant={m === measurement ? 'default' : 'outline'}
-            onClick={() => setMeasurement(m)}
+            onClick={() => setChosen(m)}
           >
             {m}
           </Button>

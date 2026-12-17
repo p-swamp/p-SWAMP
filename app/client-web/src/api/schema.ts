@@ -300,6 +300,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/player/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause
+         * @description Pause the recording at the cursor.
+         */
+        post: operations["player_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Play
+         * @description Play the recording from the cursor.
+         */
+        post: operations["player_play"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player/seek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seek
+         * @description Go to an instant in the recording; with an end, play only that chunk.
+         */
+        post: operations["player_seek"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Source
+         * @description Read another source: a recording lands paused at its start, a live feed
+         *     is followed from now.
+         */
+        post: operations["player_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player/speed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Speed
+         * @description Change the replay speed.
+         */
+        post: operations["player_speed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/player/step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Step
+         * @description Step ``n`` frames, forward or back.
+         */
+        post: operations["player_step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pmu-test-streamer/excursion/auto-pause": {
         parameters: {
             query?: never;
@@ -511,8 +632,8 @@ export interface paths {
         };
         /**
          * List Channels
-         * @description Every selectable channel: every column of the live stream. Waits for the first frame; 503 when
-         *     none comes.
+         * @description Every selectable channel: every column of what this browser reads (the live grid, without a
+         *     client id). Waits for the first frame; 503 when none comes.
          */
         get: operations["time_window_channels"];
         put?: never;
@@ -734,12 +855,12 @@ export interface components {
         };
         /**
          * ChannelCatalogue
-         * @description Body of ``GET /api/time-window/channels``: every selectable channel.
+         * @description Body of ``GET /api/time-window/channels``: every selectable channel of what a browser reads.
          *
-         *     Static for the life of the process, which is why it is a plain GET rather than
-         *     something pushed down the socket. Declared as a model so the catalogue is in
-         *     the contract -- it used to be built as a hand-dumped dict, which published as
-         *     a bare `object` and left the client casting an implicitly-`any` response.
+         *     The same list rides on every full ``TimeWindowSlice`` as ``catalogue``, which is how a view
+         *     hears that it changed (a new layout, or a switch between the live grid and a replay). Declared
+         *     as a model so the catalogue is in the contract -- it used to be built as a hand-dumped dict,
+         *     which published as a bare `object` and left the client casting an implicitly-`any` response.
          */
         ChannelCatalogue: {
             /** Channels */
@@ -747,7 +868,7 @@ export interface components {
         };
         /**
          * ChannelSelection
-         * @description Body of POST /selection.
+         * @description Body of POST /selection: channel indices, or a measurement (every channel of it).
          */
         ChannelSelection: {
             /**
@@ -759,7 +880,13 @@ export interface components {
              *       204
              *     ]
              */
-            channels: number[];
+            channels?: number[] | null;
+            /**
+             * Measurement
+             * @description Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back. 422 when nothing read now measures it.
+             * @example f
+             */
+            measurement?: string | null;
         };
         /**
          * CimGraphState
@@ -982,7 +1109,8 @@ export interface components {
         };
         /**
          * FeedStatus
-         * @description The PMU stream feeding every application: the live grid simulation.
+         * @description The PMU stream feeding the applications this browser sees: the live grid simulation, or the
+         *     history it replays.
          */
         FeedStatus: {
             /**
@@ -1001,6 +1129,13 @@ export interface components {
              * @description Frames received since the server started.
              */
             frames: number;
+            /**
+             * Mode
+             * @description live: the simulation, shared by everyone; replay: this browser's own run of a history.
+             * @default live
+             * @enum {string}
+             */
+            mode: "live" | "replay";
             /**
              * N Channels
              * @description Columns per frame; 0 before the first.
@@ -1276,11 +1411,11 @@ export interface components {
          * @description Pushed on connect and after every change.
          */
         IslandingDetectionState: {
-            /** @description The module's latest alarm event; null until the first. */
+            /** @description The module's latest alarm event, likewise. */
             alarm: components["schemas"]["pswamp_models__common__alarms__AlarmEvent"] | null;
             /** @description Which source is open, and where it is. */
             player: components["schemas"]["PlayerStatus"];
-            /** @description The module's latest result; null until the first. */
+            /** @description The module's latest result on what is shown now; null until the first, and again after a seek or a switch of source. */
             result: components["schemas"]["IslandingDetectionResult"] | null;
             /**
              * Type
@@ -2011,6 +2146,31 @@ export interface components {
             type: "state";
         };
         /**
+         * PlayerState
+         * @description Pushed on connect and whenever the player's status changes.
+         */
+        PlayerState: {
+            /**
+             * Data Rate
+             * @description Frames per second of the stream shown; null before its first frame.
+             */
+            data_rate: number | null;
+            /**
+             * Other Grid
+             * @description The replay was recorded under another grid model than the live grid's, the one the map draws: stations of the same name may be connected differently.
+             * @default false
+             */
+            other_grid: boolean;
+            /** @description Which source this browser's monitor reads, and where it is. */
+            player: components["schemas"]["PlayerStatus"];
+            /**
+             * Type
+             * @default state
+             * @constant
+             */
+            type: "state";
+        };
+        /**
          * PlayerStatus
          * @description Where a run's player is and what it can do. A page renders its controls
          *     from this, so it never shows a button that would be refused.
@@ -2455,9 +2615,19 @@ export interface components {
          *     client; an "append" carries only the samples added since the last message.
          *     The server sends "full" on connect and whenever the selection changes, and
          *     "append" the rest of the time. ``seq`` counts messages so a client can tell
-         *     it missed one and ask for a fresh "full".
+         *     it missed one and ask for a fresh "full". A "full" carries only the samples
+         *     the window holds so far: fewer than ``n_samples`` while it fills (a new
+         *     layout, a replay just started), never rows without a time. A "full" with no
+         *     channels says there is nothing to show (a history that cannot be opened):
+         *     the view drops what it showed, and the next message is a "full" again.
          */
         TimeWindowSlice: {
+            /**
+             * Catalogue
+             * @description Every channel of the window, on a full message: what can be chosen. It changes with the layout, and with what this browser reads (the live grid, or a replay).
+             * @default null
+             */
+            catalogue: components["schemas"]["Channel"][] | null;
             /**
              * Channels
              * @default null
@@ -3050,6 +3220,340 @@ export interface operations {
             };
         };
     };
+    player_pause: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    player_play: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    player_seek: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeekBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    player_source: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    player_speed: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeedBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    player_step: {
+        parameters: {
+            query: {
+                /** @description The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching. */
+                client_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAck"];
+                };
+            };
+            /** @description The client has no running pipeline: its page is not open. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The command does not apply in the pipeline's current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Nothing in this deployment's pipeline takes the command (its receiver is not configured). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     pmu_test_streamer_auto_pause: {
         parameters: {
             query: {
@@ -3564,7 +4068,10 @@ export interface operations {
     };
     time_window_channels: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The browser's client id: its replay's channels while it replays one. */
+                client_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3578,6 +4085,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

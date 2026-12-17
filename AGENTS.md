@@ -226,7 +226,7 @@ Two deployables, one wire protocol:
   is a package under `src/<app>/` exposing `router` + optional `lifespan`
   (the FastAPI mirror of the client's `src/pages/`). The real one is
   **`src/grid_monitor/`** — see "The grid monitor's backend" below; it is a package of
-  packages, contributing six entries to `APPS` plus the follower of the live grid
+  packages, contributing seven entries to `APPS` plus the follower of the live grid
   (a service). **`src/pswamp_web/`** beside it is the wire and the socket plumbing
   every app uses (see the same section).
   Beside it sit the two scaffold demos. **`src/reference_subapp/`** is the
@@ -289,7 +289,8 @@ Two deployables, one wire protocol:
   **`src/pages/grid-monitor/` is the p-SWAMP application**. Its main window is
   `MonitorShell`, a pathless layout route that owns the grid view (the central
   widget) and a column of docks on its right — frequency, status, alarms — over
-  five p-SWAMP sockets. Under the map, or in a column beside it (a toggle in the
+  six p-SWAMP sockets, with the player's bar right under the map: what this browser shows, the live
+  grid or a history it replays (`player/`). Under that, or in a column beside the map (a toggle in the
   grid view's title bar, kept per browser), is the shell's outlet: each module's
   **dashboard** renders there at `/<slug>` (`/islanding`, `/oscillations`), so
   moving between them never remounts the map (see "Dashboards" under "Adding a
@@ -332,11 +333,19 @@ Key invariants to preserve:
   acknowledges, silences or annotates an alarm does it for everyone. What is per
   client there is only *view* state: which channels a time-window view plots and
   how far it has been sent (`ClientState`, registered in a `SessionRegistry`).
-  (It was the opposite for a while: each client had its own replay of a recording,
-  its own detector threads and its own alarms, built by a `HubRegistry` with a cap
-  of eight. That fit a rig for exploring recorded data; it went with the
-  recording.) Recordings are still per client in the PMU test streamer, whose runs
-  `run_registry` keeps one per client id.
+  **A replay is the exception, and is one browser's.** A browser whose player is on
+  a history (the remote history, in compose and k8s) reads a feed of its own: its
+  run's window, assessment, outage log and alarm list, its alarm actions its own,
+  while every other browser stays on the live grid (`grid_monitor/feeds.py`). As
+  in the core: recordings are per client, live is shared. Each monitor page holds
+  its browser's run (`grid_monitor.REGISTRY`, shared with the islanding detection
+  page), so `GRID_MONITOR_MAX_RUNS` (8) caps the browsers with a player; past it a
+  browser's bar is refused (1013), says so, and its docks stay on live. A viewer on the
+  live grid counts too. (It was all per
+  client for a while: each had its own replay of a recording, its own detector
+  threads and its own alarms, built by a `HubRegistry` with a cap of eight. That
+  went with the recording.) The PMU test streamer's runs are per client too,
+  `run_registry` keeping one per client id.
 - **One event loop for all I/O; blocking work in a thread of its own.** The WS
   handlers and ticker tasks are cooperatively scheduled — never truly parallel — so
   nothing they touch needs a lock: the live grid's follower writes its state and
@@ -591,7 +600,8 @@ The rules to keep:
   `<APP>_DATA_CLIENTS` is an error naming its replacement. A new source is
   `uv run pswamp new module <slug> <label> --source [--playable]`.
   `<APP>_MAX_RUNS` (default 8, `run_registry` in `shared.py`) caps the app's
-  runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` through from the shell.
+  runs; compose passes `PMU_TEST_STREAMER_MAX_RUNS` and `GRID_MONITOR_MAX_RUNS`
+  through from the shell.
   `<APP>_EXTRA_MODULES` (`name,...`) **adds** installed analysis modules to the
   file's list (never a source, never a name already there). It exists so that a
   module developed outside the repo can be tried in the stack
@@ -859,7 +869,9 @@ beside every module that analyses the live grid (`islanding-detection`, `line-ou
 one shared run **per pipeline that lists it** (`start_live_runs`), and each is a TOPS engine
 process of its own, so **no other pipeline names `rtsim-from-cim`**, in its file or in an
 `<APP>_SOURCES` of compose or k8s: that would be a second simulation, unsynchronised with the
-first (it was, when the streamer listed it too). A module over the live grid joins that file;
+first (it was, when the streamer listed it too). Its own pipeline may: `GRID_MONITOR_SOURCES`
+in compose and k8s adds the remote history after it, keeping it first, so a browser starts on
+the live grid. A module over the live grid joins that file;
 a page reads that pipeline's runs, or its frames off the transport as `cim_live` does.
 `app/server-python/tests/test_pipeline_files.py` holds both. The islanding detection app
 (`src/islanding_detection/`) serves that pipeline, so its lifespan starts the simulation;
@@ -871,32 +883,57 @@ nothing else may `serve_pipeline` it.
 the main window, over the live grid. Every panel is a view of one thing, the
 shared run of the `grid-monitor` pipeline (`pipelines/grid-monitor.toml`: the
 simulation of the grid in the CIM graph, `rtsim`, and the modules analysing it,
-`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation").
+`islanding-detection`, `line-outage`, `n4sid` and `mode-bank`; see "The live grid simulation"),
+or, while a browser replays a history, that browser's own run of it.
 `n4sid` and `mode-bank` share one dashboard, oscillations: the follower folds the bank's modes and
 the N4SID estimates of its horizon (electromechanical, positive frequency) into one
 `OscillationState`, sent whole about once a second, and the mode bank's alarms join the alarm list.
 
-- **`live.py`** — `LIVE`, one `LiveGrid` for the process: the follower of that
-  run. `server.py` enters its `lifespan` as a service, before the apps, so it hears
-  the run from its first frame; the run itself is started by the islanding
-  detection app, which serves the pipeline. It reads the run off the transport as
-  a module would (and as `cim_live` does): the frames on a subscription that drops
-  the oldest when the loop is busy (a 10 s backlog), the results on one that drops
-  nothing. From them it keeps the measurement window, the latest islanding
-  assessment, the alarm list (`pswamp_web.stores.AlarmStore`), the outage log,
-  each module's status and the feed's. **A module shows in the Status panel by
-  saying its status**: any result of the pipeline whose body has a
-  `status: AppStatus` (`pswamp_models.common`: `OK`, `Alert`, `Emergency`) is
-  recorded, with no edit here, so a new module (an extra module too) appears by
-  adding that field. One that says none stays off the panel. The panels read that
-  state on the loop; an event-driven view wakes on `LIVE.updates(*topics)`, and an
-  operator action on an alarm wakes every view (`LIVE.nudge()`). `accept(ws)` is
-  how every panel's socket opens: it checks `?client_id=` (1008 without one) and
-  accepts.
+- **`live.py`** — `GridFeed`, the follower of one run of that pipeline, and
+  `LIVE`, the one that follows the shared live run. `server.py` enters its
+  `lifespan` as a service, before the apps, so it hears the run from its first
+  frame; the run itself is started by the islanding detection app, which serves
+  the pipeline. A feed reads its run off the transport as a module would (and as
+  `cim_live` does): the frames on a subscription that drops the oldest when the
+  loop is busy (a 10 s backlog), the results on one that drops nothing. From them
+  it keeps the measurement window, the latest islanding assessment, the alarm list
+  (`pswamp_web.stores.AlarmStore`), the outage log, each module's status and the
+  feed's. **A module shows in the Status panel by saying its status**: any result
+  of the pipeline whose body has a `status: AppStatus` (`pswamp_models.common`:
+  `OK`, `Alert`, `Emergency`) is recorded, with no edit here, so a new module (an
+  extra module too) appears by adding that field. One that says none stays off the
+  panel. The panels read that state on the loop. An event-driven view wakes through
+  `VIEWS.updates(client_id, *topics)`, which a feed wakes only for the browsers
+  reading it, and an operator action on an alarm wakes the views reading its feed
+  (`feed.nudge()`). `accept(ws)` is how every panel's socket opens: it checks
+  `?client_id=` (1008 without one) and accepts.
+  **A replay's feed** (`GridFeed(run.key, run=run)`) keeps its run's current
+  stream only (`pswamp_core.keys`: a seek, a step back or a loop starts another)
+  and starts over with it: window, module statuses, islands, outage log and
+  oscillations cleared, open alarms retired ("the replay moved"; the module's own
+  clearing, which comes later and from where the replay went, changes nothing). Its
+  time is the instant last played (`feed.now()`): what an operator does to its alarms
+  is stamped with that. A stream that stopped before its first
+  frame (a seek to where there is no data) says nothing on the transport, so
+  `feed_for` has the feed look (`catch_up`). It ends with its run. The topology
+  stays the live grid's, since a history's stations need not be the grid's (the
+  remote data stub's are Nordic44's, so not the sample grid's): on a replay none of
+  whose stations is a bus, the
+  grid view says so in place of the map (`grid-view/onTheGrid.ts`).
+- **`feeds.py`** — `REGISTRY`, the pipeline's runs, one per browser (the
+  islanding detection page's too), and `feed_for(client_id)` (`FEEDS.of`): `LIVE`
+  for a browser with no run or one on a live source, else a `GridFeed` of its run,
+  started on the first call and dropped when the run leaves that history, for the
+  live grid or another one. **A feed with no frame is a state to send, not to skip**:
+  a history that cannot be opened has none, and a panel that sends nothing leaves the
+  previous source's data on screen under this one's name. **A panel
+  builds from `feed_for(client_id)` on every tick or wake**, never from a feed taken
+  at connect, so a switch reaches it at the next one.
 - **`window.py`** — `MeasurementWindow`: the last 30 s of every column of the
   frames, one ring buffer for every view. A frame with a new layout (the
-  simulation rebuilt its model) starts it over and moves its `generation`, which
-  is how a view knows its chosen columns are no longer the same columns.
+  simulation rebuilt its model) starts it over and moves its `generation`, as a
+  replay's seek, step back or loop does; a view is then sent the window whole. The
+  columns a view chose hold as long as the layout (`header_id`) does.
 - **`topology.py`** — the grid the view draws, `GET /api/grid/model`, read
   from the CIM graph (through a reader of its own, on a thread: a few dozen
   queries, which wait for the CIM graph app to load the grid), and read again
@@ -914,7 +951,9 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   them (Nordic44, and the sample grid, which is in southern Norway).
 - Page packages, at the slugs the web client has always used: **`app_status/`**,
   **`grid/`** (HTTP only), **`time_window/`**, **`phasors/`**, **`islanding/`**,
-  **`line_outage/`**, **`oscillations/`**.
+  **`line_outage/`**, **`oscillations/`**; and **`player/`**, this browser's run:
+  its `PlayerStatus` down `/ws`, whose socket holds the run while a monitor page is
+  open, and the playback POSTs (`shared.playback_router`, as the streamer's).
 
 `app/server-python/src/pswamp_web/` is what is left of the layer the grid monitor
 used to run on (the desktop package's applications in threads, over a recording):
@@ -958,7 +997,8 @@ Three things worth knowing before touching it:
   (`mode: "full"`) and then only new samples (`mode: "append"`), counted by the
   window's `appended`. Re-sending a 30 s window ten times a second would be
   megabytes a second per view. That is the difference between a page that works
-  and one that does not.
+  and one that does not. Samples are only what there is: an outage in a history has no
+  rows, and the client breaks the line there (`time-window/appendSamples.ts`).
 - **Keep the sample path out of React.** The chart's data lives in a `useRef` and
   redraws come through the hook's own `subscribe`, never a `setState` — see
   `useServerSocket`'s `onMessage` option, which exists for exactly this. Putting a
@@ -973,7 +1013,7 @@ Sanity values, over the sample grid (`PSWAMP_CIM_PATH` = `core/src/pswamp_core/c
 what CI and the tests use): the grid view draws **4** buses (`Alpha_400`,
 `Beta_400`, `Gamma_400`, `Gamma_132`) and **4** branches (three lines and the Gamma
 transformer); the time window lists **28** channels; the main window opens exactly
-**5** WebSockets of its own on `/` — however many views read them — plus the error
+**6** WebSockets of its own on `/` — however many views read them — plus the error
 tray's, which every page holds. Healthy, the islanding assessment is one group of
 all four stations at about **50 Hz**. Taking `Alpha-Gamma 400 kV line` and
 `Beta-Gamma 400 kV line` out on the CIM graph page splits Gamma (which has its own
@@ -1061,11 +1101,15 @@ of the module's results), so:
   (`dashboardPlacement.ts`).
 - **A dashboard opens no socket.** It reads the shell's providers through their
   hooks, and mounts a provider of its own for anything else.
-- **Links keep the time.** The shell reads the time it shows from the URL
-  (`monitorTime.ts`, `MonitorTimeData`; only live exists so far) and the
-  providers pass it on, so a dashboard reads the grid at that time without
-  knowing where the data comes from. Build links within the monitor with
-  `useShellHref`, which keeps every search param but the open alarm.
+- **Links keep the time.** The shell's time (`monitorTime.ts`,
+  `MonitorTimeData`) is a replay while this browser's player is on a history,
+  else the time in the URL (only live so far; ADR-019 plans a past time there),
+  and the providers pass it on, so a dashboard reads the grid at that time
+  without knowing where the data comes from. A replay comes down the same
+  sockets: the server picks the feed by client id. **A time in a dock is written by
+  `useClock()`** (`clock.ts`): the viewer's time of day on the live grid, UTC with its
+  date on a replay, as the player is. Build links within the
+  monitor with `useShellHref`, which keeps every search param but the open alarm.
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
 bank at a time (picked in its table or on its mode map, else the most relevant,
@@ -1150,34 +1194,36 @@ no grid never fetches it. Without WebGL the view says so instead of drawing.
 Server side, the backend package under `src/grid_monitor/<app>/` exporting
 `router` (and registered in `APPS`) — see "Adding a backend api". Copy
 `app_status/` for a ticker-driven api or `line_outage/` for an event-driven one.
-**What the panel shows comes from the live grid**: a module's result reaches it
-through `LIVE` (`grid_monitor/live.py`), so a new analysis is a module in
-`pipelines/grid-monitor.toml` plus what `LiveGrid.handle` keeps of its results.
+**What the panel shows comes from its browser's feed**: a module's result reaches it
+through a `GridFeed` (`grid_monitor/live.py`; `LIVE`, unless the browser replays a
+history), so a new analysis is a module in `pipelines/grid-monitor.toml` plus what
+`GridFeed.handle` keeps of its results.
 Decide which of the two delivery patterns fits; `pswamp_web/pump.py` has one
 function per pattern, so the choice is which one you call:
 
 - **Poll the window** (`time_window`, `phasors`, and any measurement plot) —
-  `await serve_ticks(ws, PUSH_HZ, build)`, reading `LIVE.window` on the ticker.
+  `await serve_ticks(ws, PUSH_HZ, build)`, reading `feed_for(client_id).window` on the ticker.
   This is the direct translation of what the Qt widgets do, and it is what keeps
   the 50 Hz sample stream from becoming 50 sends a second. Return `None` from the
   builder when nothing has advanced, and an idle view costs nothing.
-- **Wake on results** (`islanding`, `line_outage`) — `with LIVE.updates(TOPIC) as
-  updates:` then `await serve_updates(ws, updates, build)`, for results and
+- **Wake on results** (`islanding`, `line_outage`) — `with VIEWS.updates(client_id,
+  TOPIC) as updates:` then `await serve_updates(ws, updates, build)`, for results and
   events, which arrive about once a second. The builder is handed the `Event` that
   woke it, so a page listening on several topics can tell them apart; build the
-  message from `LIVE`'s state rather than from the notification, since that is
+  message from the feed's state rather than from the notification, since that is
   what makes a dropped notification cost latency and never content.
 
-Either way the endpoint opens with `if await accept(ws):` and reads everything
-off `LIVE`.
+Either way the endpoint opens with `if await accept(ws):` and builds every message
+from `feed_for(client_id)`, called in the builder.
 
 **A panel with controls adds a third piece: the commands.** They are POSTs, and
 they arrive on no connection, which is what makes them different from the socket
 handler beside them:
 
-- **A command on the grid's state is everyone's.** The alarm list is one, so
-  `islanding/`'s commands change it for every viewer, and wake every view
-  (`LIVE.nudge()`). The command still takes `client_id`, as every command does.
+- **A command on the grid's state is everyone's who reads that feed.** The alarm
+  list is the feed's, so `islanding/`'s commands act on `feed_for(client_id).alarms`:
+  every viewer's on the live grid, one browser's on a replay. They wake the views
+  reading it (`feed.nudge()`).
 - **If the command changes per-connection view state, publish that state.** The
   handler's local `ClientState` is unreachable from a request, so register it in a
   `SessionRegistry` (`pswamp_web/sessions.py`) for the life of the socket and let
@@ -1187,7 +1233,8 @@ handler beside them:
   delivery pattern above: a ticker-driven page needs *nothing* — the next tick
   sees the changed state (`time_window` sets `needs_full` and stops there). An
   event-driven page must wake its push task explicitly, because an operator
-  action is not an application event; `LIVE.nudge()` is that.
+  action is not an application event; `feed.nudge()` is that (`VIEWS.nudge(client_id)`
+  for one browser's views).
 
 ## Adding a page
 
@@ -1282,9 +1329,9 @@ Notes that matter when touching routing:
   leaving and returning reopens the view sessions with the browser's persistent
   client id. The pipeline survives for its idle grace period, but connection-local
   view state such as the monitor's channel selection starts fresh. The grid
-  monitor's shell holds **five** sockets across its docks, each at its own rate
-  so a slow one degrades alone; a dashboard can add its own (the oscillation
-  dashboard's is a sixth). Four of the shell's feed more than one view, so they are opened by
+  monitor's shell holds **six** sockets across its docks and its player, each at its
+  own rate so a slow one degrades alone; a dashboard can add its own (the oscillation
+  dashboard's is a seventh). Five of the shell's feed more than one view, so they are opened by
   providers in `MonitorShell` rather than once per view; see "Adding a p-SWAMP
   view". Moving between the shell's dashboards keeps the shell, and so its
   sockets, open.
@@ -1418,8 +1465,8 @@ before touching the api:
 
 - **The socket half is in there too**, as `components.schemas` plus an
   `x-websocket-channels` extension — deliberately not AsyncAPI, which would be a
-  second spec format, a second generator and a second drift check for seven
-  one-way channels that each carry a single message shape. An entry reads
+  second spec format, a second generator and a second drift check for one-way
+  channels that each carry a single message shape. An entry reads
   `{"path": "/api/time-window/ws", "app": "time-window", "direction":
   "server-to-client", "message": {"$ref": "#/components/schemas/TimeWindowSlice"}}`.
   `x-` keys are legal OpenAPI and generators skip what they don't recognise, so
@@ -1562,13 +1609,15 @@ things worth knowing before extending it:
   as the fast, dependency-free one.
 
   The specs are in `e2e/`: `reference-subapp.spec.ts`, and
-  `grid-monitor.spec.ts` for the main window — its docks, the five sockets, the
+  `grid-monitor.spec.ts` for the main window — its docks, the six sockets, the
   grid drawn in 3D and 2D, the camera kept across a reload, a layer toggled, an
   island made on the sample grid (its two lines into Gamma out, through the CIM
   graph app, and put back after), its alarm opened on the islanding dashboard,
   acknowledged and annotated, a status row opening a dashboard without
   remounting the map, the dashboard under or beside the map, the oscillation
-  dashboard and its socket, and each focused route. Run them with `uv run pswamp test
+  dashboard and its socket, and each focused route; `grid-monitor-replay.spec.ts` for
+  its player (one browser replays the remote history while another stays live;
+  skipped without a remote source). Run them with `uv run pswamp test
   playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.

@@ -48,7 +48,7 @@ export function FrequencyPanel({
         connected ? (
           <Badge>
             <ActivityIcon className="size-3" />
-            {samplingRate ? `${samplingRate} Hz` : 'Live'}
+            {samplingRate ? `${samplingRate} Hz` : 'No data'}
           </Badge>
         ) : (
           <Badge variant="outline" className="text-muted-foreground">

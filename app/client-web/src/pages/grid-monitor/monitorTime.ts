@@ -1,18 +1,32 @@
 import { createContext, use, useCallback } from 'react'
 import { useLocation } from 'react-router'
 
+import { type Clock, LOCAL_CLOCK, UTC_CLOCK } from './clock'
+
 /**
  * The time the monitor is showing the grid at.
  *
  * Every dashboard shows the grid at a chosen time, and live is the case where
- * that time is now. Only `live` exists so far. A `past` time (a playhead, where
- * its results come from, and the module's parameters) will be added beside it,
- * read from the same URL search params, and the shell's data providers will
- * pick their source from it: the live socket now, the recorder or a replay job
- * then. A dashboard never needs to know which: it reads through the providers'
- * hooks either way.
+ * that time is now. Two say where it comes from:
+ *
+ * - `live`: the live grid, everyone's. The default, and all the URL says so far.
+ * - `replay`: this browser's player is on a history (`source`), so the server
+ *   sends this browser's replay of it on the same sockets. The player says so,
+ *   not the URL: the server picks the feed by client id (`MonitorTimeData`).
+ *
+ * A `past` time (a playhead, where its results come from, and the module's
+ * parameters) is planned beside them, read from the URL search params
+ * (`TIME_PARAM`). A dashboard never needs to know which: it reads through the
+ * providers' hooks either way.
  */
-export type MonitorTime = { mode: 'live' }
+export type MonitorTime =
+  | { mode: 'live' }
+  | {
+      mode: 'replay'
+      source: string
+      /** It was recorded under another grid model than the one the map draws. */
+      otherGrid: boolean
+    }
 
 export const LIVE: MonitorTime = { mode: 'live' }
 
@@ -74,10 +88,9 @@ export function useShellHref(): (
 }
 
 /**
- * The shell's time, provided by `MonitorTimeData` from the URL.
+ * The shell's time, provided by `MonitorTimeData` from the URL and the player.
  *
- * Live by default: a focused route outside the shell mounts the same data
- * providers, and those always show now.
+ * Live by default, for a provider mounted with no `MonitorTimeData` above it.
  *
  * Split from the provider component so this module exports no component:
  * `react-refresh/only-export-components` is an error in this repo.
@@ -86,4 +99,10 @@ export const MonitorTimeContext = createContext<MonitorTime>(LIVE)
 
 export function useMonitorTime(): MonitorTime {
   return use(MonitorTimeContext)
+}
+
+/** How the docks write times now: the viewer's own on the live grid, UTC with
+ *  the date on a replay. */
+export function useClock(): Clock {
+  return useMonitorTime().mode === 'replay' ? UTC_CLOCK : LOCAL_CLOCK
 }

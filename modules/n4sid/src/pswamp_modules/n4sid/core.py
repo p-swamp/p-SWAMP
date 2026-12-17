@@ -289,13 +289,16 @@ def fill_gaps(t: np.ndarray, y: np.ndarray, dt: float, max_gap: float = 0.1, max
 
     Returns:
         Measurements on a uniform time grid from t[0] to t[-1], with gaps filled and invalid channels
-        set to NaN.
+        set to NaN. A gap in t longer than max_gap leaves no channel valid: all NaN, in the shape of y.
     """
+    max_gap_samples = int(round(max_gap / dt))
     k, first = np.unique(np.round((t - t[0]) / dt).astype(int), return_index=True)
+    if np.max(np.diff(k), initial=1) - 1 > max_gap_samples:
+        # Before the grid is laid out: across an archive's outage of days it would be gigabytes.
+        return np.full_like(y, np.nan)
     y_grid = np.full((k[-1] + 1, y.shape[1]), np.nan, dtype=y.dtype)
     y_grid[k] = y[first]
 
-    max_gap_samples = int(round(max_gap / dt))
     idx = np.arange(len(y_grid))
     for j in range(y_grid.shape[1]):
         missing = np.isnan(y_grid[:, j])

@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { fireCommand, postCommand } from '@/lib/commands'
 import { PMU_STREAM_API_PATH, PMU_STREAM_WS_PATH } from '@/lib/servers'
 import { useServerSocket } from '@/hooks/useServerSocket'
 import type { Wire } from '@/api/wire'
+import type { PlaybackCommands } from '@/components/playback/types'
 
 /** What the server pushes on connect and after every change (`state_message`
  *  in app/server-python/src/pmu_test_streamer/api.py). Its parts are the core's
@@ -11,7 +12,6 @@ import type { Wire } from '@/api/wire'
 export type PmuStreamState = Wire['PmuStreamState']
 export type PmuHeader = Wire['PmuHeader']
 export type PmuFrame = Wire['PmuFrame']
-export type PlayerStatus = Wire['PlayerStatus']
 
 const fire = (promise: Promise<void>) => fireCommand('pmu-test-streamer', promise)
 
@@ -51,6 +51,10 @@ export function usePmuStreamSocket() {
     (name: string) => fire(postCommand(`${PMU_STREAM_API_PATH}/playback/source`, { body: { name } })),
     [],
   )
+  const commands: PlaybackCommands = useMemo(
+    () => ({ play, pause, step, seek, setSpeed, switchSource }),
+    [play, pause, step, seek, setSpeed, switchSource],
+  )
 
   const setAutoPause = useCallback(
     (enabled: boolean) =>
@@ -69,12 +73,7 @@ export function usePmuStreamSocket() {
     header,
     status,
     connected,
-    play,
-    pause,
-    step,
-    seek,
-    setSpeed,
-    switchSource,
+    commands,
     setAutoPause,
     summarize,
   }

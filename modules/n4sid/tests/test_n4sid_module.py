@@ -69,6 +69,12 @@ def em_modes(result: ModeEstimationResult) -> list[tuple[float, float]]:
 # --- the analysis, with plain values ---------------------------------------------------------------
 
 
+def same_modes(a: dict, b: dict) -> bool:
+    """Whether two identifications found the same eigenvalues: not bit for bit, since one call can round
+    another way than the next (about 1e-7 here); one block row more or less moves them a thousand times that."""
+    return np.allclose(a["eigs"], b["eigs"], rtol=0, atol=1e-4 * np.abs(b["eigs"]).max())
+
+
 def test_n4sid_finds_the_modes_of_a_ringdown():
     y = ringdown([(0.5, 0.05), (1.2, 0.10)], seconds=20)
     sid = n4sid(y, DT, sys_order=6, num_block_rows=10)
@@ -109,6 +115,19 @@ def test_fill_gaps_interpolates_a_short_gap_and_drops_a_long_one():
     assert np.all(np.isnan(filled[:, 1]))
 
 
+def test_fill_gaps_lays_out_no_grid_across_an_outage():
+    """An archive's outage is days long: a uniform grid over it would be gigabytes, all of it missing."""
+    t = np.arange(500) * DT
+    t[250:] += 3 * 86400
+    filled = fill_gaps(t, np.ones((500, 2)), DT, max_gap=0.1)
+    assert filled.shape == (500, 2) and np.all(np.isnan(filled))
+    # The longest gap allowed is still filled, and one sample more is not.
+    for missing, kept in ((5, True), (6, False)):
+        t = np.arange(500) * DT
+        t[250:] += missing * DT
+        assert np.all(np.isfinite(fill_gaps(t, np.ones((500, 2)), DT, max_gap=0.1))) == kept
+
+
 def test_n4sid_on_principal_components_finds_the_modes_of_many_channels():
     """60 channels over 20 s: too many for 20 block rows on the channels, enough on 10 components."""
     y = ringdown([(0.5, 0.05), (1.2, 0.10)], seconds=20, n_channels=60)
@@ -145,7 +164,7 @@ def test_auto_takes_the_channels_while_they_fit_the_window_and_components_after(
     y = ringdown([(0.7, 0.05)], seconds=20, n_channels=50)  # 1000 samples
     fits = n4sid(y[:, :49], DT, sys_order=4, num_block_rows=10, n_components="auto")
     assert fits["explained"] == 1.0
-    assert np.array_equal(fits["eigs"], n4sid(y[:, :49], DT, sys_order=4, num_block_rows=10)["eigs"])
+    assert same_modes(fits, n4sid(y[:, :49], DT, sys_order=4, num_block_rows=10))
     with pytest.raises(ValueError, match="too few"):
         n4sid(y, DT, sys_order=4, num_block_rows=10)
     over = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components="auto")  # 49 components of 50
@@ -158,19 +177,20 @@ def test_as_many_components_as_channels_is_the_channels():
     y[100, 2] = np.nan
     plain = n4sid(y, DT, sys_order=4, num_block_rows=10)
     same = n4sid(y, DT, sys_order=4, num_block_rows=10, n_components=5)  # 5 usable channels
-    assert np.array_equal(plain["eigs"], same["eigs"], equal_nan=True) and same["explained"] == 1.0
+    assert same_modes(same, plain) and same["explained"] == 1.0
 
 
 def test_auto_block_rows_are_the_most_that_fit_the_signals_identified_on():
     assert max_block_rows(1000, 10) == 45 and max_signals(1000, 45) >= 10 and max_signals(1000, 46) < 10
     y = ringdown([(0.7, 0.05)], seconds=20, n_channels=10)  # 1000 samples
     auto = n4sid(y, DT, sys_order=4, num_block_rows="auto")
-    assert np.array_equal(auto["eigs"], n4sid(y, DT, sys_order=4, num_block_rows=45)["eigs"])
+    assert same_modes(auto, n4sid(y, DT, sys_order=4, num_block_rows=45))
+    assert not same_modes(auto, n4sid(y, DT, sys_order=4, num_block_rows=44))
     few = n4sid(y[:, :3], DT, sys_order=4, num_block_rows="auto")  # 3 channels: 125 block rows
-    assert np.array_equal(few["eigs"], n4sid(y[:, :3], DT, sys_order=4, num_block_rows=125)["eigs"])
+    assert same_modes(few, n4sid(y[:, :3], DT, sys_order=4, num_block_rows=125))
     many = ringdown([(0.7, 0.05)], seconds=20, n_channels=45)
     on_10 = n4sid(many, DT, sys_order=4, num_block_rows="auto", n_components=10)
-    assert np.array_equal(on_10["eigs"], n4sid(many, DT, sys_order=4, num_block_rows=45, n_components=10)["eigs"])
+    assert same_modes(on_10, n4sid(many, DT, sys_order=4, num_block_rows=45, n_components=10))
 
 
 def test_both_auto_and_an_order_above_what_the_block_rows_hold_are_refused():
@@ -242,6 +262,16 @@ def test_reset_starts_the_window_over():
     assert len(results(module, frames(y))) == 1
     module.reset()
     assert results(module, frames(y[:-1], start=100)) == []  # one frame short of a full window again
+
+
+def test_a_replay_played_across_an_outage_waits_for_a_full_window_after_it():
+    module = N4SIDModule(window_s=10, sys_order=4)
+    y = ringdown([(0.7, 0.02)], seconds=12)
+    assert len(results(module, frames(y))) == 3
+    back = 3 * 86400.0
+    assert results(module, frames(y[:499], start=back)) == []  # the window still holds frames from before it
+    (first, *_) = results(module, frames(y[499:], start=back + 499 * DT))
+    assert first.timestamp - T0 < timedelta(seconds=back + 11) and all(c.used for c in first.result.channels)
 
 
 def test_the_module_identifies_on_principal_components_with_n_components():
