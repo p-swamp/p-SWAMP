@@ -1411,11 +1411,11 @@ export interface components {
          * @description Pushed on connect and after every change.
          */
         IslandingDetectionState: {
-            /** @description The module's latest alarm event; null until the first. */
+            /** @description The module's latest alarm event, likewise. */
             alarm: components["schemas"]["pswamp_models__common__alarms__AlarmEvent"] | null;
             /** @description Which source is open, and where it is. */
             player: components["schemas"]["PlayerStatus"];
-            /** @description The module's latest result; null until the first. */
+            /** @description The module's latest result on what is shown now; null until the first, and again after a seek or a switch of source. */
             result: components["schemas"]["IslandingDetectionResult"] | null;
             /**
              * Type

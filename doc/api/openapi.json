@@ -1346,7 +1346,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest alarm event; null until the first."
+            "description": "The module's latest alarm event, likewise."
           },
           "player": {
             "$ref": "#/components/schemas/PlayerStatus",
@@ -1361,7 +1361,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest result; null until the first."
+            "description": "The module's latest result on what is shown now; null until the first, and again after a seek or a switch of source."
           },
           "type": {
             "const": "state",

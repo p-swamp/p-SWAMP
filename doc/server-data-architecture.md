@@ -616,6 +616,7 @@ PIPELINE = Pipeline.load("pipelines/pmu-test-streamer.toml")   # or Pipeline(app
 REGISTRY = PipelineRegistry(lambda key: PipelineRun(key, PIPELINE, transport))
 run = await REGISTRY.acquire(client_id)       # built on first connect
 run.latest.get(FrameStatsResult)              # the newest result: what the web API sends
+run.current(FrameStatsResult)                 # the same, but None once a seek or a switch has made it old
 with run.changes() as changes: ...            # a wake-up per change, coalesced
 REGISTRY.peek(client_id)                      # a command's view: never builds
 ```

@@ -333,6 +333,8 @@ class PipelineRun:
         #: Likewise what it says beside its frames, which it publishes.
         self._said: frozenset[type[DataModel]] = frozenset(self.sources.active.outputs[1:]) if self.shared else frozenset()
         self.latest = NewestByClass()
+        #: The stream each class's newest message is of (``current``).
+        self._latest_stream: dict[type[DataModel], int] = {}
         self.outbox = Outbox(
             transport,
             app=pipeline.app,
@@ -479,8 +481,15 @@ class PipelineRun:
         """The key of the shared live run this run follows, if any."""
         return None if self._following is None else self._following.key
 
-    def _remember(self, message: DataModel) -> None:
+    def current(self, model: type[M]) -> M | None:
+        """The newest message of ``model``, as ``latest`` has it, but only if it is of the stream shown
+        now. After the stream started over (a seek, a loop, a switch) there is none until the first
+        about what comes next, which, where there is no data, never comes."""
+        return self.latest.get(model) if self._latest_stream.get(model) == self._stream else None
+
+    def _remember(self, message: DataModel, stream: int | None = None) -> None:
         self.latest.remember(message)
+        self._latest_stream[type(message)] = self._stream if stream is None else stream
         for event in self._waiters:
             event.set()
 
@@ -651,7 +660,7 @@ class PipelineRun:
             stream = StreamKey.parse(key).stream
             if 0 < stream < self._stream and getattr(result, "request_id", None) is None:
                 continue  # from before the stream started over, and nobody asked for it
-            self._remember(result)
+            self._remember(result, stream or None)  # a plain key says no stream: it counts as this one's
 
     async def _resend_settings(self, started: TransportSubscription) -> None:
         """Send a module instance that starts the sticky settings this run

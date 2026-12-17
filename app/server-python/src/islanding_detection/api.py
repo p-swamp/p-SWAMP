@@ -32,15 +32,20 @@ class IslandingDetectionState(BaseModel):
 
     type: Literal["state"] = "state"
     player: PlayerStatus = Field(description="Which source is open, and where it is.")
-    result: IslandingDetectionResult | None = Field(description="The module's latest result; null until the first.")
-    alarm: AlarmEvent | None = Field(description="The module's latest alarm event; null until the first.")
+    result: IslandingDetectionResult | None = Field(
+        description="The module's latest result on what is shown now; null until the first, and again after a seek "
+        "or a switch of source."
+    )
+    alarm: AlarmEvent | None = Field(description="The module's latest alarm event, likewise.")
 
 
 def state_message(run: PipelineRun) -> IslandingDetectionState:
+    """What the module says of what ``run`` shows now: nothing it said before a seek or a switch to
+    another history, which would read as if it were about what is shown after it."""
     return IslandingDetectionState(
         player=run.status(),
-        result=run.latest.get(IslandingDetectionResult),
-        alarm=run.latest.get(AlarmEvent),
+        result=run.current(IslandingDetectionResult),
+        alarm=run.current(AlarmEvent),
     )
 
 
