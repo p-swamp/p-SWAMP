@@ -930,8 +930,9 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   at connect, so a switch reaches it at the next one.
 - **`window.py`** — `MeasurementWindow`: the last 30 s of every column of the
   frames, one ring buffer for every view. A frame with a new layout (the
-  simulation rebuilt its model) starts it over and moves its `generation`, which
-  is how a view knows its chosen columns are no longer the same columns.
+  simulation rebuilt its model) starts it over and moves its `generation`, as a
+  replay's seek, step back or loop does; a view is then sent the window whole. The
+  columns a view chose hold as long as the layout (`header_id`) does.
 - **`topology.py`** — the grid the view draws, `GET /api/grid/model`, read
   from the CIM graph (through a reader of its own, on a thread: a few dozen
   queries, which wait for the CIM graph app to load the grid), and read again

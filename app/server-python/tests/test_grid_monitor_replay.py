@@ -166,6 +166,37 @@ def test_a_window_still_filling_is_sent_without_rows_that_have_no_time(monkeypat
     assert append.mode == "append" and len(append.t) == 1
 
 
+def test_a_view_keeps_the_channels_it_chose_when_the_replay_moves(monkeypatch):
+    """A seek, a step back or a loop starts the window over with the same columns; another layout has others."""
+    import grid_monitor.time_window.api as api
+
+    feed = replay_feed()
+    monkeypatch.setattr(api, "feed_for", lambda _client_id: feed)
+    shown = lambda message: [channel.station for channel in message.channels]  # noqa: E731
+    assert feed._current("42#7.1")
+    for frame in frames(5):
+        feed.on_frame(frame)
+    state = api.ClientState()
+    assert shown(api.build_message(state)) == ["s0", "s1"]
+    with api.SESSIONS.registered("42", state):
+        asyncio.run(api.select_channels("42", api.ChannelSelection(channels=[1])))
+    assert shown(api.build_message(state)) == ["s1"]
+
+    assert feed._current("42#7.2")  # a step back
+    feed.on_frame(frames(1)[0])
+    moved = api.build_message(state)
+    assert moved.mode == "full" and shown(moved) == ["s1"] and len(moved.t) == 1
+
+    assert feed._current("42#7.3")  # a seek to where there is no data, and one back
+    assert api.build_message(state).channels == []
+    feed.on_frame(frames(1)[0])
+    assert shown(api.build_message(state)) == ["s1"]
+
+    other = PmuHeader(station=["r0", "r1"], channel=["f", "f"], measurement=["f", "f"], units=["Hz", "Hz"], data_rate=50.0)
+    feed.on_frame(frames(1)[0].model_copy(update={"header": other}))
+    assert shown(api.build_message(state)) == ["r0", "r1"]
+
+
 def test_a_view_is_woken_by_the_feed_its_browser_reads_only():
     from grid_monitor.live import ALARMS, GridFeed, Views
 

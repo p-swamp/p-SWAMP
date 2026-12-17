@@ -7,10 +7,12 @@ views on one feed is only which channels each plots.
 So the window is sent once (``mode: "full"``, with the catalogue of every channel), and after that
 only the samples that are new (``"append"``), on a ticker: a 30 s window of 44 channels at 50 Hz is
 66,000 numbers, and re-sending it ten times a second would be megabytes a second per view. When the
-layout changes (the simulation rebuilt its model), or the browser switches between the live grid and
-a replay, a view starts over: on every channel of its measurement, if it chose one, else on its
-default selection. When what it read is gone and nothing has come instead (a history that cannot be
-opened), it is sent a full message with no channels, once, so it does not go on showing the last one.
+layout changes (the simulation rebuilt its model, or the browser switched between the live grid and
+a replay), a view starts over: on every channel of its measurement, if it chose one, else on its
+default selection. When only the window starts over (a replay's seek, step back or loop), the columns
+are the same ones, so the view keeps what it chose and is sent the window whole. When what it read is
+gone and nothing has come instead (a history that cannot be opened), it is sent a full message with no
+channels, once, so it does not go on showing the last one.
 """
 
 from dataclasses import dataclass, field
@@ -47,7 +49,9 @@ class ClientState:
     #: The measurement the view chose (every channel of it), kept across layouts and feeds;
     #: ``None`` for a selection by index, or none yet.
     measurement: str | None = None
-    #: The feed and the window's generation the selection is for: another means other columns.
+    #: The layout the selection's indices are columns of (``PmuHeader.header_id``); ``None`` to choose again.
+    layout: str | None = None
+    #: The feed and the window's generation last sent: another is another stream, to be sent whole.
     feed: GridFeed | None = None
     generation: int = 0
     #: The window's append count at the last message, which is how the next knows what is new.
@@ -88,13 +92,16 @@ def build_message(state: ClientState, client_id: str | None = None) -> TimeWindo
         if not state.showing:
             return None
         state.showing = False
-        state.feed = None  # whatever comes next is chosen from, and sent whole
+        state.feed = None  # whatever comes next is sent whole
         state.seq += 1
         return TimeWindowSlice(mode="full", seq=state.seq, t=[], series=[], channels=[], catalogue=[])
+    if state.layout != window.header.header_id:
+        state.layout = window.header.header_id
+        state.selection = chosen(state, window)
+        state.needs_full = True
     if state.feed is not feed or state.generation != window.generation:
         state.feed = feed
         state.generation = window.generation
-        state.selection = chosen(state, window)
         state.needs_full = True
         state.last_appended = 0
 
@@ -161,14 +168,13 @@ def _sessions_or_404(client_id: str) -> list[ClientState]:
 async def select_channels(client_id: ClientId, body: ChannelSelection) -> CommandAck:
     """Choose which channels this browser's measurement view plots."""
     sessions = _sessions_or_404(client_id)
-    feed = feed_for(client_id)
-    window = feed.window
+    window = feed_for(client_id).window
     if body.measurement is not None:
         if window.header is not None and not window.columns(body.measurement):
             raise HTTPException(status_code=422, detail=f"no channel measures {body.measurement!r}")
         for state in sessions:
             state.measurement = body.measurement
-            state.feed = None  # chosen again, on whatever window it reads, at its next tick
+            state.layout = None  # chosen again, on whatever window it reads, at its next tick
         return CommandAck(applied=f"select_channels ({body.measurement})")
     selection = sanitise(body.channels, window.header.n_columns if window.header else 0)
     if not selection:
@@ -176,8 +182,7 @@ async def select_channels(client_id: ClientId, body: ChannelSelection) -> Comman
     for state in sessions:
         state.measurement = None
         state.selection = selection
-        state.feed = feed
-        state.generation = window.generation
+        state.layout = window.header.header_id
         state.needs_full = True  # the view's traces are for other channels
     return CommandAck(applied=f"select_channels ({len(selection)})")
 

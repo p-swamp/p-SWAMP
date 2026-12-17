@@ -3,8 +3,8 @@
 One per feed (``live.GridFeed``: the live grid's, and each replay's), written by its follower and
 read by the panels, all on the event loop: nothing here needs a lock. A frame with a new layout (the
 simulation rebuilt its model, or another recording) starts the window over, and so does ``clear``
-(a replay that went back); either moves ``generation``, which is how a reader knows that the
-columns it chose are no longer the same columns.
+(a replay that went back); either moves ``generation``, which is how a reader knows that what it has
+of the window is void. Whether the columns are other ones too, the header's ``header_id`` says.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ class MeasurementWindow:
     def __init__(self, seconds: float) -> None:
         self.seconds = seconds
         self.header: PmuHeader | None = None
-        #: Moves with every new layout.
+        #: Moves whenever the window starts over: with a new layout, or after ``clear``.
         self.generation = 0
         #: How many frames were appended in this generation, which is how a reader knows how many are new.
         self.appended = 0
