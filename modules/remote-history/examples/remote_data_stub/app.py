@@ -15,7 +15,7 @@ generator where it stands.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -42,27 +42,47 @@ logger = get_logger("remote-data-stub")
 STREAM_HEADERS = {"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
 
 
-#: The two stations ``RecordResponse.test_record`` knows; any further station is a relabelled copy of one.
+#: The stations the stub serves: those where the PMUs of the default grid, grids/nordic44, measure
+#: frequency and voltage, named as the live simulation of it names them (``<substation>_<kV>``), so
+#: that a replay is on the grid the monitor draws. A list, not read from the grid: the stub stands
+#: for a service that knows nothing of p-SWAMP's CIM graph. The tests hold the two equal.
+STATIONS = (
+    "AJAURE_300", "ARENDAL_300", "ARRIE_HVDC_420", "ASKER_300", "AURLAND_420", "BLAFALLI_300",
+    "DAGALI_420", "DANNEBO_HVDC_420", "EIDFJORD_420", "ESTLINK_HVDC_420", "FEDA_HVDC_300",
+    "FORSMARK_420", "GEILO_420", "GRUNDFORS_420", "HAGAFOSS_420", "HALDEN_420", "HELSINKI_420",
+    "HJALTA_420", "HOGASEN_300", "JARPSTROMMEN_420", "KARLSH_HVDC_420", "KONGSBERG_420",
+    "KRISTIANSAND_300", "KRISTIA_HVDC_300", "KVILLDAL_300", "MALMO_420", "MO_300", "NARVIK_420",
+    "OSKARSHAMN_420", "OSLO_300", "OULU_420", "PORJUS_420", "RINGHALS_420", "SANDEFJORD_420",
+    "SIMA_300", "SKIEN_420", "STAVANGER_300", "SYLLING_420", "SYSLE_420", "TENHULT_420",
+    "TRETTEN_300", "TRONDHEIM_300", "VYBORG_HVDC_420",
+)
+
+#: The two stations ``RecordResponse.test_record`` knows: every station's values are a copy of one's.
 BASE_STATIONS = ("NO 12345", "NO 54321")
 
 
-def station_ids(count: int) -> list[str]:
-    """``count`` station ids: the two base stations, then copies named ``NO 20000``, ``NO 20001``, ..."""
-    return [*BASE_STATIONS, *(f"NO {20000 + n}" for n in range(max(count - len(BASE_STATIONS), 0)))][:count]
+def _station_name(station_id: str) -> str:
+    substation, _, kv = station_id.rpartition("_")
+    return f"{substation} {kv} kV"
 
 
 def _record(request_id: str, ts: datetime, seq: int, station_id: str, index: int) -> RecordResponse:
-    if station_id in BASE_STATIONS:
-        return RecordResponse.test_record(request_id, ts, seq, station_id=station_id)
+    """A base station's record as ``station_id``'s: its names, and its voltages at its level."""
     record = RecordResponse.test_record(request_id, ts, seq, station_id=BASE_STATIONS[index % len(BASE_STATIONS)])
-    tag = station_id.replace(" ", "")
+    substation, _, level = station_id.rpartition("_")
+    kv = int(level)
     phasors = [
         phasor.model_copy(
-            update={"station": tag, "name": phasor.name.replace(f"{phasor.kv}_{phasor.station}", f"{phasor.kv}_{tag}", 1)}
+            update={
+                "name": f"{kv}_{substation}_{phasor.kind}_{phasor.phase}",
+                "station": substation,
+                "kv": kv,
+                "magnitude": phasor.magnitude * kv / phasor.kv if phasor.kind == "U" else phasor.magnitude,
+            }
         )
         for phasor in record.msg.phasors
     ]
-    msg = record.msg.model_copy(update={"id": station_id, "name": f"{station_id} stasjon", "phasors": phasors})
+    msg = record.msg.model_copy(update={"id": station_id, "name": _station_name(station_id), "phasors": phasors})
     return record.model_copy(update={"msg": msg})
 
 
@@ -90,8 +110,8 @@ class RecordTable:
         self._rows: dict[tuple[str, int], list[bytes]] = {}
 
     def rows(self, station_id: str, index: int) -> list[bytes]:
-        """A station's rows; ``index`` is its place in the query, which picks the base
-        station a copy follows, as ``_record`` does. Built on first use."""
+        """A station's rows; ``index`` is its place among the stub's stations, which picks the
+        base station it copies, as ``_record`` does. Built on first use."""
         key = (station_id, index % len(BASE_STATIONS))
         if key not in self._rows:
             step = TABLE_SPAN / TABLE_ROWS
@@ -126,14 +146,13 @@ def _msg_tail(record: RecordResponse) -> bytes:
     return tail + b"}\n"
 
 
-def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> FastAPI:
+def create_app(source: SourceModule, *, stations: Sequence[str] = STATIONS[:2]) -> FastAPI:
+    """The service over ``source``'s timestamps, for ``stations`` (``<substation>_<kV>`` ids)."""
     # A set of one reads the source as the core does: opened on first use, a
     # record without a timestamp dropped, nothing at or past the range's end.
     sources = SourceSet([source])
-    all_stations = station_ids(stations)
     table = RecordTable()
-    for index, station in enumerate(sorted(all_stations)):  # the rows of a query for every station
-        table.rows(station, index)
+    rows_of = {station: table.rows(station, index) for index, station in enumerate(sorted(stations))}
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -159,11 +178,7 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
         return {
             "start": held and held.start,
             "end"  : held and held.end,
-            "stations": [
-                {"id": "NO 12345", "name": "NO 12345 stasjon AB3"},
-                {"id": "NO 54321", "name": "NO 54321 stasjon BA1"},
-                *({"id": station, "name": f"{station} stasjon"} for station in all_stations[len(BASE_STATIONS):]),
-            ],
+            "stations": [{"id": station, "name": _station_name(station)} for station in rows_of],
         }
 
 
@@ -185,14 +200,13 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
     async def answer(request_id: str, query: RemoteDataQuery) -> AsyncIterator[bytes]:
         logger.info(f"query {request_id}: {query.stations} [{query.start}, {query.end}) limit {query.limit}")
 
-        stations = sorted(query.stations if query.stations is not None else all_stations)
+        rows = [lines for station, lines in rows_of.items() if query.stations is None or station in query.stations]
 
         seq = 1
-        rows = [table.rows(station, index) for index, station in enumerate(stations)]
         mrid = _STR.dump_json(request_id)
 
         try:
-            if stations:
+            if rows:
                 stream = await sources.consume(query.start, query.end)
                 async with contextlib.aclosing(stream):
                     async for frame in stream:
@@ -203,7 +217,7 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
                             head + str(seq + index).encode() + mid + lines[row]
                             for index, lines in enumerate(rows)
                         )
-                        seq += len(stations)
+                        seq += len(rows)
                         if query.limit is not None and seq > query.limit:
                             break
         except Exception as error:  # past the first byte a failure is a line

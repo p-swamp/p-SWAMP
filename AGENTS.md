@@ -917,7 +917,8 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   frame (a seek to where there is no data) says nothing on the transport, so
   `feed_for` has the feed look (`catch_up`). It ends with its run. The topology
   stays the live grid's, since a history's stations need not be the grid's (the
-  remote history's are not): on a replay none of whose stations is a bus, the
+  remote data stub's are Nordic44's, so not the sample grid's): on a replay none of
+  whose stations is a bus, the
   grid view says so in place of the map (`grid-view/onTheGrid.ts`).
 - **`feeds.py`** — `REGISTRY`, the pipeline's runs, one per browser (the
   islanding detection page's too), and `feed_for(client_id)` (`FEEDS.of`): `LIVE`

@@ -2,8 +2,8 @@
  * Whether a replay's stations are on the grid the map draws.
  *
  * The map is the grid in the CIM graph, the live grid's, and the only one the
- * server has; a history may come from another grid (the remote history's
- * stations are none of its buses), and then nothing it says can be drawn on
+ * server has; a history may come from another grid (the remote data stub's
+ * stations are Nordic44's, whatever grid is loaded), and then nothing it says can be drawn on
  * that map. Frames are tied to the grid by their station names, so one station
  * that is a bus is enough to draw it.
  *

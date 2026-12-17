@@ -92,8 +92,13 @@ its end, so the source holds no connection between reads.
 
 The remote data stub (`examples/remote_data_stub/`, `python -m remote_data_stub` with
 `examples/` on the `PYTHONPATH`) is a service to try it against: it serves
-synthetic stations (122: two, and relabelled copies of them) at each timestamp held by a history source,
+synthetic records at each timestamp held by a history source,
 `sample-replay` by default (`REMOTE_DATA_STUB_SOURCE=name:entry-point`).
+Its 43 stations are those where the PMUs of the default grid (`grids/nordic44`) measure frequency and
+voltage, named as the live simulation names them (`OSLO_300`; `STATIONS` in `app.py`), so the grid
+monitor draws a replay of it on the map. With another grid loaded the names match nothing on it. The
+values are not simulated: each station's are a copy of one of two base stations', alternately, its
+voltages scaled to its level.
 Each station's records are built once, at start, for 50 instants of a second, and a
 frame takes the one of its place in its second: the values repeat every second, and
 serving a frame builds no model (`RecordTable`), so the stub keeps up with many clients.

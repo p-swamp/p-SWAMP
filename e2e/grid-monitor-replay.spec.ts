@@ -8,7 +8,9 @@ import { choose } from './helpers'
  *
  * Needs a remote source in GRID_MONITOR_SOURCES: compose sets one, over the
  * remote data stub's synthetic history (a year from 2025-10-01 at 50 Hz). On a
- * server without one the spec is skipped.
+ * server without one the spec is skipped. The stub's stations are Nordic44's, the
+ * default grid: a replay of it is on the map there, and off it on the sample grid
+ * (CI's).
  */
 
 const bar = (page: Page) => page.getByRole('region', { name: 'Player' })
@@ -30,6 +32,12 @@ async function openLive(page: Page, path = '/') {
   await expect(bar(page).getByText('LIVE', { exact: true })).toBeVisible()
 }
 
+/** Whether the grid the server loaded has the stub's stations (its `OSLO_300`, say). */
+async function replayIsOnTheGrid(page: Page): Promise<boolean> {
+  const model = (await (await page.request.get('/api/grid/model')).json()) as { buses: { name: string }[] }
+  return model.buses.some((bus) => bus.name === 'OSLO_300')
+}
+
 async function switchTo(page: Page, name: string) {
   await source(page).getByRole('button', { name, exact: true }).click()
   await expect(source(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -42,6 +50,7 @@ test.describe('grid monitor replay', () => {
     test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')
     await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/, { timeout: 60_000 })
     const live = await frequencyFooter(page).textContent()
+    const onTheGrid = await replayIsOnTheGrid(page)
 
     // A history lands paused at its start, with its timeline.
     await switchTo(page, 'remote')
@@ -62,12 +71,18 @@ test.describe('grid monitor replay', () => {
     await expect(cursor(page)).not.toHaveText('2025-10-02 00:00:00.000 UTC')
     await expect(status(page).getByText(/Replay \(remote\) · \d+ channels @ 50 Hz/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/)
-    await expect(frequencyFooter(page)).not.toHaveText(live!)
-    // Its stations are none of the grid's: the grid view says so in place of the map,
-    // whose controls go with it.
-    await expect(page.getByTestId('grid-view-off-grid')).toBeVisible()
     const layers = page.getByRole('region', { name: 'Grid view' }).getByRole('button', { name: 'Layers' })
-    await expect(layers).toHaveCount(0)
+    if (onTheGrid) {
+      // Its stations are the grid's, so the map stays.
+      await expect(page.getByTestId('grid-view-off-grid')).toHaveCount(0)
+      await expect(layers).toBeVisible()
+    } else {
+      // Its stations are none of the grid's: the grid view says so in place of the map,
+      // whose controls go with it.
+      await expect(frequencyFooter(page)).not.toHaveText(live!)
+      await expect(page.getByTestId('grid-view-off-grid')).toBeVisible()
+      await expect(layers).toHaveCount(0)
+    }
     // The docks are in the player's time: UTC, with the date.
     await expect(status(page).getByRole('columnheader', { name: 'Time stamp (UTC)' })).toBeVisible()
     await expect(status(page).getByRole('cell', { name: /^2025-10-02 \d\d:\d\d:\d\d$/ }).first()).toBeVisible({ timeout: 30_000 })
