@@ -208,7 +208,7 @@ Two consequences:
 
 **What `pswamp check` gates.** `app/`, `models/`, `core/`, `modules/` and
 `tools/` (ruff `--select F`, `tsc`, the lockfile check, the pipeline files, the
-api contract).
+api contract, the Kafka topic catalogue).
 
 **`src/` is ambiguous — always qualify it.** Each project has one;
 `app/server-python/src/` is the server's. This file means the latter unless it
@@ -513,6 +513,42 @@ The rules to keep:
 - **Every message is a `DataModel`** with a pinned `version`; its topic is its
   class name. No dicts, numpy or pickle on a topic or a socket. It lives in
   `pswamp_models`, in its producer's package, and nowhere else.
+- **Every message carries an example, and every field a description.** Both
+  are written on the field, `Field(description=..., example=...)`, with
+  `pswamp_models.common.Field` (pydantic's, plus `example=`, one value: a list
+  is written as a list). The message's example is **assembled** from its
+  fields' (`example_of`, `pswamp_models/common/examples.py`): a field with a
+  default needs none, the bases give theirs once (`timestamp`, a command's
+  `request_id` and `client_id`, a result's `app`), and a class's
+  `__example__ = {...}` gives what only makes sense in context (a frame's
+  `values` matching its header; a result's `{"app": {"name": "<module>"}}`).
+  A required field with no example gets a neutral value inferred from its
+  type (`0`, `""`, `[]`, an enum's first member; `inferred_fields` lists
+  them), and `models/tests/test_models_examples.py` warns loudly, naming the
+  field: that keeps the catalogue whole, but a placeholder tells a reader
+  nothing, so give every field a realistic example. Only a type that says
+  nothing (`Any`) still fails, naming the field. Don't write a whole
+  example in `json_schema_extra`. Every field but `version` has a description,
+  nested bodies included (`test_models_descriptions.py`). They are what an
+  outside reader of the topics gets, through the catalogue below.
+- **Every command says what it acts on** (`acts_on`, `pswamp_models.common.ACTS_ON`):
+  `grid` for an operation an operator performs on a real grid too (open a
+  breaker), `simulation` for one that only stages a scenario in the live
+  simulation (trip a line, a short circuit, a load step, a reset), `replay` for
+  the player's, `module` for a module's setting or question. A reader must be
+  able to tell real control from demonstration; `models/tests/test_models_commands.py`
+  and the catalogue refuse a command that does not say.
+- **The topics are published as a generated catalogue,
+  `doc/kafka/catalogue.json`** (ADR-021): per app, every topic, the message on
+  it, its producers and consumers; per message, its JSON Schema and examples;
+  and the transport's naming, keys and retention. `pswamp_core.catalogue`
+  builds it from the pipeline files and the installed modules, ignoring the
+  environment. `uv run pswamp api generate` regenerates it (as does `pswamp new
+  module`), `pswamp check` fails while it is stale, and the site renders it as
+  Reference > Kafka topics. Regenerate and commit it after changing a message,
+  a module's `inputs`/`outputs`/`commands` or a pipeline file; never edit it
+  by hand. A message whose example cannot be assembled, even by inference, is
+  an error.
 - **A module declares what it reads and publishes, and writes synchronous
   code.** `inputs` and `outputs` are tuples of message classes; `process` is a
   plain method. **Three input styles, one base class** (`pswamp_core.modules`):
@@ -1403,8 +1439,9 @@ The api describes itself, and the description is committed:
 ```
 curl -s localhost:8000/openapi.json | jq '.paths | keys'                 # every command path
 jq '.["x-websocket-channels"]' doc/api/openapi.json                      # every socket channel
-uv run pswamp api generate          # regenerate both artifacts after an api change
+uv run pswamp api generate          # regenerate both artifacts after an api change, and the Kafka topic catalogue
 uv run pswamp api generate --check  # read-only; what pswamp check runs
+jq '.apps["grid-monitor"].topics[].topic' doc/kafka/catalogue.json   # every Kafka topic of an app
 ```
 
 `/docs` and `/redoc` render the same document (Swagger UI fetches its own assets
@@ -1413,7 +1450,9 @@ from a CDN, so it needs the browser to have internet).
 **Change an endpoint or a socket message → regenerate and commit.** The two
 generated artifacts are `doc/api/openapi.json` and
 `app/client-web/src/api/schema.ts`, and `pswamp check` fails while either is
-stale. `doc/the-client-server-api.md` explains the whole thing; the parts worth knowing
+stale. (The same command writes the third generated file, the Kafka topic
+catalogue, `doc/kafka/catalogue.json`; see "The server data architecture".)
+`doc/the-client-server-api.md` explains the whole thing; the parts worth knowing
 before touching the api:
 
 - **The socket half is in there too**, as `components.schemas` plus an
@@ -1487,7 +1526,7 @@ uv run python modules/excursion/examples/count_excursions.py     # an example th
 Quality checks:
 
 ```
-uv run pswamp check             # READ-ONLY static gate, NO test suites: uv lock --check + py_compile + ruff check F (python), tsc -b + eslint (web), pipeline files (pipelines validate), api contract vs code. Runs all checks even if one fails, exits non-zero on any failure.
+uv run pswamp check             # READ-ONLY static gate, NO test suites: uv lock --check + py_compile + ruff check F (python), tsc -b + eslint (web), pipeline files (pipelines validate), api contract vs code, Kafka topic catalogue vs code. Runs all checks even if one fails, exits non-zero on any failure.
 uv run pswamp test server # the server, models, core, modules and tools unit tests (app/server-python/tests/, models/tests/, core/tests/, tools/tests/, each modules/<name>/tests/), fast + hermetic; args pass through to pytest (-k, -v, a node id).
 uv run pswamp test module frame-stats # one module project's tests (modules/<name>/tests/)
 uv run pswamp test web    # the web client's unit tests (app/client-web/src/**/*.test.ts), on Node's own runner; no install, no browser
@@ -1505,7 +1544,7 @@ and the modules' own `tests/` folders all run with the server's, in `pswamp test
 server`.
 
 Test suites are their own step, **not** part of `pswamp check` — that gate is
-strictly static (lockfile / AST / lint / pipelines / api contract) and starts nothing.
+strictly static (lockfile / AST / lint / pipelines / api contract / Kafka catalogue) and starts nothing.
 
 - **`uv run pswamp test web`** — the web client's unit tests: a `*.test.ts`
   beside the pure TypeScript it tests (`grid-monitor/oscillations/groups.ts`

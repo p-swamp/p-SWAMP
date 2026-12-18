@@ -23,9 +23,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
-
 from .data_model import DataModel
+from .examples import Field
 from .results import AppIdentity
 
 __all__ = ["AlarmEvent", "AppStatus"]
@@ -37,19 +36,26 @@ AppStatus = Literal["OK", "Alert", "Emergency"]
 class AlarmEvent(DataModel):
     """One step in an alarm's life, as the module that raised it sees it."""
 
+    __example__ = {"app": {"name": "mode-bank"}}
+
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="The assessment the event comes from, in message time.")
-    alarm_uuid: str = Field(description="The alarm this event belongs to: every event of one alarm shares it.")
+    alarm_uuid: str = Field(
+        description="The alarm this event belongs to: every event of one alarm shares it.",
+        example="0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+    )
     app: AppIdentity = Field(description="The module instance that raised the alarm.")
     type: Literal["init", "not_critical"] = Field(
-        description="'init' when the alarm is issued; 'not_critical' when its condition has cleared."
+        description="'init' when the alarm is issued; 'not_critical' when its condition has cleared.",
+        example="init",
     )
-    status: AppStatus = Field(description="The module's status when the event was raised.")
-    message: str = Field(description="One line for a person.")
+    status: AppStatus = Field(description="The module's status when the event was raised.", example="Alert")
+    message: str = Field(description="One line for a person.", example="Mode 3 at 0.62 Hz damped 4.1 %")
     subject: dict[str, str | int | float] | None = Field(
         default=None,
         description=(
             "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). "
             "Set on 'init'; null when the module names nothing."
         ),
+        example={"mode_id": 3},
     )

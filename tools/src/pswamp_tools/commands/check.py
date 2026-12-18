@@ -8,7 +8,7 @@ from pathlib import Path
 
 import typer
 
-from .. import _ui, contract
+from .. import _ui, catalogue, contract
 from .._paths import client_dir, repo_root
 from .._proc import require_tools, run, uv_server
 from .pipelines import pipeline_files, validate_files
@@ -41,6 +41,10 @@ one fails; the command exits non-zero if any did.
   - doc/api/openapi.json and app/client-web/src/api/schema.ts match the code
     (fix: `uv run pswamp api generate`, then commit both). The one check that
     needs the full server environment: a cold run syncs it first.
+
+[bold]Kafka topic catalogue[/bold]
+  - doc/kafka/catalogue.json matches the pipeline files and the message models
+    (fix: `uv run pswamp api generate`, then commit it)
 """
 
 
@@ -118,9 +122,12 @@ def check(
     _ui.section("Api contract")
     report.step("api contract (spec matches code)", lambda: contract.generate(check=True))
 
+    _ui.section("Kafka topic catalogue")
+    report.step("kafka catalogue (catalogue matches code)", lambda: catalogue.generate(check=True))
+
     raise typer.Exit(
         report.finish(
             "All checks passed.",
-            f"If it was the api contract: {contract.REGENERATE_HINT}",
+            f"If it was the api contract or the Kafka topic catalogue: {contract.REGENERATE_HINT}",
         )
     )

@@ -137,6 +137,9 @@ class Pipeline:
     source_commands: dict[type[Command], str] = field(init=False, default_factory=dict, compare=False)
     #: What the live sources publish beside their frames (``outputs[1:]``).
     source_outputs: tuple[type[DataModel], ...] = field(init=False, default=(), compare=False)
+    #: Every command the pipeline takes, each with its one receiver: ``"the player"``
+    #: (the run's router), ``"source <name>"`` (a live source) or a module's class name.
+    command_receivers: dict[type[Command], str] = field(init=False, default_factory=dict, compare=False)
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> Pipeline:
@@ -150,7 +153,8 @@ class Pipeline:
         for module in self.modules:
             if issubclass(module, SourceModule):
                 raise ValueError(f"{self.app}: {module.__name__} is a source: list it under [[sources]], not modules")
-        taken: dict[type[Command], str] = {command: "the player" for command in ROUTER_COMMANDS}
+        taken = self.command_receivers
+        taken.update({command: "the player" for command in ROUTER_COMMANDS})
         live = _live_source_classes(self.sources)
         for name, source in live:
             for command in concrete_commands(source.__name__, source.commands):

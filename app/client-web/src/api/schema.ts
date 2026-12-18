@@ -659,11 +659,13 @@ export interface components {
             /**
              * Name
              * @description The module's name.
+             * @example frame-stats
              */
             name: string;
             /**
              * Uuid
              * @description This instance's id.
+             * @example b1946ac92492d2347c6235b4d2611184
              */
             uuid: string;
         };
@@ -900,40 +902,71 @@ export interface components {
             /**
              * Auto Pause
              * @description The player is paused when the frequency leaves the band.
+             * @example true
              */
             auto_pause: boolean;
             /**
              * Band Hz
              * @description How far from nominal still counts as in band.
+             * @example 0.1
              */
             band_hz: number;
             /**
              * Deviation Hz
              * @description Mean frequency minus nominal.
+             * @example -0.132
              */
             deviation_hz: number | null;
             /**
              * Excursions
              * @description Excursions out of the band seen so far.
+             * @example 2
              */
             excursions: number;
             /**
              * In Band
              * @description The mean frequency is within the band.
+             * @example false
              */
             in_band: boolean;
         };
-        /** ExcursionResult */
+        /**
+         * ExcursionResult
+         * @example {
+         *       "app": {
+         *         "name": "excursion",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {
+         *         "band_hz": 0.1,
+         *         "nominal_hz": 50
+         *       },
+         *       "request_id": null,
+         *       "result": {
+         *         "auto_pause": true,
+         *         "band_hz": 0.1,
+         *         "deviation_hz": -0.132,
+         *         "excursions": 2,
+         *         "in_band": false
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
+         */
         ExcursionResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -944,6 +977,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["Excursion"];
             /**
              * Timestamp
@@ -1025,36 +1059,75 @@ export interface components {
             /**
              * Angle Spread Deg
              * @description Largest minus smallest voltage angle.
+             * @example 12.4
              */
             angle_spread_deg: number | null;
-            /** Max Frequency Hz */
+            /**
+             * Max Frequency Hz
+             * @description Highest of the stations' frequencies.
+             * @example 50.001
+             */
             max_frequency_hz: number | null;
             /**
              * Mean Frequency Hz
              * @description Mean of the stations' frequencies.
+             * @example 49.998
              */
             mean_frequency_hz: number | null;
-            /** Mean Voltage Kv */
+            /**
+             * Mean Voltage Kv
+             * @description Mean of the stations' voltage magnitudes.
+             * @example 402.3
+             */
             mean_voltage_kv: number | null;
-            /** Min Frequency Hz */
+            /**
+             * Min Frequency Hz
+             * @description Lowest of the stations' frequencies.
+             * @example 49.996
+             */
             min_frequency_hz: number | null;
             /**
              * N Stations
              * @description Stations with a frequency value in this frame.
+             * @example 4
              */
             n_stations: number;
         };
-        /** FrameStatsResult */
+        /**
+         * FrameStatsResult
+         * @example {
+         *       "app": {
+         *         "name": "frame-stats",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {},
+         *       "request_id": null,
+         *       "result": {
+         *         "angle_spread_deg": 12.4,
+         *         "max_frequency_hz": 50.001,
+         *         "mean_frequency_hz": 49.998,
+         *         "mean_voltage_kv": 402.3,
+         *         "min_frequency_hz": 49.996,
+         *         "n_stations": 4
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
+         */
         FrameStatsResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -1065,6 +1138,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["FrameStats"];
             /**
              * Timestamp
@@ -1212,41 +1286,87 @@ export interface components {
             /**
              * Header Id
              * @description The `PmuHeader.header_id` of the layout the assessment was made on.
+             * @example fa3f8ff01947
              */
             header_id: string;
             /**
              * Islands
              * @description The groups of stations separated from the main system, largest first; empty when the grid is whole.
+             * @example [
+             *       {
+             *         "mean_freq": 50.214,
+             *         "stations": [
+             *           "Gamma_400",
+             *           "Gamma_132"
+             *         ]
+             *       }
+             *     ]
              */
             islands: components["schemas"]["IslandGroup"][];
             /**
              * Main Mean Freq
              * @description Hz: the main system's mean smoothed frequency over the assessed window; null when no station had a full window.
+             * @example 49.873
              */
             main_mean_freq: number | null;
             /**
              * Status
              * @description 'Emergency' when there is an island, 'OK' when there is none.
+             * @example Emergency
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
             /**
              * Unassigned
              * @description Stations in no group: a missing or zero frequency somewhere in the window.
+             * @example []
              */
             unassigned: string[];
         };
-        /** IslandingDetectionResult */
+        /**
+         * IslandingDetectionResult
+         * @example {
+         *       "app": {
+         *         "name": "islanding-detection",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {
+         *         "window_s": 10
+         *       },
+         *       "request_id": null,
+         *       "result": {
+         *         "header_id": "fa3f8ff01947",
+         *         "islands": [
+         *           {
+         *             "mean_freq": 50.214,
+         *             "stations": [
+         *               "Gamma_400",
+         *               "Gamma_132"
+         *             ]
+         *           }
+         *         ],
+         *         "main_mean_freq": 49.873,
+         *         "status": "Emergency",
+         *         "unassigned": []
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v2"
+         *     }
+         */
         IslandingDetectionResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -1257,6 +1377,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["IslandingDetectionBody"];
             /**
              * Timestamp
@@ -2014,31 +2135,58 @@ export interface components {
          * PlayerStatus
          * @description Where a run's player is and what it can do. A page renders its controls
          *     from this, so it never shows a button that would be refused.
+         * @example {
+         *       "can_seek": true,
+         *       "coverage_end": "2026-03-14T09:26:55Z",
+         *       "coverage_start": "2026-03-14T09:26:40Z",
+         *       "cursor": "2026-03-14T09:26:52.980000Z",
+         *       "ended": false,
+         *       "error": null,
+         *       "loop": true,
+         *       "mRID": null,
+         *       "mode": "replay",
+         *       "paused": false,
+         *       "range_end": null,
+         *       "source": "sample",
+         *       "sources": [
+         *         "sample",
+         *         "remote",
+         *         "live"
+         *       ],
+         *       "speed": 1,
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
          */
         PlayerStatus: {
             /**
              * Can Seek
              * @description Seek, step and speed apply (replay mode).
+             * @example true
              */
             can_seek: boolean;
             /**
              * Coverage End
              * @description Exclusive end of the recording; null when live.
+             * @example 2026-03-14T09:26:55Z
              */
             coverage_end: string | null;
             /**
              * Coverage Start
              * @description Start of the recording; null when live.
+             * @example 2026-03-14T09:26:40Z
              */
             coverage_start: string | null;
             /**
              * Cursor
              * @description The instant of the last frame played.
+             * @example 2026-03-14T09:26:52.980000Z
              */
             cursor: string | null;
             /**
              * Ended
              * @description The replay reached its end and stopped.
+             * @example false
              */
             ended: boolean;
             /**
@@ -2050,20 +2198,27 @@ export interface components {
             /**
              * Loop
              * @description The replay starts over at the end of the recording.
+             * @example true
              */
             loop: boolean;
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Mode
              * @description 'replay' paces a recording; 'live' follows a live source and has no controls.
+             * @example replay
              * @enum {string}
              */
             mode: "live" | "replay";
-            /** Paused */
+            /**
+             * Paused
+             * @description The replay is paused (a live source is never paused).
+             * @example false
+             */
             paused: boolean;
             /**
              * Range End
@@ -2074,21 +2229,29 @@ export interface components {
             /**
              * Source
              * @description The active source.
+             * @example sample
              */
             source: string;
             /**
              * Sources
              * @description Every source the player can switch to, in declared order.
+             * @example [
+             *       "sample",
+             *       "remote",
+             *       "live"
+             *     ]
              */
             sources: string[];
             /**
              * Speed
              * @description Speed multiplier; 1 is real time.
+             * @example 1
              */
             speed: number;
             /**
              * Timestamp
              * Format: date-time
+             * @description When the status was taken, wall clock.
              */
             timestamp: string;
             /**
@@ -2101,6 +2264,88 @@ export interface components {
         /**
          * PmuFrame
          * @description One instant of every channel in a stream.
+         * @example {
+         *       "header": {
+         *         "analog": [
+         *           "3f5e0000-0000-4000-8000-000000000101",
+         *           "3f5e0000-0000-4000-8000-000000000101",
+         *           "3f5e0000-0000-4000-8000-000000000102",
+         *           "3f5e0000-0000-4000-8000-000000000103",
+         *           "3f5e0000-0000-4000-8000-000000000111",
+         *           "3f5e0000-0000-4000-8000-000000000111",
+         *           "3f5e0000-0000-4000-8000-000000000112",
+         *           "3f5e0000-0000-4000-8000-000000000113",
+         *           "3f5e0000-0000-4000-8000-000000000121",
+         *           "3f5e0000-0000-4000-8000-000000000121"
+         *         ],
+         *         "channel": [
+         *           "V",
+         *           "V",
+         *           "f",
+         *           "f",
+         *           "V",
+         *           "V",
+         *           "f",
+         *           "f",
+         *           "I_Alpha-Beta_400_kV_line",
+         *           "I_Alpha-Beta_400_kV_line"
+         *         ],
+         *         "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
+         *         "data_rate": 50,
+         *         "header_id": "fa3f8ff01947",
+         *         "measurement": [
+         *           "V_Magnitude",
+         *           "V_Angle",
+         *           "f",
+         *           "df",
+         *           "V_Magnitude",
+         *           "V_Angle",
+         *           "f",
+         *           "df",
+         *           "I_Magnitude",
+         *           "I_Angle"
+         *         ],
+         *         "station": [
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Alpha_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Beta_400",
+         *           "Alpha_400",
+         *           "Alpha_400"
+         *         ],
+         *         "units": [
+         *           "kV",
+         *           "deg",
+         *           "Hz",
+         *           "Hz/s",
+         *           "kV",
+         *           "deg",
+         *           "Hz",
+         *           "Hz/s",
+         *           "A",
+         *           "deg"
+         *         ]
+         *       },
+         *       "mRID": "live.rtsim",
+         *       "timestamp": "2026-03-14T09:26:53.020000Z",
+         *       "values": [
+         *         401.7,
+         *         -3.42,
+         *         49.998,
+         *         -0.002,
+         *         403.1,
+         *         0,
+         *         49.999,
+         *         -0.001,
+         *         812.4,
+         *         -31.6
+         *       ],
+         *       "version": "v1"
+         *     }
          */
         PmuFrame: {
             /** @description The channel layout; `values` follows its column order. */
@@ -2108,17 +2353,31 @@ export interface components {
             /**
              * Mrid
              * @description The stream (a PDC, a recording).
+             * @example live.rtsim
              */
             mRID: string;
             /**
              * Timestamp
              * Format: date-time
              * @description The PMU time of this instant.
+             * @example 2026-03-14T09:26:53.020000Z
              */
             timestamp: string;
             /**
              * Values
              * @description One value per header column; null where NaN.
+             * @example [
+             *       401.7,
+             *       -3.42,
+             *       49.998,
+             *       -0.002,
+             *       403.1,
+             *       0,
+             *       49.999,
+             *       -0.001,
+             *       812.4,
+             *       -31.6
+             *     ]
              */
             values: (number | null)[];
             /**
@@ -2140,22 +2399,48 @@ export interface components {
              * Analog
              * @description Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; null where the column has none. The two columns of a phasor share one Analog.
              * @default null
+             * @example [
+             *       "3f5e0000-0000-4000-8000-000000000101",
+             *       "3f5e0000-0000-4000-8000-000000000101",
+             *       "3f5e0000-0000-4000-8000-000000000102",
+             *       "3f5e0000-0000-4000-8000-000000000103",
+             *       "3f5e0000-0000-4000-8000-000000000111",
+             *       "3f5e0000-0000-4000-8000-000000000111",
+             *       "3f5e0000-0000-4000-8000-000000000112",
+             *       "3f5e0000-0000-4000-8000-000000000113",
+             *       "3f5e0000-0000-4000-8000-000000000121",
+             *       "3f5e0000-0000-4000-8000-000000000121"
+             *     ]
              */
             analog: (string | null)[] | null;
             /**
              * Channel
              * @description Per column: the phasor or signal name.
+             * @example [
+             *       "V",
+             *       "V",
+             *       "f",
+             *       "f",
+             *       "V",
+             *       "V",
+             *       "f",
+             *       "f",
+             *       "I_Alpha-Beta_400_kV_line",
+             *       "I_Alpha-Beta_400_kV_line"
+             *     ]
              */
             channel: string[];
             /**
              * Cimreferenceid
              * @description The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.
              * @default null
+             * @example 3f5e0000-0000-4000-8000-000000000001
              */
             cimReferenceId: string | null;
             /**
              * Data Rate
              * @description Frames per second.
+             * @example 50
              */
             data_rate: number;
             /**
@@ -2166,16 +2451,52 @@ export interface components {
             /**
              * Measurement
              * @description Per column: "f", "df", "<name>_Magnitude" or "<name>_Angle".
+             * @example [
+             *       "V_Magnitude",
+             *       "V_Angle",
+             *       "f",
+             *       "df",
+             *       "V_Magnitude",
+             *       "V_Angle",
+             *       "f",
+             *       "df",
+             *       "I_Magnitude",
+             *       "I_Angle"
+             *     ]
              */
             measurement: string[];
             /**
              * Station
              * @description Per column: the station (PMU) the value is from.
+             * @example [
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Alpha_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Beta_400",
+             *       "Alpha_400",
+             *       "Alpha_400"
+             *     ]
              */
             station: string[];
             /**
              * Units
              * @description Per column: the unit of the value.
+             * @example [
+             *       "kV",
+             *       "deg",
+             *       "Hz",
+             *       "Hz/s",
+             *       "kV",
+             *       "deg",
+             *       "Hz",
+             *       "Hz/s",
+             *       "A",
+             *       "deg"
+             *     ]
              */
             units: string[];
         };
@@ -2231,39 +2552,83 @@ export interface components {
              * End
              * Format: date-time
              * @description Exclusive end, UTC.
+             * @example 2026-03-14T09:26:50Z
              */
             end: string;
             /**
              * Frames
              * @description Frames in the range.
+             * @example 200
              */
             frames: number;
-            /** Max Frequency Hz */
+            /**
+             * Max Frequency Hz
+             * @description Highest frequency of any station in the range.
+             * @example 50.004
+             */
             max_frequency_hz: number;
-            /** Mean Frequency Hz */
+            /**
+             * Mean Frequency Hz
+             * @description Mean frequency over the stations and the range.
+             * @example 49.981
+             */
             mean_frequency_hz: number;
-            /** Min Frequency Hz */
+            /**
+             * Min Frequency Hz
+             * @description Lowest frequency of any station in the range.
+             * @example 49.912
+             */
             min_frequency_hz: number;
-            /** Source */
+            /**
+             * Source
+             * @description The recording summarized: a history source of the pipeline.
+             * @example sample
+             */
             source: string;
             /**
              * Start
              * Format: date-time
              * @description The range summarized: inclusive start, UTC.
+             * @example 2026-03-14T09:26:40Z
              */
             start: string;
         };
-        /** RangeSummaryResult */
+        /**
+         * RangeSummaryResult
+         * @example {
+         *       "app": {
+         *         "name": "range-summary",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "parameters": {},
+         *       "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+         *       "result": {
+         *         "end": "2026-03-14T09:26:50Z",
+         *         "frames": 200,
+         *         "max_frequency_hz": 50.004,
+         *         "mean_frequency_hz": 49.981,
+         *         "min_frequency_hz": 49.912,
+         *         "source": "sample",
+         *         "start": "2026-03-14T09:26:40Z"
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v2"
+         *     }
+         */
         RangeSummaryResult: {
+            /** @description The module instance that produced the result. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Parameters
              * @description The module's settings.
+             * @example {}
              */
             parameters?: {
                 [key: string]: unknown;
@@ -2274,6 +2639,7 @@ export interface components {
              * @default null
              */
             request_id: string | null;
+            /** @description The result body: what the module found. */
             result: components["schemas"]["RangeSummary"];
             /**
              * Timestamp
@@ -2341,11 +2707,22 @@ export interface components {
          * SimEvent
          * @description A disturbance injected, a protection operating, or a scenario's event: announced, never written
          *     to CIM.
+         * @example {
+         *       "cause": "protection",
+         *       "detail": "fault cleared in 100 ms",
+         *       "kind": "trip",
+         *       "mRID": "3f5e0000-0000-4000-8000-000000000021",
+         *       "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+         *       "sim_time": 128.34,
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "version": "v1"
+         *     }
          */
         SimEvent: {
             /**
              * Cause
              * @description Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.
+             * @example protection
              * @enum {string}
              */
             cause: "command" | "disturbance" | "protection" | "scenario";
@@ -2353,28 +2730,33 @@ export interface components {
              * Detail
              * @description One line for a person, e.g. 'overload 1.3 x limit'.
              * @default null
+             * @example fault cleared in 100 ms
              */
             detail: string | null;
             /**
              * Kind
              * @description What happened.
+             * @example trip
              * @enum {string}
              */
             kind: "open" | "close" | "trip" | "reconnect" | "short_circuit" | "clear_short_circuit" | "load_step" | "reset";
             /**
              * Mrid
              * @description The CIM object it happened to.
+             * @example 3f5e0000-0000-4000-8000-000000000021
              */
             mRID: string;
             /**
              * Request Id
              * @description The command it answers, if any.
              * @default null
+             * @example 5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f
              */
             request_id: string | null;
             /**
              * Sim Time
              * @description When, on the simulation's clock, s.
+             * @example 128.34
              */
             sim_time: number;
             /**
@@ -2507,28 +2889,48 @@ export interface components {
         /**
          * AlarmEvent
          * @description One step in an alarm's life, as the module that raised it sees it.
+         * @example {
+         *       "alarm_uuid": "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+         *       "app": {
+         *         "name": "mode-bank",
+         *         "uuid": "b1946ac92492d2347c6235b4d2611184"
+         *       },
+         *       "mRID": null,
+         *       "message": "Mode 3 at 0.62 Hz damped 4.1 %",
+         *       "status": "Alert",
+         *       "subject": {
+         *         "mode_id": 3
+         *       },
+         *       "timestamp": "2026-03-14T09:26:53Z",
+         *       "type": "init",
+         *       "version": "v1"
+         *     }
          */
         pswamp_models__common__alarms__AlarmEvent: {
             /**
              * Alarm Uuid
              * @description The alarm this event belongs to: every event of one alarm shares it.
+             * @example 0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b
              */
             alarm_uuid: string;
             /** @description The module instance that raised the alarm. */
             app: components["schemas"]["AppIdentity"];
             /**
              * Mrid
+             * @description What the message is about (a stream, a station), as a CIM mRID.
              * @default null
              */
             mRID: string | null;
             /**
              * Message
              * @description One line for a person.
+             * @example Mode 3 at 0.62 Hz damped 4.1 %
              */
             message: string;
             /**
              * Status
              * @description The module's status when the event was raised.
+             * @example Alert
              * @enum {string}
              */
             status: "OK" | "Alert" | "Emergency";
@@ -2536,6 +2938,9 @@ export interface components {
              * Subject
              * @description What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.
              * @default null
+             * @example {
+             *       "mode_id": 3
+             *     }
              */
             subject: {
                 [key: string]: string | number;
@@ -2549,6 +2954,7 @@ export interface components {
             /**
              * Type
              * @description 'init' when the alarm is issued; 'not_critical' when its condition has cleared.
+             * @example init
              * @enum {string}
              */
             type: "init" | "not_critical";

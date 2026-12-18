@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import typer
 
-from .. import _ui, contract, generate
+from .. import _ui, catalogue, contract, generate
 from .._paths import repo_root
 from .._proc import require_tools, run
 
@@ -22,8 +22,8 @@ app = typer.Typer(
 SLUG_HELP = "The url-name: lowercase words joined by hyphens, max 32 chars (e.g. grid-overview)."
 LABEL_HELP = 'The nav label, a short human phrase (e.g. "Grid Overview").'
 NO_CHECK_HELP = (
-    "Skip the `pswamp check` run at the end. The api contract is regenerated anyway: "
-    "a stale one would just leave a broken tree."
+    "Skip the `pswamp check` run at the end. The api contract and the Kafka topic catalogue are "
+    "regenerated anyway: a stale one would just leave a broken tree."
 )
 
 
@@ -41,6 +41,8 @@ def _generate(slug: str, label: str, template_set: str, no_check: bool, playable
     if template_set != "source":
         _ui.info("the api contract is regenerated next — commit doc/api/openapi.json and")
         _ui.info("app/client-web/src/api/schema.ts along with the new app.")
+    if template_set in ("module", "source"):
+        _ui.info("so is the Kafka topic catalogue — commit doc/kafka/catalogue.json too.")
 
     # A module is a new workspace member (modules/*) and a new dependency of the
     # server, so the one uv.lock must learn of it before anything
@@ -58,6 +60,13 @@ def _generate(slug: str, label: str, template_set: str, no_check: bool, playable
     if template_set != "source":
         _ui.section("Regenerate the api contract")
         code = contract.generate(check=False)
+        if code != 0:
+            raise typer.Exit(code)
+
+    # A module or a source comes with a pipeline file, whose topics the catalogue lists.
+    if template_set in ("module", "source"):
+        _ui.section("Regenerate the Kafka topic catalogue")
+        code = catalogue.generate(check=False)
         if code != 0:
             raise typer.Exit(code)
 
@@ -123,8 +132,9 @@ def module(
     app/server-python/src/<pkg>/ and the page to app/client-web/src/pages/<slug>/.
     The project becomes a dependency of the server, the
     workspace is re-locked (`uv lock`), and the module is added to the
-    module-worker in docker-compose.yml and k8s/base/p-swamp.yaml.
-    doc/module-cookbook.md walks through every file; `pswamp check-generators`
+    module-worker in docker-compose.yml and k8s/base/p-swamp.yaml. The api
+    contract and the Kafka topic catalogue (doc/kafka/catalogue.json) are
+    regenerated. doc/module-cookbook.md walks through every file; `pswamp check-generators`
     proves the output works.
 
       uv run pswamp new module peak-frequency "Peak frequency"
@@ -136,8 +146,8 @@ def module(
     that reads it with a plain `for frame in source.read()`) and a pipeline
     file pipelines/<slug>.toml that names it in `[[sources]] module = "<slug>"`.
     There is no web api, no page and no model: a source produces PmuFrames. The
-    project becomes a dependency of the server and the workspace is re-locked.
-    --playable makes the history replayable in a run (play, pause, step, seek,
+    project becomes a dependency of the server and the workspace is re-locked;
+    the Kafka topic catalogue is regenerated. --playable makes the history replayable in a run (play, pause, step, seek,
     speed), as the sample recording is.
 
       uv run pswamp new module my-recording "My recording" --source --playable
