@@ -184,24 +184,25 @@ class Writer:
         measurement that is not one of the grid's SCADA ones is left out. How many were written and left
         out."""
         measured, source = self._scada()
-        graph, left_out = Graph(), 0
-        at = Literal(scan.timestamp) if scan.timestamp is not None else None
-        for kind, readings in (("Analog", scan.analogs), ("Discrete", scan.discretes)):
-            for reading in readings:
+        at = scan.timestamp
+        readings: list[tuple[str, str, URIRef, float | int]] = []  # value mRID, kind, the measurement, the value
+        left_out = 0
+        for kind, found_readings in (("Analog", scan.analogs), ("Discrete", scan.discretes)):
+            for reading in found_readings:
                 found = measured.get(reading.mRID)
                 if found is None or found[1] != kind or source is None:
                     left_out += 1
                     continue
-                mrid = str(uuid.uuid5(_VALUES, reading.mRID))
-                value = URIRef(f"urn:uuid:{mrid}")
-                graph.add((value, RDF.type, CIM[f"{kind}Value"]))
-                graph.add((value, CIM["IdentifiedObject.mRID"], Literal(mrid)))
-                graph.add((value, CIM[f"{kind}Value.{kind}"], found[0]))
-                graph.add((value, CIM[f"{kind}Value.value"], Literal(reading.value)))
-                graph.add((value, CIM["MeasurementValue.MeasurementValueSource"], source))
-                if at is not None:
-                    graph.add((value, CIM["MeasurementValue.timeStamp"], at))
-        self.store.put_measurements(graph)
+                readings.append((
+                    str(uuid.uuid5(_VALUES, reading.mRID)),
+                    kind,
+                    found[0],
+                    reading.value,
+                ))
+        if self.store.in_process:
+            self.store.put_measurements(_scan_graph(readings, source, at))
+        else:
+            self.store.put_measurement_triples(_scan_triples(readings, source, at))
         return len(scan.analogs) + len(scan.discretes) - left_out, left_out
 
     def _scada(self) -> tuple[dict[str, tuple[URIRef, str]], URIRef | None]:
@@ -224,6 +225,47 @@ class Writer:
 
 def _text(value) -> str:
     return str(value or "").strip()
+
+
+def _scan_graph(readings: list[tuple[str, str, URIRef, float | int]], source: URIRef | None, at) -> Graph:
+    """A scan's values as a graph, for a store in this process."""
+    graph = Graph()
+    stamp = Literal(at) if at is not None else None
+    for mrid, kind, target, number in readings:
+        value = URIRef(f"urn:uuid:{mrid}")
+        graph.add((value, RDF.type, CIM[f"{kind}Value"]))
+        graph.add((value, CIM["IdentifiedObject.mRID"], Literal(mrid)))
+        graph.add((value, CIM[f"{kind}Value.{kind}"], target))
+        graph.add((value, CIM[f"{kind}Value.value"], Literal(number)))
+        graph.add((value, CIM["MeasurementValue.MeasurementValueSource"], source))
+        if stamp is not None:
+            graph.add((value, CIM["MeasurementValue.timeStamp"], stamp))
+    return graph
+
+
+_NUMBER_TYPES = {"Analog": "http://www.w3.org/2001/XMLSchema#double", "Discrete": "http://www.w3.org/2001/XMLSchema#integer"}
+
+
+def _scan_triples(readings: list[tuple[str, str, URIRef, float | int]], source: URIRef | None, at) -> str:
+    """The same triples as ``_scan_graph``, as N-Triples text for a store behind SPARQL. Writing the text
+    directly costs a fraction of building an rdflib graph and reading it back to write it."""
+    if not readings:
+        return ""
+    rdf_type, mrid_of, from_source = f"<{RDF.type}>", f"<{CIM}IdentifiedObject.mRID>", f"<{CIM}MeasurementValue.MeasurementValueSource>"
+    stamped = f"<{CIM}MeasurementValue.timeStamp> {Literal(at).n3()}" if at is not None else None
+    source_term = f"<{source}>"
+    lines: list[str] = []
+    add = lines.append
+    for mrid, kind, target, number in readings:
+        subject = f"<urn:uuid:{mrid}>"
+        add(f"{subject} {rdf_type} <{CIM}{kind}Value> .")
+        add(f'{subject} {mrid_of} "{mrid}" .')
+        add(f"{subject} <{CIM}{kind}Value.{kind}> <{target}> .")
+        add(f'{subject} <{CIM}{kind}Value.value> "{number}"^^<{_NUMBER_TYPES[kind]}> .')
+        add(f"{subject} {from_source} {source_term} .")
+        if stamped is not None:
+            add(f"{subject} {stamped} .")
+    return "\n".join(lines)
 
 
 def _number(value) -> float | None:

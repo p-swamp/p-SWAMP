@@ -225,6 +225,23 @@ class Store:
         insert = f"{_insert(MEASUREMENTS_GRAPH, list(graph))} ;\n" if len(graph) else ""
         self.backend.update(f"CLEAR SILENT GRAPH <{MEASUREMENTS_GRAPH}> ;\n{insert}{_SCAN_BUMP}")
 
+    @property
+    def in_process(self) -> bool:
+        """Whether the store lives in this process (rdflib), where a graph is what it is written from;
+        any other is written with SPARQL text, which is cheaper to make (``put_measurement_triples``)."""
+        return isinstance(self.backend, LocalStore)
+
+    def put_measurement_triples(self, triples: str) -> None:
+        """``put_measurements``, from N-Triples text (one triple a line, terms as ``n3``) rather than a
+        graph, for a store that is not in this process: making the text costs far less than an rdflib
+        graph, which the server's one thread pays for with every scan."""
+        self._check_owned("write to")
+        if self.in_process:
+            self.put_measurements(Graph().parse(data=triples, format="nt"))
+            return
+        insert = f"INSERT DATA {{ GRAPH <{MEASUREMENTS_GRAPH}> {{\n{triples}\n}} }} ;\n" if triples else ""
+        self.backend.update(f"CLEAR SILENT GRAPH <{MEASUREMENTS_GRAPH}> ;\n{insert}{_SCAN_BUMP}")
+
     def loaded(self) -> bool:
         """Whether the store holds a grid (its EQ graph has anything in it; for a store p-SWAMP did
         not load, which may keep everything in one graph, anything at all)."""

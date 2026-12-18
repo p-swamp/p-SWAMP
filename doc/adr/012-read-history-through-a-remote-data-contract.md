@@ -21,7 +21,7 @@ deployment runs in front of its own store. The service is specified in HTTP
 terms alone, in `doc/remote-data-integration-contract.md`:
 
 - `GET /v1/coverage` says what range the service holds.
-- `POST /v1/queries` asks for at most `limit` records in a range. The records
+- `POST /v1/phasors` asks for at most `limit` timestamp records in a range. The records
   come back as that call's streamed response, one JSON line per record
   (`pmu.frame`), closed by an `end` line.
 - The connection that asks is the one that answers, and closing it cancels the

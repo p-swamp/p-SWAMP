@@ -109,7 +109,7 @@ current Docker Desktop or Docker Engine has it.
 On Linux, add yourself to the `docker` group to avoid `sudo` — **log out and back in
 for it to take effect**:
 
-```
+```shell
 sudo usermod -aG docker $USER
 ```
 
@@ -123,7 +123,7 @@ The container builds the frontend with Node 24, so match that or go higher.
 
 Check:
 
-```
+```shell
 docker compose version      # 2.22+
 docker compose watch --help # should print help, not "unknown command"
 docker run hello-world      # daemon reachable without sudo
@@ -136,7 +136,7 @@ Running it locally in dev mode
 
 Two terminals, backend first:
 
-```
+```shell
 # terminal 1 — state server on http://127.0.0.1:8000
 uv run pswamp dev server
 
@@ -190,7 +190,7 @@ this repo.
 - **Pulling:** needs access to the package and a personal access token (classic)
   with `read:packages`.
 
-```
+```shell
 echo $TOKEN | docker login ghcr.io -u <github user> --password-stdin
 docker pull ghcr.io/<owner>/p-swamp:<branch>-<full commit sha>
 ```
@@ -236,7 +236,7 @@ see "Adding a p-SWAMP view" in `AGENTS.md`.
 
 ### Adding a new page/subapp: just run the generator
 
-```
+```shell
 uv run pswamp new subapp grid-overview "Grid Overview"   # url-name, nav label
 ```
 
@@ -455,7 +455,7 @@ exact versions. Commit both; never commit the install directory.
 | Install dir (never committed) | `.venv/` (at the repo root) | `node_modules/` |
 | Re-resolve after editing | `uv lock` | `npm install` |
 
-```
+```shell
 # Python: add the requirement to [project.dependencies], then
 uv lock    # at the repo root: one lock for the whole uv workspace
 ```
@@ -471,7 +471,7 @@ Updating dependencies
 Good hygiene to update often, to stay ahead of supply-chain attacks. One command does
 the whole repo — the Python workspace and the web client, manifests and lockfiles:
 
-```
+```shell
 uv run pswamp deps update          # TARGET=minor to skip major-version jumps
 ```
 

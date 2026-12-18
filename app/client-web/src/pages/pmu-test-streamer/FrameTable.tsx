@@ -4,7 +4,7 @@ import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from 'lucide-react'
 import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
-import type { PmuFrame, PmuHeader } from './usePmuStreamSocket'
+import type { PmuFrameValues, PmuHeader } from './usePmuStreamSocket'
 
 /** The sort key of the station column; the others are positions in `layout.columns`. */
 const STATION = -1
@@ -86,7 +86,7 @@ function SortableHead({
  *  column to sort by it; the header stays at the top of the screen while the
  *  rows scroll. The values follow the frame, so a column sorted by a live value
  *  reorders as it changes. */
-export function FrameTable({ header, frame }: { header: PmuHeader; frame: PmuFrame | null }) {
+export function FrameTable({ header, frame }: { header: PmuHeader; frame: PmuFrameValues | null }) {
   const [sort, setSort] = useState<Sort | null>(null)
   const layout = useMemo(() => layoutOf(header), [header])
 
@@ -115,7 +115,7 @@ export function FrameTable({ header, frame }: { header: PmuHeader; frame: PmuFra
     // Not the `Table` wrapper: its `overflow-x-auto` would make the header stick to the
     // wrapper instead of to the screen.
     <table data-slot="table" className="w-full caption-bottom font-mono text-xs">
-      <TableCaption>CIM reference: {frame?.header.cimReferenceId ?? header.cimReferenceId ?? 'none'}</TableCaption>
+      <TableCaption>CIM reference: {header.cimReferenceId ?? 'none'}</TableCaption>
       <TableHeader>
         <TableRow>
           <SortableHead label="Station" sort={sort} column={STATION} onSort={onSort} right={false} />

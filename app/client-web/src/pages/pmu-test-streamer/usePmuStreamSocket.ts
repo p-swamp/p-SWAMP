@@ -10,7 +10,8 @@ import type { Wire } from '@/api/wire'
  *  own messages, generated from the same Python classes. */
 export type PmuStreamState = Wire['PmuStreamState']
 export type PmuHeader = Wire['PmuHeader']
-export type PmuFrame = Wire['PmuFrame']
+/** A frame's time and values; its layout is the `header` the state carried last. */
+export type PmuFrameValues = Wire['PmuFrameValues']
 export type PlayerStatus = Wire['PlayerStatus']
 
 const fire = (promise: Promise<void>) => fireCommand('pmu-test-streamer', promise)
@@ -23,14 +24,18 @@ const fire = (promise: Promise<void>) => fireCommand('pmu-test-streamer', promis
  * so it does not offer one. A module command is checked where the module runs.
  */
 export function usePmuStreamSocket() {
-  const { message, status, connected } = useServerSocket<PmuStreamState>(PMU_STREAM_WS_PATH)
-
-  // Every frame carries its layout; keep the last one so the table keeps its
-  // rows while no frame is at hand. Compared by header_id, a content hash.
+  // A frame's layout (four lists a column long) is sent once on each socket and again when it
+  // changes; the frames in between carry only values. So the layout is taken from every message as
+  // it arrives, not from the last one React renders: two messages can land in one render, and the
+  // one carrying the layout must not be the one skipped.
+  const [state, setState] = useState<PmuStreamState | null>(null)
   const [header, setHeader] = useState<PmuHeader | null>(null)
-  const seen = message?.frame?.header
-  if (seen && seen.header_id !== header?.header_id) setHeader(seen)
-
+  const { status, connected } = useServerSocket<PmuStreamState>(PMU_STREAM_WS_PATH, {
+    onMessage: (message) => {
+      if (message.header) setHeader(message.header)
+      setState(message)
+    },
+  })
   const play = useCallback(() => fire(postCommand(`${PMU_STREAM_API_PATH}/playback/play`)), [])
   const pause = useCallback(() => fire(postCommand(`${PMU_STREAM_API_PATH}/playback/pause`)), [])
   const step = useCallback(
@@ -65,7 +70,7 @@ export function usePmuStreamSocket() {
   )
 
   return {
-    state: message,
+    state,
     header,
     status,
     connected,

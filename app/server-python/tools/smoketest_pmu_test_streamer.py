@@ -76,7 +76,8 @@ async def main(base: str) -> int:
         check("on connect: the recording, paused, showing its first frame",
               player["mode"] == "replay" and player["paused"]
               and state["frame"]["timestamp"] == player["coverage_start"], player)
-        check("the frame carries the CIM reference", state["frame"]["header"]["cimReferenceId"] is not None)
+        check("the layout comes with the first frame, which carries the CIM reference",
+              state["header"] is not None and state["header"]["cimReferenceId"] is not None)
         status, ack = post(base, "/playback/speed", client_id, {"speed": 5})
         check("POST speed -> 200 {status, applied}", status == 200 and ack.get("applied") == "speed", (status, ack))
         post(base, "/playback/play", client_id)

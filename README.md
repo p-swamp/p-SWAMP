@@ -31,7 +31,7 @@ is in the git history, last at commit `7fde789`.
 You need [uv](https://docs.astral.sh/uv/), plus Node.js for the web client and
 docker or podman for the container. On Windows, macOS and Linux alike:
 
-```
+```shell
 uv sync                       # every workspace member, into ./.venv
 uv run pswamp --help          # the CLI: every command and group has --help
 uv run pswamp check           # the static checks, what CI runs
@@ -52,7 +52,7 @@ stats = FrameStatsModule()
 results = [stats.run_one(frame).result for frame in SampleReplay().read()]
 ```
 
-```
+```shell
 uv run --package pswamp-sample-replay --extra examples python modules/sample-replay/examples/replay_stats.py
 ```
 
@@ -70,3 +70,12 @@ image built from this repository carries it, and its licence label names both li
 
 **NOTE:** This code is being developed as part of ongoing research, and thus
 contains experimental features. Use at your own risk!
+
+### Server Profiling
+
+After running backend with `uv run pswamp dev server`, run these command to get a flamegraph:
+
+```shell
+podman compose exec server py-spy record -p 1 --subprocesses --duration 30 -o /tmp/server-profile.svg
+podman cp p-swamp_server_1:/tmp/server-profile.svg ./server-profile.svg
+```
