@@ -30,25 +30,51 @@ excitation.
 |---|---|---|
 | `window_s` | 20 s | the window each identification uses |
 | `eval_freq` | 1 per second | identifications per second of message time |
-| `sys_order` | 10 | order of the identified model: the number of eigenvalues |
-| `num_block_rows` | 10 | block rows of the Hankel matrices |
+| `sys_order` | 20 | order of the identified model: the number of eigenvalues |
+| `num_block_rows` | `"auto"` | block rows of the Hankel matrices: `"auto"` (as many as fit) or a number |
 | `max_gap` | 0.1 s | the longest gap in a channel that is interpolated |
 | `max_missing_frac` | 0.05 | the largest fraction of a channel's window that may be missing |
 | `min_channels` | 2 | the fewest usable channels an identification is run with |
+| `n_components` | 10 | the most signals to identify on: a number (principal components if there are more channels), `"auto"`, or none (the channels) |
 
 The window and step are what the mode bank is tuned for (20 s every second, as in the experiments on
-TOPS simulations). The order and block rows are the desktop application's: the experiments' 40 block
-rows do not fit 45 channels in 20 s. N4SID needs at least `2 * num_block_rows * (channels + 1) - 1`
-samples in a window, and refuses fewer (an error on the tray): with 10 block rows at 50 Hz, a 20 s
-window takes up to 48 channels.
+TOPS simulations). N4SID needs at least `2 * num_block_rows * (signals + 1) - 1` samples in a window,
+so a window holds either many block rows on few signals or few block rows on many. By default the
+module identifies on at most 10 signals: the channels if there are no more, else the first 10
+principal components of the channels. It takes as many block rows as fit them (45 for 10 signals in
+20 s at 50 Hz, 125 for 3), at order 20.
+
+These defaults are an educated guess from the oscillation monitoring experiments (dev/9 there, on
+IEEE 39 simulations and 150 synthetic channels), not yet checked on the live grid:
+- The damping of a lightly damped inter-area mode is estimated much better with many block rows:
+  with 10 block rows, as the desktop application has, the mode was found in about half the windows
+  with a median damping error of 10-19 percentage points; with the most block rows that fit, in
+  86-100 % with 2-5 points.
+- A local mode that five of 150 channels see needs about 10 components or more; with 5 or 7 it was
+  lost.
+- At order 12 more block rows lost that local mode; from order 20 they no longer did.
+
+Fewer components (3-7) estimated the inter-area damping a little better still, at the price of the
+local modes. `n_components=None` identifies on the channels whatever their number (a window too
+short for them is refused, an error on the tray), and `"auto"` takes the configured block rows and as
+many components as fit.
+
+**Principal components.** The channels are not scaled, so they should share a unit, as frequencies
+do. Each channel's mean is removed on both paths, so the modes do not depend on which one a window
+takes, and no eigenvalue goes to the 50 Hz. The shortest window and the cost depend on the number of
+signals instead of the number of channels, and the mode shapes, amplitude and forcing are still per
+channel and in its units. A local mode that few channels see is the first to go when there are too
+few components.
 
 Nothing is published until the window has filled. A channel with a longer gap or more missing data
 than allowed is left out of that identification (`channels[i].used` is false, its mode shape null);
 a zero frequency (a PMU with no lock) counts as missing. While fewer than `min_channels` channels are
 usable, nothing is published. A frame with a new layout starts the window over, as `reset` does.
 
-**Cost.** The identification grows quickly with the number of channels: about 0.13 s for the live
-grid's 45 channels over 20 s at 50 Hz (0.3 s over 45 s), with one BLAS thread. The image sets `OPENBLAS_NUM_THREADS=1`; without it, on a
+**Cost.** About 0.17 s for the live grid's 45 channels over 20 s at 50 Hz with the defaults, with
+one BLAS thread. The block rows that fit grow with the window, and the cost grows faster: over 45 s,
+`"auto"` takes 102 block rows and 1.6 s, longer than the step, so set `num_block_rows` (or lower
+`eval_freq`) for a long window. The image sets `OPENBLAS_NUM_THREADS=1`; without it, on a
 machine with many cores, the same evaluation can be ten times slower. The module is `blocking`, so
 it runs in a thread of its host, and its input queue holds 10 s of frames (`maxsize = 500`), so
 that frames arriving during an evaluation are not dropped, which would put gaps in the window. An

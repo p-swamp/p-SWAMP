@@ -266,3 +266,8 @@ node_modules/
 /e2e/playwright/.cache/
 /e2e/playwright/.auth/
 /test-results/
+
+# Grids: a local folder of CGMES files per grid, for PSWAMP_CIM_PATH. Only the
+# modified Nordic44 is committed (CC BY-NC-SA 4.0, see grids/nordic44/README.md).
+grids/*
+!grids/nordic44/

@@ -49,3 +49,8 @@ modules/*/docs/
 modules/remote-history/examples/remote_data_stub/__pycache__/
 # pipelines/ (the pipeline files, pipelines/<app>.toml) is deliberately NOT
 # ignored: the server and the workers load them inside the image.
+# The grids: only the committed one, grids/nordic44, is in the image (the default
+# grid; CC BY-NC-SA 4.0, not Apache-2.0, see the Dockerfile). Any other folder
+# under grids/ is a local one, which a deployment mounts if it wants it.
+grids/*
+!grids/nordic44/

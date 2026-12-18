@@ -353,7 +353,8 @@ def open_grid(grid: str | Path = "sample", *, case: str | Path | None = None, ti
 
     - ``"sample"``: the small grid p-SWAMP ships (``SAMPLE_GRID``), what the tests use;
     - ``"nordic44"``: Statnett's Nordic44, which LazyCIM downloads on first use (CC BY-NC-SA 4.0);
-    - a folder of CGMES ``*_<PROFILE>.xml`` files;
+    - a folder of CGMES ``*_<PROFILE>.xml`` files, such as the repository's ``grids/nordic44``, a
+      modified Nordic44 with OP, DY and GL (CC BY-NC-SA 4.0 too: no commercial use);
     - ``"http://host:7878"``: a running stack's Oxigraph, so the script reads the grid the server
       loaded, edits included.
 

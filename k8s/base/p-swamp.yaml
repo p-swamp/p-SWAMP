@@ -91,10 +91,14 @@ spec:
             - name: REMOTE_URL
               value: http://$(PSWAMP_REMOTE_DATA_HOST):8100
             # The CIM graph, in the Oxigraph below, of which this server is the only writer: it
-            # loads the grid into the empty store when it starts. The grid is Nordic44, downloaded by
-            # LazyCIM on first use (it needs egress; CC BY-NC-SA, never in the image) into /tmp,
-            # derived data, so the pod stays stateless. PSWAMP_CIM_PATH names a folder of CGMES files
-            # instead (the image carries a small one: /workspace/p-SWAMP/core/src/pswamp_core/cim/sample_grid).
+            # loads the grid into the empty store when it starts. The grid is PSWAMP_CIM_PATH, a folder
+            # of CGMES files: the repo's modified Nordic44, which the image carries (CC BY-NC-SA 4.0,
+            # not Apache-2.0; see grids/nordic44/README.md). Overlays: another folder (the image also
+            # carries the small sample grid, /workspace/p-SWAMP/core/src/pswamp_core/cim/sample_grid),
+            # or "" for Statnett's original, downloaded by LazyCIM on first use (it needs egress) into
+            # /tmp, derived data, so the pod stays stateless.
+            - name: PSWAMP_CIM_PATH
+              value: /workspace/p-SWAMP/grids/nordic44
             - name: PSWAMP_CIM_URL
               value: http://$(PSWAMP_OXIGRAPH_HOST):7878
             - name: LAZYCIM_DATA_DIR
