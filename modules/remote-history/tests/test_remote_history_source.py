@@ -523,6 +523,8 @@ def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
     frame = RemoteHistory(url="u")._frame(record, 50.0)
 
     assert frame.header.station == ["NO 12345"] * 18
+    short = record.model_copy(update={"pmu": [42] * 3})
+    assert RemoteHistory(url="u")._frame(short, 50.0).header.station == ["NO 00042"] * 18  # always five digits
     assert frame.header.channel == [
         "f", "df", "420_Ba1_U_L1", "420_Ba1_I_L1", "420_Ba1_U_L1", "420_Ba1_I_L1",
         "f", "df", "420_Ba1_U_L2", "420_Ba1_I_L2", "420_Ba1_U_L2", "420_Ba1_I_L2",

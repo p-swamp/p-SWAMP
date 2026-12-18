@@ -141,7 +141,7 @@ class _Layouts:
         count = record.len
         # One slice per column kind (they run in C) over names built once per row, instead of a Python
         # step for each of the six labels of each row.
-        names = [f"{country} {pmu}" for country, pmu in zip(record.country, record.pmu)]
+        names = [f"{country} {pmu:05d}" for country, pmu in zip(record.country, record.pmu)]
         voltages = [f"{kv}_{peer}_U_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
         currents = [f"{kv}_{peer}_I_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
 

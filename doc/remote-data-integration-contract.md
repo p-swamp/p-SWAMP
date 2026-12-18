@@ -209,7 +209,8 @@ one station with three phases:
   many entries; a record where one differs fails the stream.
 - `msg.country` and `msg.pmu` together are the station ID, `"<country> <pmu>"`
   (`"NO 12345"`), matching the IDs in coverage and the `stations` query filter.
-  `country` is a two-letter code.
+  `country` is a two-letter code. `pmu` is a number, and the client writes it as
+  five digits, so `42` is `"NO 00042"`: coverage and the filter use that form too.
 - `msg.freq` and `msg.rocof` are the station's frequency (Hz) and rate of change
   of frequency (Hz/s), repeated on every row of the same station.
 - `msg.peer` is the code of the other end of the feed (`Ba1`), and `msg.kv_feed`
