@@ -301,10 +301,10 @@ async def test_a_repository_a_script_hands_over_is_simulated_and_its_edits_follo
     from lazycim import CIMRepository
     from lazycim.demo import CIM100
 
-    from pswamp_core.cim import LocalStore, Store
+    from pswamp_core.cim import DevStore, LocalStore
     from pswamp_core.cim.grid import NAMESPACE_ALIASES
 
-    theirs = Store(SETTINGS, LocalStore("theirs"))
+    theirs = DevStore(SETTINGS, LocalStore("theirs"))
     theirs.fill()
     theirs.backend.update("DROP SILENT GRAPH <urn:pswamp:meta>")
 
