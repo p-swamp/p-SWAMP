@@ -63,7 +63,7 @@ stacked on step 1. What they settled is below.
   `GET /api/islanding/alarms/history?start&end`, a pydantic reply, in the
   contract.
 
-**5. The shell's past time.** In progress (on `feat/adr-019-grid-monitor-records`).
+**5. The shell's past time.** Done, to be tried (begun on `feat/adr-019-grid-monitor-records`); CI's e2e job records frames, so the spec for it runs there.
 - **Done, to be tried: the frames endpoint.** `GET /api/time-window/history?start&end&channels&points`
   reads the pipeline's source `frames` (a recorder fed by `rtsim`, opt-in in
   `docker-compose.recording.yml`; 404 without it). Channels are asked for by a
@@ -91,8 +91,9 @@ stacked on step 1. What they settled is below.
   `at`, the outage log of the hour before, the oscillation results of the
   10 minutes before; phasors are the last frame of `frames`, coloured by the
   islands then. The alarm list and the module statuses stay live. Each read
-  folds from scratch per playhead: cheap at these lookbacks, worth measuring
-  on Nordic44's results.
+  folds from scratch per playhead; measured on Nordic44 below, and the
+  oscillations read only what the folds keep: the last mode bank result and
+  the N4SID estimates of its horizon.
 - **Done, to be tried: the slider.** Under the time bar: a range input over
   the open alarm's span, from a minute before its start to a minute after its
   end (an open alarm: to now, growing), or with no alarm open ten
@@ -117,9 +118,88 @@ stacked on step 1. What they settled is below.
   gap. Once the alarm is over the window settles a minute past its end. With
   no `frames` recorder the chart says so and shows the live 30 s. The
   playhead stays for the detail: "Show details".
-- **Open, from trying it:** reading the past at Nordic44's size is
-  unmeasured; the client has no Playwright spec for the past yet (CI's stack
-  records no frames).
+- **Done: reading the past, measured at Nordic44's size** (486 columns, 43
+  frequencies; 14 frame segments of up to 470 MB and 29 result segments, from
+  `docker-compose.recording.yml`; median of three warm reads, an hour's reads
+  over a recorded 40 minutes; bytes on the wire gzipped):
+
+  | Read | Before | After | Reply, wire |
+  |---|---|---|---|
+  | slider band, 15 min, 43 f, 600 points | 1390 ms | 250 ms | 507 KB, 120 KB |
+  | slider band, 1 h, 43 f, 600 points | 1980 ms | 460 ms | 288 KB, 70 KB |
+  | alarm window, 1 h, 8 f, 2000 points | 870 ms | 260 ms | 134 KB, 34 KB |
+  | alarm window, 1 h, 43 f, 2000 points | 1760 ms | 350 ms | 675 KB, 165 KB |
+  | playhead window, 30 s, 43 f, full rate | 680 ms | 100 ms | 646 KB, 136 KB |
+  | `islanding/past` | 1100 ms | 80 ms | 1 KB |
+  | `line-outage/past` (an hour of 5 Hz results) | 910 ms | 180 ms | 1 KB |
+  | `oscillations/past` | 3040 ms | 190 ms | 16 KB, 4 KB |
+  | `phasors/past` | 1440 ms | 190 ms | 4 KB |
+
+  What was slow, and what changed:
+  - **Every read opened every segment** (~14 ms each), `read_envelope` twice,
+    whatever its window: the floor was ~650 ms. The store now keeps an index
+    of each segment (each table's first and last instant, the layouts), read
+    once per version of its file (modification time and size) and shared by
+    every reader of the folder, since `history_source` builds a reader per
+    request. A read opens only the segments its window overlaps, once. The
+    newest is asked whenever the window reaches past its first instant, since
+    it may have grown since it was indexed.
+  - **The thinned query picked each value out of `vals` four times** (`min`
+    and `max`, each `FILTER (WHERE NOT isnan(...))`): an hour of 43
+    frequencies took 900 ms in DuckDB. Each column is now picked once in a
+    subquery, a NaN as NULL: 170 ms. The floor is reading the arrays (one
+    column alone: 115 ms).
+  - **Decoding a result went through `typing` for every value** of every row
+    (2 million `get_origin` calls for ten minutes of mode bank results). Each
+    field's decoder is now made once per codec, and a number, or a list or a
+    struct of numbers, is handed to pydantic as DuckDB gives it.
+  - **The oscillations folded ten minutes of results**, of which the fold
+    keeps the last mode bank result and the estimates of its horizon. It now
+    reads those: the bank's last result of the 30 s before (else of the ten
+    minutes), then the estimates of its horizon plus 30 s.
+  - **Replies were not compressed.** `server.py` adds `GZipMiddleware` above
+    4 KiB, at level 5 (Starlette's 9 took 110 ms on a 520 KB reply, for 2 %
+    less than level 5's 6 ms). The sockets are not touched.
+
+  A growing slider span (an open alarm) reads its band again every 10 s:
+  about 120 KB each on Nordic44 at its widest, which is acceptable; folding
+  the band across channels on the server would make it a fortieth of that,
+  if it ever matters.
+- **Done: a Playwright spec for the past** (`e2e/grid-monitor-past.spec.ts`):
+  `?time=past&at=` and the frequency dock reading the recording, the time
+  bar's steps and back to live, the slider's band and its keyboard and
+  pointer moves, the islanding dashboard and the phasors at a past time, and
+  an open alarm's traces (recorded, then live) and "Show details" (on the
+  sample grid, which it splits). It skips every test without a `frames`
+  recorder. Run it with the overlay: `E2E_RECORDING=1 uv run pswamp test
+  playwright` (below). It found that "Show
+  details" on an alarm raised less than 20 s ago put the playhead in the
+  future; it is now never past now.
+- **Done: CI's e2e job records**, so the spec runs there. The job's stack is
+  started by `e2e/playwright.config.ts` (`webServer`), and `E2E_RECORDING=1`
+  there adds `-f docker-compose.recording.yml` to its `docker compose up
+  --build`; the `playwright-e2e` job sets it beside `PSWAMP_CIM_PATH`. The
+  overlay now keeps compose's remote history among the
+  grid monitor's sources (it dropped it, which would have skipped
+  `grid-monitor-replay.spec.ts`), and its named volume is the runner's,
+  thrown away with it. The cost is the recorders' disk writes in the job, and
+  on a stack just started up to 40 s for the spec, which waits until a whole
+  window is recorded.
+- **Done: the alarm history has a view.** The Alarms dock has a History
+  toggle (hidden on a replay, whose alarms are not recorded): the alarms of
+  `GET /api/islanding/alarms/history`, a week at a time ("A week older"),
+  dated in the viewer's time, read-only. Opening one is `?alarm=<uuid>` as
+  ever: `IslandingData`'s `alarmOf` looks in the live list, then in the
+  history (read when an open uuid is in neither), and a recorded alarm's
+  details hide acknowledge, silence and annotate. The read lives in
+  `islanding/useAlarmHistory.ts`, the lookup in `findAlarm.ts` (unit
+  tested); `e2e/grid-monitor.spec.ts` opens a recorded alarm.
+- **Found on the way: compose and k8s dropped `records` and `results`.**
+  Their `GRID_MONITOR_SOURCES` replaced the file's sources with `rtsim` and
+  `remote` alone, so the alarm list survived nothing and the history
+  answered 404. Both now name every source of the file, and
+  `test_pipeline_files.py` holds every deployment to it. The player does not
+  offer a recorder that keeps no frames (`SourceModule.switchable`).
 - `MonitorTime` gets `past`. The providers read a window from the recorder (the
   recent tier) or a history source (frames). This side gives one endpoint per
   provider that takes `start`/`end`.
@@ -199,7 +279,7 @@ by cherry-pick. Beyond the steps above:
   both (`pswamp_web__wire__AlarmEvent`), and the client used neither. The
   contract merge ignores a `"default": null` that FastAPI leaves out of a
   reply's schema and pydantic writes in the socket's.
-- **Not in it:** `origin`, the shell's past time, any client change.
+- **Not in it:** `origin`, the shell's past time. (The client view came later; see step 5.)
 
 ## Alignment with the GUI
 
