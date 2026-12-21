@@ -28,6 +28,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import RedirectResponse
@@ -231,6 +232,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Replies over 4 KiB are compressed when the browser accepts it: a past window
+# (GET /api/time-window/history) is mostly digits, and Nordic44's frequencies over
+# the slider's span are ~500 KB, ~120 KB gzipped; the built client shrinks alike.
+# HTTP only: the sockets pass through it untouched. Level 5, not Starlette's 9:
+# within 2 % of its size at a twentieth of its time (6 ms against 110 ms for that
+# reply).
+app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=5)
 
 
 @app.get("/healthz", operation_id="healthz")
