@@ -118,13 +118,19 @@ Layout = tuple[list[str], list[str], list[str], list[str]]
 #: one of the timestamp before (so a worker sends the labels once, not with every frame).
 Columns = tuple[datetime, list[float | None], Layout | None]
 
-#: Columns each phasor row contributes: f, df, V_Magnitude, I_Magnitude, V_Angle, I_Angle.
-_PER_ROW = 6
+#: Columns each phasor row contributes: f, df, then the magnitude and the angle of its phasor.
+_PER_ROW = 4
+
+#: What a row's magnitude and angle are, and the magnitude's unit, by the row's ``voltage``.
+_MEASUREMENTS = {
+    True: ("V_Magnitude", "V_Angle", "kV"),
+    False: ("I_Magnitude", "I_Angle", "A"),
+}
 
 
 class _Layouts:
     """What a stream's phasor rows are, kept from record to record. The labels of the columns follow
-    from who and what each row is (country, PMU, peer, voltage level, phase), which hardly ever
+    from who and what each row is (PMU, phasor, voltage or current), which hardly ever
     changes, so they are built when it does, and ``rows_for`` says ``None`` for every record in
     between. Building them is most of what mapping a record costs, and the labels are most of a
     frame's bytes."""
@@ -133,31 +139,35 @@ class _Layouts:
         self._identity: tuple | None = None
 
     def rows_for(self, record: _PhasorsDataLike) -> Layout | None:
-        identity = (record.country, record.pmu, record.peer, record.kv_feed, record.phase)
+        identity = (record.station, record.phasor, record.voltage)
         if identity == self._identity:
             return None
 
         self._identity = identity
         count = record.len
         # One slice per column kind (they run in C) over names built once per row, instead of a Python
-        # step for each of the six labels of each row.
-        names = [f"{country} {pmu:05d}" for country, pmu in zip(record.country, record.pmu)]
-        voltages = [f"{kv}_{peer}_U_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
-        currents = [f"{kv}_{peer}_I_L{phase}" for kv, peer, phase in zip(record.kv_feed, record.peer, record.phase)]
+        # step for each of the four labels of each row.
+        magnitudes, angles, units = zip(*(_MEASUREMENTS[voltage] for voltage in record.voltage)) if count else ((), (), ())
 
         stations = [""] * (_PER_ROW * count)
         for column in range(_PER_ROW):
-            stations[column::_PER_ROW] = names
+            stations[column::_PER_ROW] = record.station
         channels = [""] * (_PER_ROW * count)
         channels[0::_PER_ROW] = ["f" ] * count
         channels[1::_PER_ROW] = ["df"] * count
-        channels[2::_PER_ROW] = voltages
-        channels[3::_PER_ROW] = currents
-        channels[4::_PER_ROW] = voltages
-        channels[5::_PER_ROW] = currents
-        measurements = ["f" , "df"  , "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle"] * count
-        units        = ["Hz", "Hz/s", "kV"         , "A"          , "deg"    , "deg"    ] * count
-        return stations, channels, measurements, units
+        channels[2::_PER_ROW] = record.phasor
+        channels[3::_PER_ROW] = record.phasor
+        measurements = [""] * (_PER_ROW * count)
+        measurements[0::_PER_ROW] = ["f" ] * count
+        measurements[1::_PER_ROW] = ["df"] * count
+        measurements[2::_PER_ROW] = magnitudes
+        measurements[3::_PER_ROW] = angles
+        unit_labels = [""] * (_PER_ROW * count)
+        unit_labels[0::_PER_ROW] = ["Hz"  ] * count
+        unit_labels[1::_PER_ROW] = ["Hz/s"] * count
+        unit_labels[2::_PER_ROW] = units
+        unit_labels[3::_PER_ROW] = ["deg" ] * count
+        return stations, channels, measurements, unit_labels
 
 
 def _header(layout: Layout, rate: float) -> PmuHeader:
@@ -459,17 +469,13 @@ class RemoteHistory(Playable, SourceModule):
         """A record as its time, its values and, when it is new, its layout."""
         count = record.len
         fields = (
-            record.country,
-            record.pmu,
+            record.station,
+            record.phasor,
+            record.voltage,
             record.freq,
             record.rocof,
-            record.peer,
-            record.kv_feed,
-            record.phase,
-            record.v_mag,
-            record.i_mag,
-            record.v_ang,
-            record.i_ang,
+            record.mag,
+            record.ang,
         )
         if any(len(values) != count for values in fields):
             raise RuntimeError(
@@ -477,15 +483,13 @@ class RemoteHistory(Playable, SourceModule):
                 "but its fields have different lengths"
             )
 
-        # Each row is f, df, V_Magnitude, I_Magnitude, V_Angle, I_Angle: the arrays are interleaved
+        # Each row is f, df, then its magnitude and angle: the arrays are interleaved
         # by slices, which run in C, where a loop over the rows is a Python step for each value.
         values: list[float | None] = [0.0] * (_PER_ROW * count)
         values[0::_PER_ROW] = record.freq
         values[1::_PER_ROW] = record.rocof
-        values[2::_PER_ROW] = [volts / 1_000.0 for volts in record.v_mag]  # V to kV
-        values[3::_PER_ROW] = record.i_mag
-        values[4::_PER_ROW] = record.v_ang
-        values[5::_PER_ROW] = record.i_ang
+        values[2::_PER_ROW] = [mag / 1_000.0 if voltage else mag for voltage, mag in zip(record.voltage, record.mag)]  # V to kV
+        values[3::_PER_ROW] = record.ang
         return ensure_utc(record.ts), values, layouts.rows_for(record)
 
 

@@ -104,8 +104,8 @@ _COLUMN_ADAPTERS = {name: TypeAdapter(PhasorsData.model_fields[name].annotation)
 class RecordTable:
     """Pre-built record lines, so that a frame costs no model.
 
-    Building a record (``PhasorsResponse.test_record``: a sine per value, 11 columns of
-    three rows per station) is what bounded the stub with many stations at 50 Hz. Each
+    Building a record (``PhasorsResponse.test_record``: a sine per value, 7 columns of
+    six rows per station) is what bounded the stub with many stations at 50 Hz. Each
     station's columns are rendered once per row, as the JSON of their items; a line
     splices in what differs per frame: ``mRID``, ``ts``, ``seq``, the frame's timestamp
     and the stations' items joined column by column. ``RecordTable.line`` equals

@@ -169,8 +169,9 @@ service says which it sent in `Content-Type`; the client reads what it is given:
 ## The record
 
 A `timestamp` record holds every phasor of every station at one instant, as
-parallel arrays: index `i` of each array describes the same phasor row. Here,
-one station with three phases:
+parallel arrays: index `i` of each array describes the same phasor row, one
+voltage or one current of one phase. Here, the voltage and the current of one
+phase of one station:
 
 ```json
 {
@@ -181,18 +182,14 @@ one station with three phases:
   "kind": "timestamp",
   "msg" : {
     "ts"     : "2026-01-01T00:00:01.05Z",
-    "len"    : 3,
-    "country": ["NO"     , "NO"     , "NO"     ],
-    "pmu"    : [12345    , 12345    , 12345    ],
-    "peer"   : ["Ba1"    , "Ba1"    , "Ba1"    ],
-    "kv_feed": [420      , 420      , 420      ],
-    "phase"  : [1        , 2        , 3        ],
-    "freq"   : [    50.00,     50.00,     50.00],
-    "rocof"  : [     0.01,      0.01,      0.01],
-    "v_mag"  : [226382.95, 226382.95, 226382.95],
-    "i_mag"  : [     0.94,      0.94,      0.94],
-    "v_ang"  : [   -85.67,    154.33,     34.33],
-    "i_ang"  : [   -85.67,    154.33,     34.33]
+    "len"    : 2,
+    "station": ["NO 12345"    , "NO 12345"    ],
+    "phasor" : ["420_Ba1_U_L1", "420_Ba1_I_L1"],
+    "voltage": [true          , false         ],
+    "freq"   : [    50.00     ,     50.00     ],
+    "rocof"  : [     0.01     ,      0.01     ],
+    "mag"    : [226382.95     ,      0.94     ],
+    "ang"    : [   -85.67     ,    -85.67     ]
   }
 }
 ```
@@ -207,29 +204,26 @@ one station with three phases:
 - `msg.ts` is the timestamp of all the rows of the record.
 - `msg.len` is the number of phasor rows. Every array below has exactly this
   many entries; a record where one differs fails the stream.
-- `msg.country` and `msg.pmu` together are the station ID, `"<country> <pmu>"`
-  (`"NO 12345"`), matching the IDs in coverage and the `stations` query filter.
-  `country` is a two-letter code. `pmu` is a number, and the client writes it as
-  five digits, so `42` is `"NO 00042"`: coverage and the filter use that form too.
+- `msg.station` is the station ID, `"<country> <number>"` (`"NO 12345"`), the same
+  string as the IDs in coverage and the `stations` query filter.
+- `msg.phasor` is the label of the row's phasor: the nominal voltage of the feed
+  in kV (420, 300, 132, ...), the code of the other end of the feed (`Ba1`), `U` or
+  `I`, and the phase (`L1`, `L2` or `L3`), joined by underscores: `420_Ba1_U_L1`.
+- `msg.voltage` is `true` for a voltage and `false` for a current.
 - `msg.freq` and `msg.rocof` are the station's frequency (Hz) and rate of change
   of frequency (Hz/s), repeated on every row of the same station.
-- `msg.peer` is the code of the other end of the feed (`Ba1`), and `msg.kv_feed`
-  its nominal voltage in kV (420, 300, 132, ...).
-- `msg.phase` is `1`, `2` or `3`.
-- `msg.v_mag` and `msg.i_mag` are the voltage (volts, phase to neutral) and the
-  current (amps) of the row.
-- `msg.v_ang` and `msg.i_ang` are their phase angles, in degrees, between -180
-  and 180.
-- No value is `null`: the arrays hold numbers only, and a message with a `null`
+- `msg.mag` is the magnitude of the row's phasor: volts, phase to neutral, for a
+  voltage; amps for a current.
+- `msg.ang` is its phase angle, in degrees, between -180 and 180.
+- No value is `null`: the arrays hold numbers and strings only, and a message with a `null`
   in one fails the stream.
 - The remote schema is `PhasorsResponse` in `pswamp_models.remote_data`;
   it is not the downstream `PmuFrame` schema. The backend builds one frame per
-  record and one group of six columns per phasor row, labelled with the row's
-  station ID: `f` and `df` (Hz, Hz/s), `V_Magnitude` (kV, converted from volts),
-  `I_Magnitude` (A), `V_Angle` and `I_Angle` (degrees). The columns of a row
-  have the channel names `f`, `df`, and `<kv_feed>_<peer>_U_L<phase>` and
-  `<kv_feed>_<peer>_I_L<phase>` for the voltage and the current
-  (`420_Ba1_U_L1`).
+  record and one group of four columns per phasor row, labelled with the row's
+  station ID: `f` and `df` (Hz, Hz/s), then `V_Magnitude` (kV, converted from volts)
+  and `V_Angle` (degrees) for a voltage, `I_Magnitude` (A) and `I_Angle` (degrees)
+  for a current. The columns of a row have the channel names `f`, `df`, and, for
+  the magnitude and the angle, the row's `phasor` (`420_Ba1_U_L1`).
   Its stable stream ID is the configured source instance name.
 
 ## The client

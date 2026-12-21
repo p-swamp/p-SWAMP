@@ -397,10 +397,11 @@ async def test_the_stub_sends_a_page_and_its_end():
     assert [r.kind for r in results] == ["timestamp"] * 5 + ["end"] and results[-1].msg.count == 5
     assert response.headers["content-type"] == "application/x-ndjson"
     assert [r.msg.ts for r in results[:-1]] == [FRAMES[i].timestamp for i in range(5)]
-    first = results[0].msg  # one record holds every station: three phase rows each
-    assert first.len == 6
-    assert [f"{country} {pmu}" for country, pmu in zip(first.country, first.pmu)] == ["NO 12345"] * 3 + ["NO 54321"] * 3
-    assert first.phase == [1, 2, 3] * 2
+    first = results[0].msg  # one record holds every station: a voltage and a current row for each of three phases
+    assert first.len == 12
+    assert first.station == ["NO 12345"] * 6 + ["NO 54321"] * 6
+    assert first.voltage == [True, False] * 6
+    assert first.phasor[:6] == ["420_Ba1_U_L1", "420_Ba1_I_L1", "420_Ba1_U_L2", "420_Ba1_I_L2", "420_Ba1_U_L3", "420_Ba1_I_L3"]
 
 
 async def test_the_stub_yields_one_chunk_per_timestamp():
@@ -420,8 +421,8 @@ async def test_the_stub_yields_one_chunk_per_timestamp():
         FRAMES[0].timestamp, FRAMES[1].timestamp,
     ]
     for row in records:
-        stations = [f"{country} {pmu}" for country, pmu in zip(row["msg"]["country"], row["msg"]["pmu"])]
-        assert stations == ["NO 12345"] * 3 + ["NO 20000"] * 3 + ["NO 54321"] * 3
+        stations = row["msg"]["station"]
+        assert stations == ["NO 12345"] * 6 + ["NO 20000"] * 6 + ["NO 54321"] * 6
     assert [row["seq"] for row in records] == [1, 2]
     end = json.loads(chunks[-1])
     assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 3, 2)
@@ -490,15 +491,16 @@ async def test_a_timestamp_record_becomes_one_frame():
     frames = [f async for f in over(create_app(Served("served")), page=1).aread()]
     assert [f.timestamp for f in frames] == [f.timestamp for f in FRAMES]
     assert all(f.header.stations == ["NO 12345", "NO 54321"] for f in frames)
-    assert all(f.header.data_rate == 50.0 and f.header.n_columns == 36 for f in frames)  # 2 stations x 3 phases x 6
+    assert all(f.header.data_rate == 50.0 and f.header.n_columns == 48 for f in frames)  # 2 stations x 6 phasors x 4
     first = PhasorsResponse.test_record("q", T0, 1, ["NO 12345", "NO 54321"]).msg
-    assert frames[0].values[:6] == pytest.approx(
-        [first.freq[0], first.rocof[0], first.v_mag[0] / 1000, first.i_mag[0], first.v_ang[0], first.i_ang[0]]
+    assert frames[0].values[:8] == pytest.approx(
+        [first.freq[0], first.rocof[0], first.mag[0] / 1000, first.ang[0], first.freq[1], first.rocof[1], first.mag[1], first.ang[1]]
     )
-    assert frames[0].header.measurement[:6] == ["f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle"]
-    assert frames[0].header.units[:6] == ["Hz", "Hz/s", "kV", "A", "deg", "deg"]
-    assert frames[0].header.channel[2:4] == ["420_Ba1_U_L1", "420_Ba1_I_L1"]
-    assert frames[0].header.station[:18] == ["NO 12345"] * 18 and frames[0].header.station[18:] == ["NO 54321"] * 18
+    assert frames[0].header.measurement[:8] == ["f", "df", "V_Magnitude", "V_Angle", "f", "df", "I_Magnitude", "I_Angle"]
+    assert frames[0].header.units[:8] == ["Hz", "Hz/s", "kV", "deg", "Hz", "Hz/s", "A", "deg"]
+    assert frames[0].header.channel[2:4] == ["420_Ba1_U_L1", "420_Ba1_U_L1"]
+    assert frames[0].header.channel[6:8] == ["420_Ba1_I_L1", "420_Ba1_I_L1"]
+    assert frames[0].header.station[:24] == ["NO 12345"] * 24 and frames[0].header.station[24:] == ["NO 54321"] * 24
 
 
 def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
@@ -506,44 +508,36 @@ def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
 
     record = PhasorsData(
         ts=T0,
-        len=3,
-        country=["NO"] * 3,
-        pmu=[12345] * 3,
-        freq=[50.0] * 3,
-        rocof=[0.01] * 3,
-        peer=["Ba1"] * 3,
-        kv_feed=[420] * 3,
-        phase=[1, 2, 3],
-        v_mag=[240_000.0, 241_000.0, 242_000.0],
-        i_mag=[12.0, 13.0, 14.0],
-        v_ang=[-80.0, 160.0, 40.0],
-        i_ang=[-70.0, 170.0, 50.0],
+        len=2,
+        station=["NO 12345"] * 2,
+        phasor=["420_Ba1_U_L1", "420_Ba1_I_L1"],
+        voltage=[True, False],
+        freq=[50.0] * 2,
+        rocof=[0.01] * 2,
+        mag=[240_000.0, 12.0],
+        ang=[-80.0, -70.0],
     )
 
     frame = RemoteHistory(url="u")._frame(record, 50.0)
 
-    assert frame.header.station == ["NO 12345"] * 18
-    short = record.model_copy(update={"pmu": [42] * 3})
-    assert RemoteHistory(url="u")._frame(short, 50.0).header.station == ["NO 00042"] * 18  # always five digits
+    assert frame.header.station == ["NO 12345"] * 8
+    other = record.model_copy(update={"station": ["NO 00042"] * 2})
+    assert RemoteHistory(url="u")._frame(other, 50.0).header.station == ["NO 00042"] * 8  # the id as the service wrote it
     assert frame.header.channel == [
-        "f", "df", "420_Ba1_U_L1", "420_Ba1_I_L1", "420_Ba1_U_L1", "420_Ba1_I_L1",
-        "f", "df", "420_Ba1_U_L2", "420_Ba1_I_L2", "420_Ba1_U_L2", "420_Ba1_I_L2",
-        "f", "df", "420_Ba1_U_L3", "420_Ba1_I_L3", "420_Ba1_U_L3", "420_Ba1_I_L3",
+        "f", "df", "420_Ba1_U_L1", "420_Ba1_U_L1",
+        "f", "df", "420_Ba1_I_L1", "420_Ba1_I_L1",
     ]
     assert frame.header.measurement == [
-        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
-        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
-        "f", "df", "V_Magnitude", "I_Magnitude", "V_Angle", "I_Angle",
+        "f", "df", "V_Magnitude", "V_Angle",
+        "f", "df", "I_Magnitude", "I_Angle",
     ]
     assert frame.header.units == [
-        "Hz", "Hz/s", "kV", "A", "deg", "deg",
-        "Hz", "Hz/s", "kV", "A", "deg", "deg",
-        "Hz", "Hz/s", "kV", "A", "deg", "deg",
+        "Hz", "Hz/s", "kV", "deg",
+        "Hz", "Hz/s", "A", "deg",
     ]
     assert frame.values == [
-        50.0, 0.01, 240.0, 12.0, -80.0, -70.0,
-        50.0, 0.01, 241.0, 13.0, 160.0, 170.0,
-        50.0, 0.01, 242.0, 14.0, 40.0, 50.0,
+        50.0, 0.01, 240.0, -80.0,
+        50.0, 0.01, 12.0, -70.0,
     ]
 
 
@@ -559,11 +553,15 @@ def test_the_layout_comes_with_the_first_record_and_again_only_when_the_rows_cha
     joined = PhasorsResponse.test_record("q", T0 + timedelta(milliseconds=40), 3, ["NO 12345", "NO 54321"]).msg
 
     _, values, layout = source._columns(first, layouts)
-    assert layout is not None and len(values) == len(layout[0]) == 18
+    assert layout is not None and len(values) == len(layout[0]) == 24
     assert source._columns(later, layouts)[2] is None  # the same rows, new values: no layout
     _, values, layout = source._columns(joined, layouts)
-    assert layout is not None and len(values) == len(layout[0]) == 36  # a station joined
+    assert layout is not None and len(values) == len(layout[0]) == 48  # a station joined
     assert source._columns(joined, layouts)[2] is None
+
+    renamed = joined.model_copy(update={"phasor": ["x"] + joined.phasor[1:]})
+    _, _, layout = source._columns(renamed, layouts)
+    assert layout is not None and layout[1][2] == "x"  # the same rows under another label
 
 
 async def test_one_header_serves_every_frame_of_a_layout():
@@ -578,17 +576,13 @@ def test_timestamp_phasor_arrays_must_match_declared_length():
     record = PhasorsData(
         ts=T0,
         len=1,
-        country=[],
-        pmu=[],
+        station=[],
+        phasor=[],
+        voltage=[],
         freq=[],
         rocof=[],
-        peer=[],
-        kv_feed=[],
-        phase=[],
-        v_mag=[],
-        i_mag=[],
-        v_ang=[],
-        i_ang=[],
+        mag=[],
+        ang=[],
     )
 
     with pytest.raises(RuntimeError, match="declares 1 phasors"):
@@ -783,7 +777,7 @@ async def test_the_stub_streams_length_prefixed_msgpack_when_asked():
     decoded = [msgspec.msgpack.decode(message) for message in messages]
     assert [m["kind"] for m in decoded] == ["timestamp"] * 3 + ["end"]
     assert [m["msg"]["ts"] for m in decoded[:3]] == [FRAMES[i].timestamp for i in range(3)]
-    assert decoded[0]["msg"]["len"] == 6 and decoded[-1]["msg"]["count"] == 3
+    assert decoded[0]["msg"]["len"] == 12 and decoded[-1]["msg"]["count"] == 3
 
 
 class TestRemoteHistoryAsNdjson(SourceConformance):
