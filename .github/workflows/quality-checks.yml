@@ -15,8 +15,9 @@
 #   playwright-e2e    — provisional browser tests
 #   windows-checks    — `pswamp check` and `pswamp test server` on Windows, so the
 #                       CLI's "works natively on Windows" promise is enforced
-#   load-test         — `pswamp test load` at 1 client on the compose
-#                       stack; starts at once, beside the other jobs
+#   load-test         — `pswamp test load --bisect 1..32` on the compose stack:
+#                       the capacity, failing below LOAD_TEST_MIN_CLIENTS;
+#                       starts at once, beside the other jobs
 
 # Making these block a merge is a repo setting: Settings → Branches → protection
 # for main → "Require status checks to pass", selecting the four JOB names above.
@@ -271,16 +272,22 @@ jobs:
   # --- Load test ----------------------------------------------------------------
   #
   # The PMU test streamer under load on the compose stack (server, Kafka, both
-  # workers, the remote data stub): 1 client, its own run on the remote history,
-  # against the thresholds of `uv run pswamp test load --help`. The table goes to the job summary, every client's numbers to
-  # the load-test artifact. Starts at once, beside the other jobs: each has a
-  # runner of its own, so they do not load it. NOT a required check: add it to
-  # branch protection once it has proven stable on these runners.
+  # workers, the remote data stub): each client its own run on the remote history,
+  # against the thresholds of `uv run pswamp test load --help`. It bisects 1..32
+  # clients for the capacity (the most that pass every threshold) and fails when that
+  # is below LOAD_TEST_MIN_CLIENTS. The capacity is an annotation on the run and heads
+  # the job summary; every client's numbers go to the load-test artifact. Starts at
+  # once, beside the other jobs: each has a runner of its own, so they do not load it.
+  # NOT a required check: add it to branch protection once it has proven stable here.
   load-test:
-    timeout-minutes: 30
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     env:
-      # The run cap, above the largest level, so each level is served whole.
+      # THE GATE: the job fails when fewer concurrent clients than this pass every
+      # threshold. Raise it as the performance work lands; never lower it to make a
+      # run pass.
+      LOAD_TEST_MIN_CLIENTS: "1"
+      # The run cap, the top of the search, so each level is served whole.
       PMU_TEST_STREAMER_MAX_RUNS: "32"
       # No PSWAMP_CIM_PATH, unlike the other jobs: the live grid runs on Nordic44 (LazyCIM
       # downloads it when the server starts), so its cost on the server is part of what is measured.
@@ -311,13 +318,13 @@ jobs:
       - name: Start the compose stack
         run: docker compose up -d --no-build --wait
 
-      # --url: test this stack, don't manage its lifecycle.
-      # TODO: 1 client only for now; raise it to 1,2,4 soon, once a bit more of the
-      # performance cleanup is done. At 1,2,4 (bcc92c2, run 49539110929) 1 client
-      # passed, while 2 and 4 fell short on frame rate, pace and /healthz p99
-      # (~590 ms), with the server process past one core.
-      - name: Load test, 1 client
-        run: uv run pswamp test load --url http://127.0.0.1:8000 --clients 1 --steady 30 --json load-test.json
+      # --url: test this stack, don't manage its lifecycle. A level that fails is run
+      # once more and counts only if it fails again; levels above the capacity failing
+      # do not fail the job, only the capacity falling below the gate does.
+      - name: Load test, capacity in 1..32 clients, at least ${{ env.LOAD_TEST_MIN_CLIENTS }} required
+        run: >-
+          uv run pswamp test load --url http://127.0.0.1:8000 --bisect 1..32
+          --min-clients "$LOAD_TEST_MIN_CLIENTS" --steady 30 --json load-test.json
 
       - name: Logs
         if: always()

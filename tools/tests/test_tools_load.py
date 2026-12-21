@@ -1,8 +1,9 @@
 """`pswamp test load`: its levels, its thresholds and its stats parsing, with no server."""
 
 import pytest
+from typer.testing import CliRunner
 
-from pswamp_tools import load
+from pswamp_tools import load, main
 
 
 def passing(**changes) -> dict:
@@ -146,3 +147,101 @@ def test_the_job_summary_carries_the_warm_up_notes():
     level = {"summary": passing(), "containers": {}, "checks": []}
     assert "Warm-up" not in load.markdown([level], [])
     assert "- not started after 180 s" in load.markdown([level], [], ["not started after 180 s: the grid"])
+
+
+# --- the search for the capacity ---------------------------------------------------------
+
+
+def prober(capacity: int, flaky: tuple[int, ...] = ()):
+    """A ``probe`` for a server that passes up to ``capacity`` clients, except that the first
+    probe of each count in ``flaky`` fails by chance; the counts probed, in order."""
+    probed: list[int] = []
+
+    def probe(count: int) -> bool:
+        probed.append(count)
+        if count in flaky and probed.count(count) == 1:
+            return False
+        return count <= capacity
+
+    return probe, probed
+
+
+def test_the_range_is_low_dot_dot_high():
+    assert load.parse_range("1..32") == (1, 32) and load.parse_range(" 4 .. 4 ") == (4, 4)
+    for bad in ("", "32", "1-32", "0..32", "8..4", "1..x", "..8"):
+        with pytest.raises(ValueError):
+            load.parse_range(bad)
+
+
+@pytest.mark.parametrize("capacity", [0, 1, 2, 3, 7, 16, 17, 31, 32])
+def test_the_search_finds_the_most_clients_that_pass(capacity):
+    probe, probed = prober(capacity)
+    found = load.find_capacity(1, 32, probe)
+    assert found == (capacity, capacity + 1 if capacity < 32 else None)
+    passed = [n for n in probed if n <= capacity]
+    assert len(set(passed)) == len(passed), "a passing level is run once"
+    assert all(probed.count(n) == 2 for n in probed if n > capacity), "a failing level is run twice"
+
+
+def test_the_search_bisects_from_the_middle():
+    probe, probed = prober(32)
+    load.find_capacity(1, 32, probe)
+    assert probed == [16, 24, 28, 30, 31, 32]
+
+
+def test_one_chance_failure_is_not_the_capacity():
+    probe, probed = prober(12, flaky=(2, 8))
+    assert load.find_capacity(1, 32, probe) == (12, 13)
+    assert probed.count(8) == 2
+
+
+def test_a_search_whose_bottom_fails_reports_below_it():
+    probe, _ = prober(2)
+    capacity = load.Capacity(4, 16, 4, *load.find_capacity(4, 16, probe))
+    assert (capacity.passing, capacity.failing, capacity.met) == (3, 4, False)
+    assert "4 client(s) already fail" in capacity.found() and "NOT met" in capacity.verdict()
+
+
+def test_the_capacity_against_the_gate():
+    assert load.Capacity(1, 32, 1, 3, 4).met and not load.Capacity(1, 32, 4, 3, 4).met
+    assert load.Capacity(1, 32, 1, 3, 4).found() == "3 concurrent client(s) pass every threshold; 4 fail"
+    assert load.Capacity(1, 32, 1, 0, 1).found().startswith("1 client(s) already fail")
+    assert load.Capacity(1, 32, 8, 32, None).found().startswith("at least 32 concurrent clients pass")
+    assert load.Capacity(1, 32, 1, 3, 4).short() == "capacity 3 concurrent client(s) (4 fail)"
+    assert load.Capacity(2, 32, 2, 1, 2).short() == "capacity below 2 concurrent client(s) (2 already fail)"
+    assert load.Capacity(1, 32, 1, 32, None).short().startswith("capacity at least 32 concurrent clients")
+
+
+def test_the_job_summary_puts_the_capacity_first():
+    level = {"summary": passing(), "containers": {}, "checks": [{"check": "x", "passed": True, "detail": ""}], "label": "8"}
+    failed_level = level | {"label": "9 again", "checks": [{"check": "no stalls", "passed": False, "detail": "3 stall(s)"}]}
+    assert load.level_name(failed_level | {"summary": passing(clients=9)}) == "9 clients (again)"
+    text = load.markdown([level, failed_level], ["9 clients (again): no stalls (3 stall(s))"], capacity=load.Capacity(1, 32, 4, 8, 9))
+    head = text.split("|", 1)[0]
+    assert "✅ Capacity: 8 concurrent client(s) pass every threshold; 9 fail" in head and "Required at least 4: met" in head
+    assert "| Clients | 8 | 9 again |" in text and "| Result | pass | FAIL |" in text
+    assert "❌" in load.markdown([level], [], capacity=load.Capacity(1, 32, 4, 2, 3))
+
+
+def test_the_search_options_reach_the_run(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(load, "load", lambda *args, **kwargs: seen.update(args=args, kwargs=kwargs) or 0)
+    result = CliRunner().invoke(main.app, ["test", "load", "--bisect", "1..32", "--min-clients", "2"])
+    assert result.exit_code == 0, result.output
+    assert seen["kwargs"]["search"] == (1, 32) and seen["kwargs"]["required"] == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--bisect", "1..32", "--clients", "4"],
+        ["--min-clients", "2"],
+        ["--bisect", "4..32", "--min-clients", "2"],
+        ["--bisect", "1..8", "--min-clients", "9"],
+        ["--bisect", "32..1"],
+    ],
+)
+def test_a_search_given_wrongly_is_refused_before_anything_starts(monkeypatch, argv):
+    monkeypatch.setattr(load, "load", lambda *args, **kwargs: pytest.fail("the run started"))
+    result = CliRunner().invoke(main.app, ["test", "load", *argv])
+    assert result.exit_code == 2, result.output

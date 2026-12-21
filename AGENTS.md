@@ -1591,6 +1591,7 @@ uv run pswamp test smoke | playwright   # the real container: wire-level smoke t
 uv run pswamp check-generators        # both generators, in a throwaway worktree: their output passes pswamp check, its tests and the docs build
 uv run pswamp docs serve|build        # the documentation site: live preview on :8001; strict build into site/, as CI does
 uv run pswamp test load [--clients 8,16] [--url …]   # N concurrent PMU test streamer clients on the remote history, against thresholds
+uv run pswamp test load --bisect 1..32 --min-clients 4   # the capacity: bisect for the most clients that pass; fail below 4
 uv run pswamp pipelines validate      # load and check every pipelines/*.toml (or the files given), as the server and workers do
 uv run pswamp modules list            # every installed module (pswamp.modules entry points): reads, emits, commands, distribution
 KAFKA_TEST_BOOTSTRAP_SERVERS=127.0.0.1:19092 uv run pswamp test server -k kafka   # the transport suite against the compose broker (docker compose up -d kafka)
@@ -1698,6 +1699,16 @@ until the CIM graph is loaded and the live grid is streaming, which the server
 does in the background after `/healthz` answers, then plays one client, so the
 server's start-up stays out of the first level. It runs on Nordic44, in CI too
 (no `PSWAMP_CIM_PATH`, unlike the other jobs), so the live grid's cost is measured.
+
+**`--bisect LOW..HIGH` searches for the capacity instead of running fixed levels**:
+the most clients that pass every threshold (`find_capacity` in `load.py`), with
+10 s to settle before each level. It assumes a level that passes passes at every
+count below it, so one chance failure (a `/healthz` spike) would put the capacity
+too low: a failing level is run once more and counts only if it fails again. The
+run passes when the capacity is at least `--min-clients` (default `LOW`), whatever
+the levels above it did, and ends with the capacity, the level that failed and
+why; under GitHub Actions also as an annotation and at the head of the job summary.
+That is CI's gate (below).
 
 Note the api-contract check is the one step that needs the **full server
 environment** rather than just the pinned linter, because it imports the FastAPI
@@ -1934,9 +1945,11 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   the server, Kafka and both workers), **`windows-checks`**, which runs
   `uv run pswamp check` and `uv run pswamp test server` on `windows-latest`, so
   that the CLI's Windows promise is enforced rather than hoped for, and
-  **`load-test`**, which runs `uv run pswamp test load --clients 1` on the
+  **`load-test`**, which runs `uv run pswamp test load --bisect 1..32` on the
   compose stack, starting at once beside the others (a runner of its own, so
-  it does not load theirs). None is
+  it does not load theirs), and fails when the capacity it finds is below the
+  job's `LOAD_TEST_MIN_CLIENTS` (1 for now): raise that as the performance work
+  lands, never lower it to make a run pass. None is
   yet a required check. Every job drives the repo through the `pswamp` CLI. The
   workflow publishes nothing. `dependency-review` checks only dependency changes
   between the pull request's base and head, using
