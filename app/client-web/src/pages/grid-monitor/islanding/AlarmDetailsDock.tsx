@@ -16,6 +16,13 @@ import { useOpenAlarm } from './useOpenAlarm'
 /** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
 const AFTER_START = 20
 
+/** Where "Show details" puts the playhead: `AFTER_START` past the alarm's start, but never past
+ *  now, which an alarm raised less than that ago would (and its window would end where nothing is
+ *  recorded yet). */
+function detailsAt(alarm: Alarm): number {
+  return Math.min(alarm.t_start + AFTER_START, Math.floor(Date.now() / 1000))
+}
+
 /**
  * One alarm, opened — the Qt main window's "Alarm details" dock, which sits
  * at the bottom of the window and holds an `AlarmHandlingDialogue`.
@@ -78,7 +85,7 @@ export function AlarmDetailsDock({
             size="xs"
             variant="outline"
             title="The alarm's start at full rate: the window the views analysed then"
-            onClick={() => setTime({ mode: 'past', at: alarm.t_start + AFTER_START })}
+            onClick={() => setTime({ mode: 'past', at: detailsAt(alarm) })}
           >
             <HistoryIcon />
             Show details
