@@ -2,6 +2,10 @@
 
 A connection is opened per call and closed again, so a reader never meets a
 writer's open file, in this process or another.
+
+What each segment holds (each table's first and last instant, the frames' layouts) is read once per
+version of its file and kept (``_INDEX``), so a read opens only the segments its window overlaps:
+opening a segment costs about as much as reading a few seconds of it, and a folder holds days of them.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from pathlib import Path
 
 import duckdb
 from pswamp_models.common import DataModel
-from pswamp_models.pmu import PmuFrame
+from pswamp_models.pmu import PmuFrame, PmuHeader
 
 from . import codecs
 from .codecs import Codec, Entry, FrameCodec, epoch_us
@@ -48,6 +52,35 @@ class Envelope:
     found: list[bool]
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _Index:
+    """What one version of a segment's file holds: each table's first and last ``ts``, and the frames' layouts by id."""
+
+    bounds: dict[str, tuple[datetime, datetime]]
+    layouts: dict[str, PmuHeader]
+
+
+#: Each segment's index, by its path, with the stamp (``_stamp``) of the file it was read from. Shared by every
+#: ``Store``, since a reader is often built per request: a closed segment never changes, so it is read once.
+_INDEX: dict[Path, tuple[tuple[int, int], _Index]] = {}
+_INDEX_LOCK = threading.Lock()
+
+
+def _stamp(path: Path) -> tuple[int, int]:
+    """What changes whenever a segment is written: its latest modification and its size, the write-ahead log's included."""
+    return max(_mtime(path), _mtime(path.with_name(path.name + ".wal"))), _size(path)
+
+
+def _overlaps(bounds: tuple[datetime, datetime] | None, start: datetime | None, end: datetime | None, open_ended: bool) -> bool:
+    """Whether a table with ``bounds`` may hold a ``ts`` with ``start <= ts < end``; ``open_ended``: it may grow past its last."""
+    if bounds is None:
+        return False
+    low, high = bounds
+    return (end is None or low < codecs.naive(end).replace(tzinfo=UTC)) and (
+        open_ended or start is None or high >= codecs.naive(start).replace(tzinfo=UTC)
+    )
 
 #: How often, at most, a store with an age limit looks for expired segments while it has nothing to write.
 AGE_SWEEP_SECONDS = 60.0
@@ -214,6 +247,52 @@ class Store:
     def segments(self) -> list[Path]:
         return sorted(self.folder.glob("*.duckdb"))
 
+    def _index(self, segment: Path) -> _Index | None:
+        """What ``segment`` holds, from ``_INDEX`` while its file is unchanged; ``None`` when it is gone or unreadable."""
+        stamp = _stamp(segment)
+        with _INDEX_LOCK:
+            held = _INDEX.get(segment)
+        if held is not None and held[0] == stamp:
+            return held[1]
+        con = self._open(segment)
+        if con is None:
+            return None
+        try:
+            tables = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
+            bounds: dict[str, tuple[datetime, datetime]] = {}
+            for table in sorted(t for t in tables if t == FrameCodec.table or t.startswith("t_")):
+                low, high = con.execute(f'SELECT min(ts), max(ts) FROM "{table}"').fetchone()
+                if low is not None:
+                    bounds[table] = (low.replace(tzinfo=UTC), high.replace(tzinfo=UTC))
+            layouts = FrameCodec().layouts(con) if "layouts" in tables else {}
+        except duckdb.Error:  # the writer is making its tables: read it again next time
+            logger.debug("recorder %s: cannot index segment %s yet", self.folder, segment.name, exc_info=True)
+            return _Index({}, {})
+        finally:
+            con.close()
+        index = _Index(bounds, layouts)
+        with _INDEX_LOCK:
+            _INDEX[segment] = (stamp, index)
+        return index
+
+    def _overlapping(
+        self, start: datetime | None, end: datetime | None, tables: Sequence[str]
+    ) -> Iterator[tuple[Path, _Index]]:
+        """The segments, in the order of their names, that hold one of ``tables`` with a ``ts`` in ``[start, end)``,
+        each with its index. The newest may still grow, so only its first instant is compared."""
+        segments = self.segments()
+        held = set(segments)
+        with _INDEX_LOCK:  # forget the segments swept since
+            for gone in [p for p in _INDEX if p.parent == self.folder and p not in held]:
+                del _INDEX[gone]
+        for n, segment in enumerate(segments):
+            index = self._index(segment)
+            if index is None:
+                continue
+            newest = n == len(segments) - 1
+            if any(_overlaps(index.bounds.get(table), start, end, newest) for table in tables):
+                yield segment, index
+
     def _open(self, segment: Path) -> duckdb.DuckDBPyConnection | None:
         """A connection to ``segment``, or ``None`` when it is gone (swept) or unreadable (logged, skipped)."""
         try:
@@ -229,7 +308,7 @@ class Store:
         codec = self.codecs.get(PmuFrame)
         if codec is None:
             return
-        for segment in self.segments():
+        for segment, _ in self._overlapping(start, end, [codec.table]):
             con = self._open(segment)
             if con is None:
                 continue
@@ -248,7 +327,7 @@ class Store:
         unknown = set(topics or ()) - {c.model.topic_name() for c in self.codecs.values()}
         if unknown:
             raise ValueError(f"recorder {self.folder}: nothing is recorded as {sorted(unknown)}; has {sorted(c.model.topic_name() for c in self.codecs.values())}")
-        for segment in self.segments():
+        for segment, _ in self._overlapping(start, end, [c.table for c in chosen]):
             con = self._open(segment)
             if con is None:
                 continue
@@ -272,32 +351,30 @@ class Store:
         found = [False] * len(columns)
         if not isinstance(codec, FrameCodec):
             return Envelope([], [[] for _ in columns], [[] for _ in columns], None, found)
-        # Each segment's layouts first: the fastest rate decides between every frame and buckets.
+        # The layouts of the segments the window overlaps: the fastest rate decides between every frame and buckets.
         plans: list[tuple[Path, str, list[int | None]]] = []
         rate = 0.0
-        for segment in self.segments():
-            con = self._open(segment)
-            if con is None:
-                continue
-            try:
-                for layout, header in codec.layouts(con).items():
-                    where = {key: i for i, key in enumerate(zip(header.station, header.channel, header.measurement))}
-                    positions = [where.get(tuple(column)) for column in columns]
-                    found = [was or p is not None for was, p in zip(found, positions)]
-                    plans.append((segment, layout, positions))
-                    rate = max(rate, header.data_rate)
-            finally:
-                con.close()
+        for segment, index in self._overlapping(start, end, [codec.table]):
+            for layout, header in index.layouts.items():
+                where = {key: i for i, key in enumerate(zip(header.station, header.channel, header.measurement))}
+                positions = [where.get(tuple(column)) for column in columns]
+                found = [was or p is not None for was, p in zip(found, positions)]
+                plans.append((segment, layout, positions))
+                rate = max(rate, header.data_rate)
         span_us = epoch_us(end) - epoch_us(start)
         thinned = rate > 0 and span_us * rate / 1e6 > points
         bucket_us = -(-span_us // points) if thinned else None  # rounded up: never more than ``points`` buckets
         rows: list[tuple] = []
+        by_segment: dict[Path, list[tuple[str, list[int | None]]]] = {}
         for segment, layout, positions in plans:
+            by_segment.setdefault(segment, []).append((layout, positions))
+        for segment, layouts in by_segment.items():
             con = self._open(segment)
             if con is None:
                 continue
             try:
-                rows += codec.read_columns(con, layout, positions, start, end, bucket_us)
+                for layout, positions in layouts:
+                    rows += codec.read_columns(con, layout, positions, start, end, bucket_us)
             except duckdb.CatalogException:  # made, and its table not yet
                 continue
             finally:
@@ -329,13 +406,8 @@ class Store:
         codec = self.codecs.get(PmuFrame)
         first = last = None
         for segment in self.segments() if codec else ():
-            con = self._open(segment)
-            if con is None:
-                continue
-            try:
-                found = codec.bounds(con)
-            finally:
-                con.close()
+            index = self._index(segment)
+            found = None if index is None else index.bounds.get(codec.table)
             if found is not None:
                 low, high = found
                 first = low if first is None else min(first, low)

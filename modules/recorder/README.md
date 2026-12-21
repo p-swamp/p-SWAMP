@@ -75,6 +75,13 @@ files, one per **segment**:
 A connection is opened per write and per read, so a reader never meets a
 writer's open file. `coverage` and `read` span every segment, in time order.
 
+A read opens only the segments its window overlaps. What each segment holds (each
+table's first and last instant, the frames' layouts) is read once per version of its
+file, by its modification time and size, and kept for the process, shared by every
+reader of the folder; the newest segment, which may still grow, is asked whenever the
+window reaches past its first instant. Opening a segment costs about as much as reading
+a few seconds of it (~14 ms on Nordic44's), and a folder holds days of them.
+
 **Settings** (`{SOURCE}_{SETTING}`, `RECORDED_DIR` for a source named `recorded`):
 
 | Setting | Meaning | Default |
