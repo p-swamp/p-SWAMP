@@ -37,9 +37,12 @@ RESULTS = "results"
 ISLANDING_LOOKBACK = timedelta(seconds=30)
 #: How much of the outage log is folded: its events of the hour before, and what is out at the time.
 OUTAGE_LOOKBACK = timedelta(hours=1)
-#: How much of the oscillation results is folded: more than the bank's horizon (120 s by default),
-#: which the fold keeps of the estimates.
+#: How far back the last mode bank result is looked for: the bank reports about once a second, but
+#: may have been quiet a while.
 OSCILLATION_LOOKBACK = timedelta(minutes=10)
+#: Where that look starts, and how much older than the bank's horizon the N4SID estimates read go:
+#: the fold keeps those of the horizon before the last of them, which is about now.
+RECENT = timedelta(seconds=30)
 #: How far back the frame at a time is looked for.
 FRAME_LOOKBACK = timedelta(seconds=1)
 #: ``end`` is exclusive in a recorder's reads: this past ``at`` takes in what is stamped ``at``.
@@ -109,14 +112,28 @@ def outages_at(at: datetime, branch_of: Callable[[MeasuredCurrent], str]) -> Lin
     return log
 
 
+def _last(start: datetime, end: datetime, model: type[T]) -> T | None:
+    last = None
+    for result in _results(start, end, model):
+        last = result
+    return last
+
+
 def oscillations_at(at: datetime) -> OscillationState:
-    """The mode bank and the N4SID estimates of its horizon, as they stood at ``at``."""
+    """The mode bank and the N4SID estimates of its horizon, as they stood at ``at``.
+
+    Only what the folds keep is read: the bank's last result (each replaces the one before, and a
+    mode bank result is the large one) and the estimates of its horizon. The bank is folded first,
+    since its horizon is what the estimates are kept for."""
     oscillations = Oscillations()
-    for result in _results(at - OSCILLATION_LOOKBACK, at, ModeEstimationResult, ModeBankResult):
-        if isinstance(result, ModeBankResult):
-            oscillations = fold_bank(oscillations, result)
-        else:
-            oscillations = fold_estimate(oscillations, result)
+    bank = _last(at - RECENT, at, ModeBankResult)
+    if bank is None:
+        bank = _last(at - OSCILLATION_LOOKBACK, at - RECENT, ModeBankResult)
+    if bank is not None:
+        oscillations = fold_bank(oscillations, bank)
+    horizon = timedelta(seconds=oscillations.state.horizon)
+    for result in _results(at - horizon - RECENT, at, ModeEstimationResult):
+        oscillations = fold_estimate(oscillations, result)
     return oscillations.state
 
 
