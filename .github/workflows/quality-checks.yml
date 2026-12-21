@@ -228,9 +228,12 @@ jobs:
       run: npx playwright install --with-deps chromium
     - name: Run Playwright tests
       # The grid simulation and the CIM graph page run on the small grid the image carries
-      # (these runners have no general internet, so no Nordic44 download).
+      # (these runners have no general internet, so no Nordic44 download). E2E_RECORDING adds
+      # docker-compose.recording.yml, so the grid monitor records frames and the past-time spec
+      # (grid-monitor-past.spec.ts) runs; its volume goes with the runner.
       env:
         PSWAMP_CIM_PATH: /workspace/p-SWAMP/core/src/pswamp_core/cim/sample_grid
+        E2E_RECORDING: "1"
       run: npx playwright test
     - uses: actions/upload-artifact@v5
       if: ${{ !cancelled() }}
