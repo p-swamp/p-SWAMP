@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
+import { useClock } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { Alarm } from './useIslandingSocket'
 
@@ -36,12 +37,6 @@ const EVENT_BACKGROUND: Record<string, string> = {
   silence: 'rgb(225, 225, 225)',
 }
 
-function clockTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleTimeString(undefined, {
-    hour12: false,
-  })
-}
-
 export function AlarmDetails({
   alarm,
   onAcknowledge,
@@ -59,6 +54,7 @@ export function AlarmDetails({
 }) {
   const [note, setNote] = useState('')
   const compact = variant === 'dashboard'
+  const clock = useClock()
 
   const submitNote = () => {
     const text = note.trim()
@@ -77,11 +73,8 @@ export function AlarmDetails({
       >
         <dt className="text-muted-foreground">Detected by</dt>
         <dd className="font-medium">{alarm.app_name}</dd>
-        <dt className="text-muted-foreground">Time stamp</dt>
-        <dd className="tabular-nums">
-          {clockTime(alarm.t_start)}
-          {alarm.t_end !== null && <> – {clockTime(alarm.t_end)}</>}
-        </dd>
+        <dt className="text-muted-foreground">{clock.heading('Time stamp')}</dt>
+        <dd className="tabular-nums">{clock.between(alarm.t_start, alarm.t_end ?? null)}</dd>
         {!compact && (
           <>
             <dt className="text-muted-foreground">Alarm ID</dt>
@@ -94,7 +87,7 @@ export function AlarmDetails({
         <Table className={tableDensity(variant)}>
           <TableHeader>
             <TableRow>
-              <TableHead>Time</TableHead>
+              <TableHead>{clock.heading('Time')}</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Message</TableHead>
             </TableRow>
@@ -108,7 +101,7 @@ export function AlarmDetails({
                   color: 'rgb(0, 0, 0)',
                 }}
               >
-                <TableCell className="tabular-nums">{clockTime(event.t)}</TableCell>
+                <TableCell className="tabular-nums">{clock.at(event.t)}</TableCell>
                 <TableCell className="font-mono">{event.type}</TableCell>
                 <TableCell className="whitespace-normal">{event.message}</TableCell>
               </TableRow>

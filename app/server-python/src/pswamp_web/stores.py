@@ -25,7 +25,8 @@ class AlarmStore:
 
     The transitions are p-SWAMP's, from ``AlarmMonitor.run_alarm_consumer``:
     an "init" event opens an alarm as unseen, "not_critical" closes it out,
-    and acknowledging or silencing it are operator actions from the UI.
+    and acknowledging or silencing it are operator actions from the UI. An
+    alarm is closed once: a later "not_critical" for it changes nothing.
     """
 
     _TRANSITIONS = {
@@ -38,6 +39,9 @@ class AlarmStore:
     def __init__(self, limit: int = 200) -> None:
         self._alarms: OrderedDict[str, dict] = OrderedDict()
         self._limit = limit
+
+    def __contains__(self, alarm_id: str) -> bool:
+        return str(alarm_id) in self._alarms
 
     def handle(self, message: dict) -> None:
         """Apply one alarm event.
@@ -58,6 +62,10 @@ class AlarmStore:
         )
 
         alarm = self._alarms.get(alarm_id)
+        if alarm is not None and event_type == "not_critical" and alarm["t_end"] is not None:
+            # Closed already, by ``retire``: a module reset by a replay's seek clears its alarm too,
+            # at the instant sought to, which may be before the alarm began.
+            return
         if alarm is None:
             alarm = {
                 "uuid": alarm_id,
@@ -103,14 +111,15 @@ class AlarmStore:
             )
         return bool(open_)
 
-    def annotate(self, alarm_id: str, event_type: str, message: str) -> bool:
-        """Record an operator action. Returns False for an unknown alarm."""
+    def annotate(self, alarm_id: str, event_type: str, message: str, t: float | None = None) -> bool:
+        """Record an operator action at ``t`` (now, if left out), or at the alarm's last event if that
+        is later: its log never runs backwards. Returns False for an unknown alarm."""
         if alarm_id not in self._alarms:
             return False
         self.handle(
             {
                 "uuid": alarm_id,
-                "time_stamp": time.time(),
+                "time_stamp": max(time.time() if t is None else t, self._alarms[alarm_id]["events"][-1].t),
                 "app": self._alarms[alarm_id]["app_uuid"],
                 "app_name": self._alarms[alarm_id]["app_name"],
                 "type": event_type,

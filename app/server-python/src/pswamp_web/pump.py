@@ -112,7 +112,7 @@ class Event(NamedTuple):
     on several and they do not all mean the same thing. Both fields are ``None``
     for a nudge from a *command* — an operator action changes what a page shows
     without any application having published anything, so it has no topic and
-    carries no payload (see ``grid_monitor.live.LiveGrid.nudge``).
+    carries no payload (see ``grid_monitor.live.GridFeed.nudge``).
     """
 
     topic: str | None = None

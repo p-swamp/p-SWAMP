@@ -56,9 +56,16 @@ services:
       <<: [*transport, *streamer-sources, *cim]
       HOST: "0.0.0.0"
       PORT: "8000"
+      # The grid monitor's sources: its file's simulation first (a browser starts on the live
+      # grid), and the remote history above (REMOTE_URL), which a browser can replay instead,
+      # in a run of its own while everyone else stays on live. Only the server reads them.
+      GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,remote:remote-history"
       # The streamer's run cap, from the shell when set (more than 8 clients:
       # a load test, many browser tabs); 8 otherwise, as in the code.
       PMU_TEST_STREAMER_MAX_RUNS: "${PMU_TEST_STREAMER_MAX_RUNS:-8}"
+      # The grid monitor's, which its viewers on the live grid count towards too: each open monitor
+      # holds a run. Past it a browser still shows the live grid, but cannot replay.
+      GRID_MONITOR_MAX_RUNS: "${GRID_MONITOR_MAX_RUNS:-8}"
       # Random load variations in the live grid simulation (modules/rtsim-from-cim, "Load
       # variations"), from the shell: off unless RTSIM_LOAD_NOISE=on. Only for a grid whose
       # machines have governors (not stock Nordic44, nor the sample grid): with none, the

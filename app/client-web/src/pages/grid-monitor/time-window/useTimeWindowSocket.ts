@@ -5,6 +5,8 @@ import { fireCommand, postCommand } from '@/lib/commands'
 import { TIME_WINDOW_API_PATH, TIME_WINDOW_WS_PATH } from '@/lib/servers'
 import type { Wire } from '@/api/wire'
 
+import { appendSamples, gapFor } from './appendSamples'
+
 export type ChannelInfo = {
   idx: number
   station: string
@@ -37,12 +39,17 @@ export type WindowBuffer = {
   channels: ChannelInfo[]
   /** Capacity, so appends know when to start discarding from the front. */
   capacity: number
+  /** The window's length in seconds (`capacity` at the sampling rate), the
+   *  chart's fixed x span; `null` when the rate is unknown. */
+  span: number | null
+  /** Samples further apart than this many seconds are not joined. */
+  gap: number
 }
 
 type TimeWindowMessage = Wire['TimeWindowSlice']
 
 function emptyBuffer(): WindowBuffer {
-  return { t: [], series: [], channels: [], capacity: 0 }
+  return { t: [], series: [], channels: [], capacity: 0, span: null, gap: gapFor(null) }
 }
 
 export function useTimeWindowSocket() {
@@ -51,34 +58,42 @@ export function useTimeWindowSocket() {
   const listeners = useRef(new Set<() => void>())
 
   // The chart's shape — not its data. Changing the selection genuinely does need
-  // a render, because the series, legend and axes have to be rebuilt.
+  // a render, because the series, legend and axes have to be rebuilt. The
+  // catalogue (every channel there is to choose from) rides along: it changes
+  // only with a full message too.
   const [shape, setShape] = useState<{
     channels: ChannelInfo[]
     samplingRate: number | null
-  }>({ channels: [], samplingRate: null })
+    catalogue: ChannelInfo[]
+  }>({ channels: [], samplingRate: null, catalogue: [] })
 
   const apply = useCallback((message: TimeWindowMessage) => {
     const buf = buffer.current
 
     if (message.mode === 'full') {
-      buf.t = message.t.map((v) => v ?? NaN)
-      buf.series = message.series.map((s) => [...s])
+      buf.t = []
+      buf.series = message.series.map(() => [])
+      buf.gap = gapFor(message.sampling_rate)
+      appendSamples(buf, message.t, message.series, buf.gap)
       buf.channels = message.channels ?? []
       buf.capacity = message.n_samples ?? message.t.length
-      // Only on a full message, i.e. on connect and on a selection change.
+      buf.span =
+        message.n_samples && message.sampling_rate
+          ? message.n_samples / message.sampling_rate
+          : null
+      // Only on a full message: on connect, on a selection change, and when
+      // what this browser reads changes (a new layout, a replay and back).
       setShape({
         channels: buf.channels,
         samplingRate: message.sampling_rate,
+        catalogue: message.catalogue ?? [],
       })
     } else {
       // An append with nothing to append to can only happen if a full message
       // and an append crossed on the wire; dropping it is harmless, since the
       // next full message re-establishes everything.
       if (buf.capacity === 0) return
-      buf.t.push(...message.t.map((v) => v ?? NaN))
-      message.series.forEach((incoming, i) => {
-        buf.series[i]?.push(...incoming)
-      })
+      appendSamples(buf, message.t, message.series, buf.gap)
       // Trim from the front in one splice with the whole overflow, rather than
       // shifting per sample.
       const overflow = buf.t.length - buf.capacity
@@ -105,11 +120,22 @@ export function useTimeWindowSocket() {
 
   /** Change what this view plots. The POST only records the choice server-side;
    *  the new traces arrive on the socket as the next `mode: 'full'` message, at
-   *  the pusher's next tick — so nothing here waits on the response. */
+   *  the pusher's next tick — so nothing here waits on the response. Indices
+   *  name columns of what is read now; on a new layout, or a switch to a
+   *  replay, the server goes back to its default. */
   const selectChannels = useCallback((indices: number[]) => {
     fireCommand(
       'time-window',
       postCommand(`${TIME_WINDOW_API_PATH}/selection`, { body: { channels: indices } }),
+    )
+  }, [])
+
+  /** Plot every channel of `measurement` (`f`), whatever this browser reads:
+   *  the server keeps it across a new layout and a switch to a replay. */
+  const selectMeasurement = useCallback((measurement: string) => {
+    fireCommand(
+      'time-window',
+      postCommand(`${TIME_WINDOW_API_PATH}/selection`, { body: { measurement } }),
     )
   }, [])
 
@@ -118,8 +144,10 @@ export function useTimeWindowSocket() {
     subscribe,
     channels: shape.channels,
     samplingRate: shape.samplingRate,
+    catalogue: shape.catalogue,
     status,
     connected,
     selectChannels,
+    selectMeasurement,
   }
 }

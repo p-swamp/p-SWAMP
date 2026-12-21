@@ -12,8 +12,9 @@ import { useAppStatusSocket } from './useAppStatusSocket'
  * counterpart of p-SWAMP's Qt status dock — and the feed they all read.
  *
  * There is one grid and one simulation of it, so every browser sees the same
- * rows. A module's name links to its dashboard, when it has one: the server
- * says which (`dashboard` on the row), from the kind of results it reports. The Qt version's Stop and Open-console buttons are deliberately absent:
+ * rows, unless it replays a history: then the rows are its replay's modules,
+ * and the footer says which history. A module's name links to its dashboard,
+ * when it has one: the server says which (`dashboard` on the row), from the kind of results it reports. The Qt version's Stop and Open-console buttons are deliberately absent:
  * a module is configured by its pipeline file, not stopped from a page.
  */
 export function AppStatusPanel({
@@ -24,11 +25,14 @@ export function AppStatusPanel({
   const { state, status, connected } = useAppStatusSocket()
   const feed = state?.feed
   const ready = connected && state !== null
+  const what = feed?.mode === 'replay' ? `Replay (${feed.source})` : `Live simulation (${feed?.source})`
 
   return (
     <Panel
       title="Status"
-      subtitle="Modules analysing the live grid simulation"
+      subtitle={
+        feed?.mode === 'replay' ? "Modules analysing this browser's replay" : 'Modules analysing the live grid simulation'
+      }
       status={status}
       ready={ready}
       focusedClassName="w-full max-w-3xl"
@@ -53,8 +57,8 @@ export function AppStatusPanel({
       footer={
         feed
           ? feed.error
-            ? `Live simulation down: ${feed.error}`
-            : `Live simulation (${feed.source}) · ${feed.n_channels} channels @ ${feed.data_rate} Hz`
+            ? `${what} down: ${feed.error}`
+            : `${what} · ${feed.n_channels} channels @ ${feed.data_rate} Hz`
           : undefined
       }
     >

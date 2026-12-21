@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+import yaml  # uvicorn[standard] brings it
 
 from pswamp_core.host import serve_hosts
 from pswamp_core.pipeline import Pipeline, PipelineRun
@@ -66,20 +67,54 @@ def test_no_other_pipeline_starts_a_second_simulation(path):
     assert SIMULATION not in [s.name for s in Pipeline.load(path).sources().instances.values()]
 
 
-# ...or in the <APP>_SOURCES a deployment replaces its sources with.
+# ...or in the <APP>_SOURCES a deployment replaces its sources with. GRID_MONITOR_SOURCES is the
+# simulation's own pipeline's, so it may name it, and must keep it first: a run starts on its first
+# source, and every browser starts on the live grid.
 DEPLOYMENTS = ["docker-compose.yml", *sorted(str(p.relative_to(PIPELINES.parent)) for p in (PIPELINES.parent / "k8s").rglob("*.yaml"))]
+OWN_SOURCES = "GRID_MONITOR_SOURCES"
+
+
+def _sources_settings(deployment: str) -> list[tuple[str, str]]:
+    """Every <APP>_SOURCES ``deployment`` sets, as (name, value): compose's ``NAME: value``, or k8s's
+    ``name: NAME`` with its ``value``."""
+    settings = []
+
+    def look(node) -> None:
+        if isinstance(node, dict):
+            if str(node.get("name")).endswith("_SOURCES") and "value" in node:
+                settings.append((node["name"], node["value"]))
+            settings.extend((key, value) for key, value in node.items() if str(key).endswith("_SOURCES"))
+        for child in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+            look(child)
+
+    for document in yaml.safe_load_all((PIPELINES.parent / deployment).read_text()):
+        look(document)
+    return settings
+
+
+@pytest.mark.parametrize("deployment", ["docker-compose.yml", "k8s/base/p-swamp.yaml"])
+def test_the_sources_settings_are_found(deployment):
+    # The two tests below pass on a deployment with no settings at all, so make sure they are read.
+    assert {"PMU_TEST_STREAMER_SOURCES", OWN_SOURCES} <= {name for name, _ in _sources_settings(deployment)}
 
 
 @pytest.mark.parametrize("deployment", DEPLOYMENTS)
 def test_no_deployment_adds_the_simulation_to_another_pipeline(deployment):
-    text = (PIPELINES.parent / deployment).read_text()
-    lines = text.splitlines()
-    named = [
-        line.strip()
-        for i, line in enumerate(lines)
-        if SIMULATION in line and ("_SOURCES" in line or "_SOURCES" in lines[i - 1])
-    ]
+    named = [(name, value) for name, value in _sources_settings(deployment) if SIMULATION in value and name != OWN_SOURCES]
     assert named == []
+
+
+@pytest.mark.parametrize("deployment", DEPLOYMENTS)
+def test_a_deployment_s_grid_monitor_sources_start_with_the_simulation(deployment):
+    values = [value for name, value in _sources_settings(deployment) if name == OWN_SOURCES]
+    assert all(value.split(",")[0] == f"rtsim:{SIMULATION}" for value in values), values
+
+
+def test_the_grid_monitor_replays_a_history_beside_the_simulation(monkeypatch):
+    monkeypatch.setenv(OWN_SOURCES, f"rtsim:{SIMULATION},history:synthetic-history")
+    pipeline = Pipeline.load(GRID_MONITOR)
+    assert pipeline.sources().sources == ["rtsim", "history"]
+    assert pipeline.live_sources() == ["rtsim"]  # still one simulation, and one shared run
 
 
 def test_the_environment_still_names_the_streamer_s_sources(monkeypatch, tmp_path):

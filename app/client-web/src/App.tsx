@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { AppLayout } from '@/components/AppLayout'
 import { BASE_PATH } from '@/lib/basePath'
+import { FocusedMonitor } from '@/pages/grid-monitor/FocusedMonitor'
 import { MonitorShell } from '@/pages/grid-monitor/MonitorShell'
 import { Overview } from '@/pages/grid-monitor/Overview'
 import { DASHBOARDS } from '@/pages/grid-monitor/dashboards'
@@ -34,7 +35,9 @@ import { IslandingDetectionPage } from '@/pages/islanding-detection/IslandingDet
  * The monitor is also the one page laid out as a window, filling the viewport
  * and scrolling inside its docks, which is why it sits under a layout route of
  * its own. A panel that shares its socket with another view reads it from a
- * provider, so its focused route mounts that provider around it.
+ * provider, so its focused route mounts that provider around it. Every focused
+ * route is framed by `FocusedMonitor`: the player's bar, which holds this
+ * browser's run, so a replay goes on there too.
  *
  * Deep links and hard refreshes work in both modes: Vite's dev server and the
  * Python server's SPAStaticFiles both fall back to index.html on an unknown
@@ -64,27 +67,39 @@ function App() {
           {/* Full-size views of individual monitor panels. */}
           <Route
             path="time-window"
-            element={<MeasurementsPanel variant="focused" />}
+            element={
+              <FocusedMonitor>
+                <MeasurementsPanel variant="focused" />
+              </FocusedMonitor>
+            }
           />
           <Route
             path="phasors"
             element={
-              <PhasorsData>
-                <PhasorsPanel variant="focused" />
-              </PhasorsData>
+              <FocusedMonitor>
+                <PhasorsData>
+                  <PhasorsPanel variant="focused" />
+                </PhasorsData>
+              </FocusedMonitor>
             }
           />
           <Route
             path="line-outage"
             element={
-              <LineOutageData>
-                <LineOutagePanel variant="focused" />
-              </LineOutageData>
+              <FocusedMonitor>
+                <LineOutageData>
+                  <LineOutagePanel variant="focused" />
+                </LineOutageData>
+              </FocusedMonitor>
             }
           />
           <Route
             path="app-status"
-            element={<AppStatusPanel variant="focused" />}
+            element={
+              <FocusedMonitor>
+                <AppStatusPanel variant="focused" />
+              </FocusedMonitor>
+            }
           />
 
           {/* Scaffold demo, unrelated to the p-SWAMP pipeline. */}

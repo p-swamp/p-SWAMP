@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
-from remote_data_stub import create_app
+from remote_data_stub import STATIONS, create_app
 
 from pydantic import ValidationError
 
@@ -485,14 +485,14 @@ async def test_the_stub_sends_a_page_and_its_end():
     assert [r.kind for r in results] == ["record"] * 6 + ["end"] and results[-1].msg.count == 6
     assert response.headers["content-type"] == "application/x-ndjson"
     assert [r.msg.ts for r in results[:-1]] == [FRAMES[i // 2].timestamp for i in range(6)]
-    assert [r.msg.id for r in results[:-1]] == ["NO 12345", "NO 54321"] * 3
+    assert [r.msg.id for r in results[:-1]] == ["AJAURE_300", "ARENDAL_300"] * 3
 
 
 async def test_the_stub_yields_one_chunk_per_timestamp():
     from fastapi import Request
     from pswamp_models.remote_data import RemoteDataQuery
 
-    app = create_app(Served("served"), stations=3)
+    app = create_app(Served("served"), stations=STATIONS[:3])
     endpoint = next(route.endpoint for route in app.routes if route.path == "/v1/queries")
     response = await endpoint(
         RemoteDataQuery(start=T0, end=FRAMES[3].timestamp, limit=4),
@@ -503,13 +503,13 @@ async def test_the_stub_yields_one_chunk_per_timestamp():
     records = [[json.loads(line) for line in chunk.splitlines()] for chunk in chunks[:2]]
     for i, group in enumerate(records):
         assert [datetime.fromisoformat(row["msg"]["ts"].replace("Z", "+00:00")) for row in group] == [FRAMES[i].timestamp] * 3
-        assert [row["msg"]["id"] for row in group] == ["NO 12345", "NO 20000", "NO 54321"]
+        assert [row["msg"]["id"] for row in group] == ["AJAURE_300", "ARENDAL_300", "ARRIE_HVDC_420"]
     assert [row["seq"] for group in records for row in group] == list(range(1, 7))
     end = json.loads(chunks[-1])
     assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 7, 6)
 
 
-@pytest.mark.parametrize(("station", "index"), [("NO 12345", 0), ("NO 54321", 1), ("NO 20007", 2), ("NO 20008", 3)])
+@pytest.mark.parametrize(("station", "index"), [("AJAURE_300", 0), ("ARENDAL_300", 1), ("ARRIE_HVDC_420", 2), ("OSLO_300", 29)])
 @pytest.mark.parametrize("offset_ms", [0, 37, 980, 86_400_013])
 def test_a_stub_table_line_is_the_record_of_its_row(station, index, offset_ms):
     """The pre-built line, byte for byte, is ``to_line`` of the record built at its row's instant."""
@@ -519,6 +519,57 @@ def test_a_stub_table_line_is_the_record_of_its_row(station, index, offset_ms):
     built = _record("q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, station, index)
     expected = built.model_copy(update={"ts": now, "msg": built.msg.model_copy(update={"ts": ts})}).to_line()
     assert RecordTable().line("q-ø", ts, 41, station, index, now) == expected
+
+
+def test_the_stub_s_stations_are_those_of_the_default_grid():
+    """``STATIONS`` is where grids/nordic44 has a PMU measuring the frequency, as
+    ``pswamp_core.cim.station_name`` spells it: what the live simulation's stations are called."""
+    import re
+    from pathlib import Path
+    from xml.etree import ElementTree
+
+    grid = Path(__file__).parents[3] / "grids" / "nordic44"
+    objects = {}  # id -> {property: text, or the id it refers to}
+    for profile in ("EQ", "OP"):
+        for element in ElementTree.parse(grid / f"Nordic44-HV_{profile}.xml").getroot():
+            attributes = {name.rpartition("}")[2]: value for name, value in element.attrib.items()}
+            objects[attributes.get("ID", "")] = {
+                child.tag.rpartition("}")[2]: next(iter(child.attrib.values()), child.text or "").lstrip("#") for child in element
+            }
+
+    def station(analog: dict) -> str:
+        node = objects[objects[analog["Measurement.Terminal"]]["Terminal.ConnectivityNode"]]
+        level = objects[node["ConnectivityNode.ConnectivityNodeContainer"]]
+        substation = objects[level["VoltageLevel.Substation"]]["IdentifiedObject.name"].strip()
+        kv = float(objects[level["VoltageLevel.BaseVoltage"]]["BaseVoltage.nominalVoltage"])
+        return f"{re.sub(r'\s+', '_', substation)}_{kv:g}"
+
+    names = [(o.get("IdentifiedObject.name", ""), o) for o in objects.values()]
+    measured = {station(o) for name, o in names if name.startswith("PMU_") and name.endswith("_Freq")}
+    assert len(STATIONS) == len(measured) and set(STATIONS) == measured
+
+
+async def test_the_stub_s_records_are_at_their_station_s_voltage():
+    import math
+
+    from pswamp_models.remote_data import RESULT_ADAPTER
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(Served("served"), stations=STATIONS)), base_url="http://stub"
+    ) as http:
+        listed = (await http.get("/v1/coverage")).json()["stations"]
+        response = await http.post("/v1/queries", json={"limit": 1})
+    assert [station["id"] for station in listed] == sorted(STATIONS)
+    *records, end = [RESULT_ADAPTER.validate_json(line).msg for line in response.text.splitlines()]
+    assert end.count == len(STATIONS)
+    assert [{"id": record.id, "name": record.name} for record in records] == listed
+    for record in records:
+        substation, _, kv = record.id.rpartition("_")
+        for phasor in record.phasors:
+            assert (phasor.station, phasor.kv) == (substation, int(kv))
+            assert phasor.name == f"{kv}_{substation}_{phasor.kind}_{phasor.phase}"
+            if phasor.kind == "U":
+                assert phasor.magnitude == pytest.approx(int(kv) * 1000 / math.sqrt(3), rel=0.05)
 
 
 @pytest.mark.parametrize("request_id", ["caller-request.1", None])
@@ -568,13 +619,13 @@ async def test_station_records_become_one_frame_per_timestamp():
 
     frames = [f async for f in over(create_app(Served("served")), page=1).aread()]
     assert [f.timestamp for f in frames] == [f.timestamp for f in FRAMES]
-    assert all(f.header.stations == ["NO 12345", "NO 54321"] for f in frames)
+    assert all(f.header.stations == ["AJAURE_300", "ARENDAL_300"] for f in frames)
     assert all(f.header.data_rate == 50.0 and f.header.n_columns == 12 for f in frames)
     first = RecordResponse.test_record("q", T0, 1, "NO 12345").msg
     assert frames[0].values[:2] == [first.frequency, first.rocof]
     assert frames[0].header.measurement[:6] == ["f", "df", "P", "Q", "v_dev", "VUF"]
     assert frames[0].header.units[:6] == ["Hz", "Hz/s", "MW", "Mvar", "%", "%"]
-    assert frames[0].header.station[:6] == ["NO 12345"] * 6 and frames[0].header.station[6:] == ["NO 54321"] * 6
+    assert frames[0].header.station[:6] == ["AJAURE_300"] * 6 and frames[0].header.station[6:] == ["ARENDAL_300"] * 6
 
 
 def voltage_set(kv, magnitudes, angles, *, station="a", kind="U", tag="", phases=("L1", "L2", "L3")):
@@ -673,9 +724,11 @@ def test_a_station_without_phasors_has_only_its_frequency():
 
 async def test_station_filter_is_applied_before_grouping():
     source = over(create_app(Served("served")))
-    frames = [f async for f in source.aread(stations=["NO 54321"])]
+    everything = [f async for f in source.aread()]
+    frames = [f async for f in source.aread(stations=["ARENDAL_300", "not a station"])]
     assert len(frames) == len(FRAMES)
-    assert all(f.header.stations == ["NO 54321"] for f in frames)
+    assert all(f.header.stations == ["ARENDAL_300"] for f in frames)
+    assert [f.values for f in frames] == [f.values[6:] for f in everything]  # the filter changes no value
 
 
 async def test_empty_station_filter_is_rejected():

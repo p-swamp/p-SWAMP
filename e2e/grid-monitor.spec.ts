@@ -108,7 +108,7 @@ test.describe('Grid monitor', () => {
         expect(overflow).toBeLessThanOrEqual(0)
     })
 
-    test('opens five sockets, one per stream, however many views read them', async ({ page }) => {
+    test('opens six sockets, one per stream, however many views read them', async ({ page }) => {
         // Only the monitor's: under the Vite dev server the page also holds a
         // hot-reload socket, and every page holds the error tray's.
         const sockets: string[] = []
@@ -123,6 +123,7 @@ test.describe('Grid monitor', () => {
             '/api/islanding/ws',
             '/api/line-outage/ws',
             '/api/phasors/ws',
+            '/api/player/ws',
             '/api/time-window/ws',
         ])
     })
@@ -287,9 +288,11 @@ test.describe('Grid monitor', () => {
         await expect(page.getByRole('region', { name: 'Islands' })).toBeVisible()
 
         // The island colours and legend are the islanding dashboard's overlay:
-        // on the map here, and gone once Overview is showing.
+        // on the map here, and gone once Overview is showing. Waited for: the island
+        // seen at the start may be an earlier test's, and the detector's 10 s window
+        // holds both splits, and the reset between them, for a while: it finds none then.
         const legend = page.getByRole('region', { name: 'Grid view' }).getByLabel('Map legend')
-        await expect(legend.getByText('Island 1', { exact: true })).toBeVisible()
+        await expect(legend.getByText('Island 1', { exact: true })).toBeVisible({ timeout: 30_000 })
         await page.getByRole('link', { name: 'Monitor', exact: true }).click()
         await expect(page.getByRole('region', { name: 'Islands' })).toHaveCount(0)
         await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
@@ -340,7 +343,7 @@ test.describe('Grid monitor', () => {
         await page.goto('/')
         await page.getByRole('link', { name: 'Open Frequency full size' }).click()
         await expect(page).toHaveURL(/\/time-window$/)
-        await expect(page.getByText('Live Measurements')).toBeVisible()
+        await expect(page.getByText('Measurements', { exact: true })).toBeVisible()
     })
 
     test('/islanding is a dashboard beside the map, not a page of its own', async ({ page }) => {
@@ -367,7 +370,7 @@ test.describe('Grid monitor', () => {
     })
 
     for (const [path, title] of [
-        ['/time-window', 'Live Measurements'],
+        ['/time-window', 'Measurements'],
         ['/phasors', 'Voltage phasors'],
         ['/line-outage', 'Line outages'],
         ['/app-status', 'Status'],

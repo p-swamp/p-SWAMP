@@ -234,8 +234,13 @@ async def test_a_result_from_before_the_stream_started_over_is_dropped_unless_as
     await transport.publish(result(2, request_id="r"), app="app", key=stale)  # an answer: kept
     await until(lambda: run.latest.get(NumberResult) is not None)
     assert run.latest.get(NumberResult).result.value == 2
+    assert run.current(NumberResult) is None  # though it is not about what is shown now
     await transport.publish(result(3), app="app", key=str(run.stream_key))
     await until(lambda: run.latest.get(NumberResult).result.value == 3)
+    assert run.current(NumberResult).result.value == 3
+    run.dispatch(SeekCommand(at=at(0)))
+    await until(lambda: run.stream_key.stream == 3)
+    assert run.current(NumberResult) is None and run.latest.get(NumberResult).result.value == 3
     await run.stop()
 
 

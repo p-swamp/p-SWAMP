@@ -20,6 +20,8 @@ import { AlarmsPanel } from './islanding/AlarmsPanel'
 import { IslandingData } from './islanding/IslandingData'
 import { LineOutageData } from './line-outage/LineOutageData'
 import { PhasorsData } from './phasors/PhasorsData'
+import { PlayerBar } from './player/PlayerBar'
+import { PlayerData } from './player/PlayerData'
 import { FrequencyPanel } from './time-window/FrequencyPanel'
 import { TimeWindowData } from './time-window/TimeWindowData'
 
@@ -44,22 +46,26 @@ import { TimeWindowData } from './time-window/TimeWindowData'
  * timeline. One simulation of the grid drives one measurement window and one
  * islanding detector, for every viewer, so every dock here is showing the same
  * instant — and the thing worth watching is a disturbance arriving in all of
- * them at once.
+ * them at once. Unless this browser replays a history (the player's bar, at the
+ * top): then every dock shows this browser's replay instead, on the same
+ * sockets, since the server picks the feed by client id.
  *
- * The shell opens five sockets, each at its own natural rate — the measurement
+ * The shell opens six sockets, each at its own natural rate — the measurement
  * window at 10 Hz, phasors at 5 Hz, islanding and line outages on events,
- * status at 2 Hz — so a slow or broken one degrades alone. Four are opened by
- * the providers below rather than by a panel, because more than one view reads
- * each: the grid view alone draws from four. A provider re-renders only the
- * views that read *it*, which is what keeps one socket's tick from re-rendering
- * the window. The islanding socket carries every module's alarms, which is why
- * the shell keeps it open on every dashboard. A dashboard opens no socket
- * itself: what it needs beyond these it reads through a hook whose provider the
- * dashboard mounts (the oscillation dashboard's is a sixth).
+ * status at 2 Hz, the player when it changes — so a slow or broken one degrades
+ * alone. Five are opened by the providers below rather than by a panel, because
+ * more than one view reads each: the grid view alone draws from four. A
+ * provider re-renders only the views that read *it*, which is what keeps one
+ * socket's tick from re-rendering the window. The islanding socket carries
+ * every module's alarms, which is why the shell keeps it open on every
+ * dashboard. A dashboard opens no socket itself: what it needs beyond these it
+ * reads through a hook whose provider the dashboard mounts (the oscillation
+ * dashboard's is a seventh).
  *
- * Above them all is the time the monitor shows (`MonitorTimeData`), read from
- * the URL so that it survives a move between dashboards. Only live exists so
- * far; the providers are where another time would pick another source.
+ * Above them all are the player (`PlayerData`), which holds this browser's run
+ * on the server, and the time the monitor shows (`MonitorTimeData`): a replay
+ * while the player is on a history, else the time in the URL (live, so far),
+ * which survives a move between dashboards.
  *
  * The map draws the base grid plus the overlay the active dashboard publishes
  * (`MapOverlayData`, `usePublishMapOverlay`): island colours on `/islanding`,
@@ -75,62 +81,66 @@ export function MonitorShell() {
   useEffect(() => savePlacement(placement), [placement])
 
   return (
-    <MonitorTimeData>
-      <MapOverlayData>
-        <IslandingData>
-          <LineOutageData>
-            <PhasorsData>
-              <TimeWindowData measurement="f">
-                {/* From `lg` up this is a window: it has the viewport's height and
-                    everything scrolls inside its own dock. Below that there is no
-                    room for a window, so the docks stack and the page scrolls. */}
-                <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
-                    {/* The map, and the dashboard under or beside it. The
-                        alarm list that opens an alarm stays where it was, in
-                        view, with its selection showing. */}
-                    <DashboardPlacementContext value={placement}>
-                      <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
-                        <GridViewPanel
-                          variant="dashboard"
-                          toolbar={
-                            showDashboard && (
-                              <PlacementToggle placement={placement} onChange={setPlacement} />
-                            )
-                          }
-                        />
-                        {showDashboard && placement === 'under' && (
-                          // A share of the window's height, scrolling inside:
-                          // the map keeps the rest.
-                          <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
+    <PlayerData>
+      <MonitorTimeData>
+        <MapOverlayData>
+          <IslandingData>
+            <LineOutageData>
+              <PhasorsData>
+                <TimeWindowData measurement="f">
+                  {/* From `lg` up this is a window: it has the viewport's height and
+                      everything scrolls inside its own dock. Below that there is no
+                      room for a window, so the docks stack and the page scrolls. */}
+                  <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-1.5 lg:min-h-0">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0 lg:flex-row">
+                      {/* The map, and the dashboard under or beside it. The
+                          alarm list that opens an alarm stays where it was, in
+                          view, with its selection showing. */}
+                      <DashboardPlacementContext value={placement}>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5 lg:min-h-0">
+                          <GridViewPanel
+                            variant="dashboard"
+                            toolbar={
+                              showDashboard && (
+                                <PlacementToggle placement={placement} onChange={setPlacement} />
+                              )
+                            }
+                          />
+                          {/* What the map shows, live or a replay, right under it. */}
+                          <PlayerBar />
+                          {showDashboard && placement === 'under' && (
+                            // A share of the window's height, scrolling inside:
+                            // the map keeps the rest.
+                            <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:h-2/5 lg:overflow-y-auto">
+                              {outlet}
+                            </div>
+                          )}
+                        </div>
+                        {showDashboard && placement === 'beside' && (
+                          <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
                             {outlet}
                           </div>
                         )}
-                      </div>
-                      {showDashboard && placement === 'beside' && (
-                        <div className="flex min-w-0 shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
-                          {outlet}
-                        </div>
-                      )}
-                    </DashboardPlacementContext>
+                      </DashboardPlacementContext>
 
-                    <aside className="flex shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
-                      <FrequencyPanel variant="dashboard" />
-                      <AppStatusPanel variant="dashboard" />
-                      <AlarmsPanel
-                        variant="dashboard"
-                        fill
-                        className="min-h-[124px]"
-                      />
-                    </aside>
+                      <aside className="flex shrink-0 flex-col gap-1.5 lg:w-[420px] lg:overflow-y-auto">
+                        <FrequencyPanel variant="dashboard" />
+                        <AppStatusPanel variant="dashboard" />
+                        <AlarmsPanel
+                          variant="dashboard"
+                          fill
+                          className="min-h-[124px]"
+                        />
+                      </aside>
+                    </div>
                   </div>
-                </div>
-              </TimeWindowData>
-            </PhasorsData>
-          </LineOutageData>
-        </IslandingData>
-      </MapOverlayData>
-    </MonitorTimeData>
+                </TimeWindowData>
+              </PhasorsData>
+            </LineOutageData>
+          </IslandingData>
+        </MapOverlayData>
+      </MonitorTimeData>
+    </PlayerData>
   )
 }
 

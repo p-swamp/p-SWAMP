@@ -16,8 +16,9 @@ import { useIslandingSocket } from './useIslandingSocket'
  */
 export function IslandingData({ children }: { children: ReactNode }) {
   const { state, status, connected, acknowledge, silence, annotate } = useIslandingSocket()
-  // Only live is implemented: the socket is the source. Another time picks
-  // another source here, and the panels beneath read it the same way.
+  // Live and a replay both come down this socket: the server sends this
+  // browser's feed. A `past` time would pick another source here, and the
+  // panels beneath read it the same way.
   const time = useMonitorTime()
   const value = useMemo(
     () => ({ state, status, connected, acknowledge, silence, annotate, time }),

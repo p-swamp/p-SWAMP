@@ -1,21 +1,28 @@
-"""Voltage phasors, one per station of the live grid, each in the colour of its island.
+"""Voltage phasors, one per station of the grid this browser reads, each in the colour of its island.
 
 The web counterpart of the desktop's ``visualization.voltage_phasor_plot``. Reads the newest frame
-of the measurement window the time window plots, so it adds no store of its own, and sends it as a
-snapshot: a dial reads the same at 5 Hz as at 10, and every message is every station.
+of the measurement window the time window plots (its browser's feed's), so it adds no store of its
+own, and sends it as a snapshot: a dial reads the same at 5 Hz as at 10, and every message is every
+station. A stream with no voltage phasors (a replay of frequencies alone) has no station to show, and
+neither has a replay with no frame (a history that cannot be opened).
 
 The simulation measures a voltage in kV and an angle in degrees; the wire carries volts and radians,
 as the dial has always been sent them.
 """
 
+import weakref
+
 from fastapi import APIRouter, WebSocket
+from shared import read_client_id
 
 import numpy as np
 
 from pswamp_web.pump import serve_ticks
 from pswamp_web.wire import Phasor, PhasorSnapshot, sample
 
-from ..live import LIVE, accept
+from ..feeds import feed_for
+from ..live import accept
+from ..window import MeasurementWindow
 
 PUSH_HZ = 5
 #: A unit to volts, and to radians.
@@ -24,18 +31,21 @@ RADIANS = {"rad": 1.0, "deg": np.pi / 180}
 
 router = APIRouter()
 
-_pairs: tuple[int, list[tuple[str, str, int, int, float, float]]] = (0, [])
+#: Each window's voltage columns, with the generation they were read for: the live grid's, and each
+#: replay's (a window that is gone drops out).
+_pairs: weakref.WeakKeyDictionary[MeasurementWindow, tuple[int, list[tuple[str, str, int, int, float, float]]]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
-def _voltage_columns() -> list[tuple[str, str, int, int, float, float]]:
+def _voltage_columns(window: MeasurementWindow) -> list[tuple[str, str, int, int, float, float]]:
     """(station, channel, magnitude column, angle column, to volts, to radians), per station: read
     from the window's header once per layout."""
-    global _pairs
-    window = LIVE.window
-    if _pairs[0] != window.generation:
+    cached = _pairs.get(window)
+    if cached is None or cached[0] != window.generation:
         header = window.header
         angles = {(header.station[i], header.channel[i]): i for i in header.columns(measurement="V_Angle")}
-        _pairs = (
+        cached = _pairs[window] = (
             window.generation,
             [
                 (header.station[i], header.channel[i], i, angles[key],
@@ -44,14 +54,18 @@ def _voltage_columns() -> list[tuple[str, str, int, int, float, float]]:
                 if (key := (header.station[i], header.channel[i])) in angles
             ],
         )  # fmt: skip
-    return _pairs[1]
+    return cached[1]
 
 
-def snapshot_message() -> PhasorSnapshot | None:
-    if LIVE.window.header is None:
-        return None
-    columns = _voltage_columns()
-    t, latest = LIVE.window.latest([c for entry in columns for c in (entry[2], entry[3])])
+def snapshot_message(client_id: str | None = None) -> PhasorSnapshot | None:
+    feed = feed_for(client_id)
+    window = feed.window
+    if window.header is None:
+        # The live grid is about to stream; a replay may have nothing to come, and must not leave the
+        # phasors of what the browser read before it on the dial.
+        return None if feed.run is None else PhasorSnapshot(t=0.0, phasors=[])
+    columns = _voltage_columns(window)
+    t, latest = window.latest([c for entry in columns for c in (entry[2], entry[3])])
     magnitudes = latest[0::2] * np.array([entry[4] for entry in columns])
     angles = latest[1::2] * np.array([entry[5] for entry in columns])
 
@@ -70,7 +84,7 @@ def snapshot_message() -> PhasorSnapshot | None:
                 channel=channel,
                 mag=sample(magnitude, 1),  # volts to a tenth, radians to six decimals: finer than a dial shows
                 ang=sample(angle, 6),
-                island=LIVE.island_of.get(station),
+                island=feed.island_of.get(station),
             )
             for (station, channel, *_), magnitude, angle in zip(columns, magnitudes, angles, strict=True)
         ],
@@ -82,4 +96,5 @@ def snapshot_message() -> PhasorSnapshot | None:
 @router.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     if await accept(ws):
-        await serve_ticks(ws, PUSH_HZ, snapshot_message)
+        client_id = read_client_id(ws)
+        await serve_ticks(ws, PUSH_HZ, lambda: snapshot_message(client_id))

@@ -81,7 +81,7 @@ class SyntheticHistory(Playable, SourceModule):
 
     def __init__(self, source: str | None = None, **settings: Any) -> None:
         super().__init__(source, **settings)
-        self.start: datetime = _instant(self.settings.start, "START")
+        self.first: datetime = _instant(self.settings.start, "START")
         rate = self.settings.rate
         if not isinstance(rate, int) or rate <= 0 or 1_000_000 % rate:
             raise ValueError(f"{type(self).__name__}: RATE must be a whole number of Hz dividing 1000000, not {rate!r}")
@@ -92,7 +92,7 @@ class SyntheticHistory(Playable, SourceModule):
         #: Frames ``k`` in ``[0, slots)`` sit at ``start + k * step_us``.
         self.slots = _ceil_div(span_us, self.step_us)
         #: The outages as frame-index ranges ``[a, b)``, sorted and merged.
-        self.outages = _index_ranges(self.settings.outages or [], self.start, self.step_us)
+        self.outages = _index_ranges(self.settings.outages or [], self.first, self.step_us)
         self._outage_ends = [b for _, b in self.outages]
         self.header = PmuHeader(
             station=[name for name, _, _ in STATIONS for _ in _MEASUREMENTS],
@@ -129,7 +129,7 @@ class SyntheticHistory(Playable, SourceModule):
     def frame_at(self, timestamp: datetime) -> PmuFrame:
         """The frame this source would hold at ``timestamp``: slow swings in
         frequency, voltage and angle, a phase apart per station."""
-        t = (timestamp - self.start) / _US / 1e6
+        t = (timestamp - self.first) / _US / 1e6
         values: list[float | None] = []
         for n, (_, kv, angle) in enumerate(STATIONS):
             values.append(kv * (1 + 0.01 * math.sin(2 * math.pi * t / 3600 + n)))
@@ -142,10 +142,10 @@ class SyntheticHistory(Playable, SourceModule):
     # -- frame indices ---------------------------------------------------------------
 
     def _at(self, k: int) -> datetime:
-        return self.start + k * self.step_us * _US
+        return self.first + k * self.step_us * _US
 
     def _us(self, moment: datetime) -> int:
-        return (ensure_utc(moment) - self.start) // _US
+        return (ensure_utc(moment) - self.first) // _US
 
     def _next_held(self, k: int, stop: int) -> int | None:
         """The first index at or after ``k``, below ``stop``, not in an outage."""

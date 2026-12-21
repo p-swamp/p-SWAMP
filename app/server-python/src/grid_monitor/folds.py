@@ -1,9 +1,9 @@
 """How a module's results fold into what the grid monitor's panels draw: one pure function per kind of
 result, ``(state, result) -> state``.
 
-``live.LiveGrid`` folds the live run's results with these. A view of the grid at another time (the
-results kept by a recorder, or computed again by a replay) folds its results with the same functions,
-so that it shows what the live run would have shown. Nothing here keeps state, reads the clock or
+``live.GridFeed`` folds a run's results with these: the live run's, and a browser's replay's. A view
+of the grid at another time (the results kept by a recorder, or computed again by a replay) folds its
+results with the same functions, so that it shows what the live run would have shown. Nothing here keeps state, reads the clock or
 changes its arguments. What a fold needs besides the state and the result (the window's layout, the
 branch a current measures) is passed in.
 """
