@@ -132,7 +132,9 @@ def playwright(
     Without --url, Playwright itself starts the stack with `docker compose up
     --build` (e2e/playwright.config.ts) and takes it down afterwards, so a
     `docker` CLI with compose is required; with only podman, start the server
-    yourself and pass --url. Installs e2e/ dependencies on a fresh checkout and
+    yourself and pass --url. With E2E_RECORDING=1 that stack takes
+    docker-compose.recording.yml too, so the grid monitor records its past and
+    e2e/grid-monitor-past.spec.ts runs (CI does). Installs e2e/ dependencies on a fresh checkout and
     the chromium browser (idempotent) before running, unless --chromium-path
     or E2E_CHROMIUM_EXECUTABLE_PATH selects an existing browser.
     """

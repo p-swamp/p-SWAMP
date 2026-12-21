@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { Wire } from '../app/client-web/src/api/wire'
 
+import { islandGamma as splitGamma, resetGrid as reset } from './helpers'
+
 // The grid monitor shows the live grid: one simulation of the grid in the CIM
 // graph, and one alarm list, for every client. Some tests split the grid on the
 // CIM graph (which every visitor shares) and put it back afterwards, so they run
@@ -10,37 +12,8 @@ test.describe.configure({ mode: 'serial' })
 /** A client id for the commands this spec sends itself (digits, as every id is). */
 const SPEC_CLIENT = '990001'
 
-/** The sample grid's two lines into Gamma: out, they split Gamma (with its own
- *  generator) off from Alpha and Beta, which the detector calls an island. */
-const GAMMA_LINES = ['Alpha-Gamma 400 kV line', 'Beta-Gamma 400 kV line']
-
-/**
- * Split the grid through the CIM graph app, the graph's one writer, as a visitor
- * on the grid page would. Runs against the three-substation sample grid (CI sets
- * PSWAMP_CIM_PATH to it); on any other grid, or a read-only graph, the test is
- * skipped, since which lines island what is the grid's own business.
- */
-async function islandGamma(page: Page) {
-    await expect
-        .poll(async () => (await page.request.get('/api/cim-graph/layout')).status(), { timeout: 60_000 })
-        .toBe(200)
-    const layout = await (await page.request.get('/api/cim-graph/layout')).json()
-    const lines = GAMMA_LINES.map((name) =>
-        layout.branches.find((branch: { name: string }) => branch.name === name),
-    )
-    test.skip(lines.some((line) => !line), 'needs the sample grid (PSWAMP_CIM_PATH)')
-    for (const line of lines) {
-        const answer = await page.request.post(`/api/cim-graph/lines/${line.mrid}?client_id=${SPEC_CLIENT}`, {
-            data: { open: true },
-        })
-        test.skip(!answer.ok(), `the graph cannot be edited: ${answer.status()}`)
-    }
-}
-
-/** Put the grid back as it was loaded. */
-async function resetGrid(page: Page) {
-    await page.request.post(`/api/cim-graph/reset?client_id=${SPEC_CLIENT}`)
-}
+const islandGamma = (page: Page) => splitGamma(page, SPEC_CLIENT)
+const resetGrid = (page: Page) => reset(page, SPEC_CLIENT)
 
 /** The shell's docks, on every dashboard. */
 const DOCKS = [

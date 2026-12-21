@@ -1717,8 +1717,12 @@ things worth knowing before extending it:
   remounting the map, the dashboard under or beside the map, the oscillation
   dashboard and its socket, and each focused route; `grid-monitor-replay.spec.ts` for
   its player (one browser replays the remote history while another stays live;
-  skipped without a remote source). Run them with `uv run pswamp test
-  playwright`. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
+  skipped without a remote source); `grid-monitor-past.spec.ts` for its past
+  time (`?time=past&at=`, the time bar, its slider, the docks reading the
+  recording, an open alarm's traces; skipped without a `frames` recorder).
+  Run them with `uv run pswamp test playwright`; with `E2E_RECORDING=1` the
+  stack Playwright starts takes `docker-compose.recording.yml` too, so the
+  past is recorded, as in CI's `playwright-e2e` job. **Unless given `--url` or `E2E_KEEP_STACK=1`, that run ends with
   `docker compose down`** (`global-teardown.ts`), so it stops a compose stack you
   already had up.
 

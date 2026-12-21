@@ -32,7 +32,11 @@ export function MonitorTimeBar() {
   const end = new Date(time.at * 1000)
 
   return (
-    <div className="flex shrink-0 flex-col gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-100">
+    <div
+      role="region"
+      aria-label="Recorded time"
+      className="flex shrink-0 flex-col gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-100"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <HistoryIcon className="size-3.5 shrink-0" />
         <span className="font-semibold">Recorded</span>

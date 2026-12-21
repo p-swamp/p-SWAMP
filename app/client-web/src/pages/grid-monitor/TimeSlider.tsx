@@ -76,6 +76,7 @@ export function TimeSlider({ at }: { at: number }) {
         {/* Outlined as well as filled: a steady grid is a band of no height, and must still show. */}
         {path && (
           <path
+            data-testid="time-slider-band"
             d={path}
             className="fill-sky-200/70 stroke-sky-200"
             strokeWidth={1}

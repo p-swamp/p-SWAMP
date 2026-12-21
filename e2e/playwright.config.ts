@@ -9,6 +9,15 @@ import path from 'node:path';
 const external = process.env.E2E_BASE_URL;
 
 /**
+ * E2E_RECORDING=1 starts the stack with docker-compose.recording.yml as well, so
+ * the grid monitor records the live grid's frames and grid-monitor-past.spec.ts
+ * runs rather than skipping. CI's playwright-e2e job sets it.
+ */
+const composeFiles = process.env.E2E_RECORDING === '1'
+  ? '-f docker-compose.yml -f docker-compose.recording.yml '
+  : '';
+
+/**
  * Read environment variables from file.
  * https://github.com/motdotla/dotenv
  */
@@ -81,7 +90,7 @@ export default defineConfig({
 
   /* Start the real server (built client baked in) before running tests. */
   webServer: external ? undefined : {
-    command: 'docker compose up --build',
+    command: `docker compose ${composeFiles}up --build`,
     // This config lives in e2e/, but docker-compose.yml is at the repo root —
     // Playwright's default cwd for the spawned process is the config's own
     // directory, so this must be pointed back explicitly.

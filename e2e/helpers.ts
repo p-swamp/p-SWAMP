@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process'
 import path from 'node:path'
 
-import { expect, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const REPO_ROOT = path.resolve(__dirname, '..')
 
@@ -36,4 +36,36 @@ export async function choose(page: Page, label: string, option: string): Promise
   await page.getByRole('combobox', { name: label }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
   await expect(page.getByRole('combobox', { name: label })).toHaveText(option)
+}
+
+/** The sample grid's two lines into Gamma: out, they split Gamma (with its own
+ *  generator) off from Alpha and Beta, which the detector calls an island. */
+const GAMMA_LINES = ['Alpha-Gamma 400 kV line', 'Beta-Gamma 400 kV line']
+
+/**
+ * Split the grid through the CIM graph app, the graph's one writer, as a visitor
+ * on the grid page would. Runs against the three-substation sample grid (CI sets
+ * PSWAMP_CIM_PATH to it); on any other grid, or a read-only graph, the test is
+ * skipped, since which lines island what is the grid's own business.
+ */
+export async function islandGamma(page: Page, clientId: string) {
+  await expect
+    .poll(async () => (await page.request.get('/api/cim-graph/layout')).status(), { timeout: 60_000 })
+    .toBe(200)
+  const layout = await (await page.request.get('/api/cim-graph/layout')).json()
+  const lines = GAMMA_LINES.map((name) =>
+    layout.branches.find((branch: { name: string }) => branch.name === name),
+  )
+  test.skip(lines.some((line) => !line), 'needs the sample grid (PSWAMP_CIM_PATH)')
+  for (const line of lines) {
+    const answer = await page.request.post(`/api/cim-graph/lines/${line.mrid}?client_id=${clientId}`, {
+      data: { open: true },
+    })
+    test.skip(!answer.ok(), `the graph cannot be edited: ${answer.status()}`)
+  }
+}
+
+/** Put the grid back as it was loaded. */
+export async function resetGrid(page: Page, clientId: string) {
+  await page.request.post(`/api/cim-graph/reset?client_id=${clientId}`)
 }
