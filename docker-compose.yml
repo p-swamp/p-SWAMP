@@ -81,6 +81,9 @@ services:
       # frequency drifts away from 50 Hz. RTSIM_LOAD_NOISE_SEED makes a run repeatable.
       RTSIM_LOAD_NOISE: "${RTSIM_LOAD_NOISE:-off}"
       RTSIM_LOAD_NOISE_SEED: "${RTSIM_LOAD_NOISE_SEED:-}"
+      # Seconds between the live simulation's SCADA scans, which the CIM graph keeps as its
+      # latest measurement values; from the shell, 2 otherwise. 0: no scans.
+      RTSIM_SCADA_PERIOD: "${RTSIM_SCADA_PERIOD:-2}"
       # Compose sync writes may not always emit inotify events in-container;
       # polling keeps reload reliable across host/container boundaries.
       WATCHFILES_FORCE_POLLING: "true"

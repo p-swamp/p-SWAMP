@@ -1949,7 +1949,10 @@ mind when editing that command (`tools/src/pswamp_tools/commands/deploy.py`):
   compose stack, starting at once beside the others (a runner of its own, so
   it does not load theirs), and fails when the capacity it finds is below the
   job's `LOAD_TEST_MIN_CLIENTS` (1 for now): raise that as the performance work
-  lands, never lower it to make a run pass. None is
+  lands, never lower it to make a run pass. It runs with SCADA scans every
+  2 s, as a deployment does (`RTSIM_SCADA_PERIOD`, which compose passes through;
+  `0` turns them off): on those runners their writes to the CIM graph cost about
+  half the capacity (~2 clients with them, 3-5 without). None is
   yet a required check. Every job drives the repo through the `pswamp` CLI. The
   workflow publishes nothing. `dependency-review` checks only dependency changes
   between the pull request's base and head, using

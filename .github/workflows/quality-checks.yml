@@ -289,6 +289,11 @@ jobs:
       LOAD_TEST_MIN_CLIENTS: "1"
       # The run cap, the top of the search, so each level is served whole.
       PMU_TEST_STREAMER_MAX_RUNS: "32"
+      # SCADA scans on, every 2 s as in a deployment (compose passes it to the server), so their
+      # writes to the CIM graph are part of what is measured. On these runners they cost about
+      # half the capacity (~2 clients with them, 3-5 without) and push a switch or seek over 2 s
+      # in ~1 sample of 12 at 1-2 clients; 1 client still holds. "0" measures the clients alone.
+      RTSIM_SCADA_PERIOD: "2"
       # No PSWAMP_CIM_PATH, unlike the other jobs: the live grid runs on Nordic44 (LazyCIM
       # downloads it when the server starts), so its cost on the server is part of what is measured.
     steps:
