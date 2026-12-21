@@ -40,7 +40,9 @@ async function open(page: Page) {
   await page.goto('/cim-graph')
   // the first visit loads the graph, which can take a while (a store to fill, profiles to fetch)
   await expect(page.getByText('Online', { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(lines(page).first()).toBeVisible({ timeout: 30_000 })
+  // attached, not visible: a line's hit path is its geometry, and a vertical or horizontal one (Nordic44's
+  // Oslo-Asker) has an empty box, which Playwright calls hidden
+  await expect(lines(page).first()).toBeAttached({ timeout: 30_000 })
   test.skip(await page.getByText('The graph is read-only').isVisible(), 'the graph has no CGMES profiles')
   // The graph loads before the simulation can accept commands. Its first live data creates the chart.
   await expect(page.getByTestId('chart-f').locator('canvas')).toBeVisible({ timeout: 60_000 })
