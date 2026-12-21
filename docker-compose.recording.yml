@@ -6,7 +6,8 @@
 # - a recorder of the live grid's frames, `frames`, which the grid monitor reads a past
 #   window from (GET /api/time-window/history). GRID_MONITOR_SOURCES replaces the
 #   pipeline file's sources, so it lists them all again: keep it in step with
-#   pipelines/grid-monitor.toml (the file's settings of `records` and `results` still apply);
+#   pipelines/grid-monitor.toml (the file's settings of `records` and `results` still apply)
+#   and with docker-compose.yml's, which adds the remote history after the simulation;
 # - a recorder of the synthetic live feed, added as a source of the PMU test streamer.
 # Each recorder keeps its files in a subfolder named after itself. Without this file
 # the stack keeps nothing past the container.
@@ -22,7 +23,7 @@ services:
       # The grid monitor's recorders (pipelines/grid-monitor.toml): only where they write.
       RECORDS_DIR: "/data/recordings"
       RESULTS_DIR: "/data/recordings"
-      GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,records:recorder,results:recorder,frames:recorder"
+      GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,remote:remote-history,records:recorder,results:recorder,frames:recorder"
       FRAMES_DIR: "/data/recordings"
       FRAMES_FEED: "rtsim"
       FRAMES_ROLL_HOURS: "1"

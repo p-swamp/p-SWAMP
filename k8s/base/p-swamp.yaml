@@ -92,9 +92,12 @@ spec:
               value: http://$(PSWAMP_REMOTE_DATA_HOST):8100
             # The grid monitor's sources: its file's simulation first (a browser starts on the live
             # grid), and the remote history (REMOTE_URL), which a browser can replay instead, in a run
-            # of its own while everyone else stays on live. Only the server reads them.
+            # of its own while everyone else stays on live. Only the server reads them. This replaces
+            # the file's sources, so it names its recorders again, `records` (the alarms) and
+            # `results`; the file's settings for them still apply. They write under /tmp unless an
+            # overlay mounts a volume and sets RECORDS_DIR and RESULTS_DIR.
             - name: GRID_MONITOR_SOURCES
-              value: rtsim:rtsim-from-cim,remote:remote-history
+              value: rtsim:rtsim-from-cim,remote:remote-history,records:recorder,results:recorder
             # The CIM graph, in the Oxigraph below, of which this server is the only writer: it
             # loads the grid into the empty store when it starts. The grid is PSWAMP_CIM_PATH, a folder
             # of CGMES files: the repo's modified Nordic44, which the image carries (CC BY-NC-SA 4.0,

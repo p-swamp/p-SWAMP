@@ -918,7 +918,9 @@ process of its own, so **no other pipeline names `rtsim-from-cim`**, in its file
 `<APP>_SOURCES` of compose or k8s: that would be a second simulation, unsynchronised with the
 first (it was, when the streamer listed it too). Its own pipeline may: `GRID_MONITOR_SOURCES`
 in compose and k8s adds the remote history after it, keeping it first, so a browser starts on
-the live grid. A module over the live grid joins that file;
+the live grid. It replaces the file's sources, so it names every one of them again (`records`
+and `results` too: without them the alarm list neither survives a restart nor has a history,
+and the monitor has no past). A module over the live grid joins that file;
 a page reads that pipeline's runs, or its frames off the transport as `cim_live` does.
 `app/server-python/tests/test_pipeline_files.py` holds both. The islanding detection app
 (`src/islanding_detection/`) serves that pipeline, so its lifespan starts the simulation;

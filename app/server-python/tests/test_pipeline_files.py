@@ -110,6 +110,17 @@ def test_a_deployment_s_grid_monitor_sources_start_with_the_simulation(deploymen
     assert all(value.split(",")[0] == f"rtsim:{SIMULATION}" for value in values), values
 
 
+@pytest.mark.parametrize("deployment", [*DEPLOYMENTS, "docker-compose.recording.yml"])
+def test_a_deployment_s_grid_monitor_sources_keep_every_source_of_the_file(deployment):
+    """GRID_MONITOR_SOURCES replaces the file's sources: a deployment may add to them (the remote
+    history, a recorder of frames), and dropping one drops what it does. Without `records` the alarm
+    list does not survive a restart and has no history; without `results` there is no past."""
+    file = Pipeline.load(GRID_MONITOR).sources().instances
+    wanted = {f"{name}:{source.name}" for name, source in file.items()}
+    for value in (value for name, value in _sources_settings(deployment) if name == OWN_SOURCES):
+        assert wanted <= set(value.split(",")), f"{deployment} drops {sorted(wanted - set(value.split(',')))}"
+
+
 def test_the_grid_monitor_replays_a_history_beside_the_simulation(monkeypatch):
     monkeypatch.setenv(OWN_SOURCES, f"rtsim:{SIMULATION},history:synthetic-history")
     pipeline = Pipeline.load(GRID_MONITOR)
