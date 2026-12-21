@@ -159,16 +159,18 @@ class FrameCodec(Codec[PmuFrame]):
             picks = ", ".join("NULL::DOUBLE" if p is None else f"vals[{p + 1}]" for p in positions)
             sql = f"SELECT epoch_us(ts){', ' if picks else ''}{picks} FROM pmu WHERE layout = ? AND ts >= ? AND ts < ? ORDER BY ts"
             return con.execute(sql, [layout, *bounds]).fetchall()
-        picks = []
-        for p in positions:
-            if p is None:
-                picks += ["NULL::DOUBLE", "NULL::DOUBLE"]
-            else:
-                value = f"vals[{p + 1}]"
-                picks += [f"min({value}) FILTER (WHERE NOT isnan({value}))", f"max({value}) FILTER (WHERE NOT isnan({value}))"]
+        # Each column picked out of ``vals`` once, a NaN as NULL, then aggregated: written as
+        # ``min(vals[i]) FILTER (WHERE NOT isnan(vals[i]))`` DuckDB picks it four times a row, which on
+        # Nordic44's 486 columns made an hour of 43 frequencies five times slower.
+        picks = [
+            "NULL::DOUBLE" if p is None else f"CASE WHEN isnan(vals[{p + 1}]) THEN NULL ELSE vals[{p + 1}] END"
+            for p in positions
+        ]
+        inner = "".join(f", {pick} AS c{k}" for k, pick in enumerate(picks))
+        extremes = "".join(f", min(c{k}), max(c{k})" for k in range(len(picks)))
         sql = (
-            f"SELECT (epoch_us(ts) - ?) // ? AS b{', ' if picks else ''}{', '.join(picks)} FROM pmu "
-            "WHERE layout = ? AND ts >= ? AND ts < ? GROUP BY b ORDER BY b"
+            f"SELECT b{extremes} FROM (SELECT (epoch_us(ts) - ?) // ? AS b{inner} FROM pmu "
+            "WHERE layout = ? AND ts >= ? AND ts < ?) GROUP BY b ORDER BY b"
         )
         origin = epoch_us(start)
         return con.execute(sql, [origin, bucket_us, layout, *bounds]).fetchall()
