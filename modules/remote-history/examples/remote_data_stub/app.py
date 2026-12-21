@@ -16,7 +16,7 @@ generator where it stands.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -78,16 +78,61 @@ def encode(message: RemoteDataResult, media: str) -> bytes:
     return message.to_line()
 
 
-#: The two stations with fixed values in ``PhasorsResponse.test_record``; any further station gets values derived from its number.
+#: The stations the stub serves: those where the PMUs of the default grid, grids/nordic44, measure
+#: frequency and voltage, named as the live simulation of it names them (``<substation>_<kV>``), so
+#: that a replay is on the grid the monitor draws. A list, not read from the grid: the stub stands
+#: for a service that knows nothing of p-SWAMP's CIM graph. The tests hold the two equal.
+STATIONS = (
+    "AJAURE_300", "ARENDAL_300", "ARRIE_HVDC_420", "ASKER_300", "AURLAND_420", "BLAFALLI_300",
+    "DAGALI_420", "DANNEBO_HVDC_420", "EIDFJORD_420", "ESTLINK_HVDC_420", "FEDA_HVDC_300",
+    "FORSMARK_420", "GEILO_420", "GRUNDFORS_420", "HAGAFOSS_420", "HALDEN_420", "HELSINKI_420",
+    "HJALTA_420", "HOGASEN_300", "JARPSTROMMEN_420", "KARLSH_HVDC_420", "KONGSBERG_420",
+    "KRISTIANSAND_300", "KRISTIA_HVDC_300", "KVILLDAL_300", "MALMO_420", "MO_300", "NARVIK_420",
+    "OSKARSHAMN_420", "OSLO_300", "OULU_420", "PORJUS_420", "RINGHALS_420", "SANDEFJORD_420",
+    "SIMA_300", "SKIEN_420", "STAVANGER_300", "SYLLING_420", "SYSLE_420", "TENHULT_420",
+    "TRETTEN_300", "TRONDHEIM_300", "VYBORG_HVDC_420",
+)
+
+#: The two stations ``PhasorsResponse.test_record`` knows: every station's values are a copy of one's.
 BASE_STATIONS = ("NO 12345", "NO 54321")
 
 
-def station_ids(count: int) -> list[str]:
-    """``count`` station ids: the two base stations, then copies named ``NO 20000``, ``NO 20001``, ..."""
-    return [*BASE_STATIONS, *(f"NO {20000 + n}" for n in range(max(count - len(BASE_STATIONS), 0)))][:count]
+def _station_name(station_id: str) -> str:
+    substation, _, kv = station_id.rpartition("_")
+    return f"{substation} {kv} kV"
 
 
-#: Rows of values the stub serves: each station's phasors are built for ``TABLE_ROWS``
+def _record(ts: datetime, station_id: str, index: int) -> PhasorsData:
+    """A base station's rows as ``station_id``'s: its id, its labels, and its voltages at its level."""
+    msg = PhasorsResponse.test_record("", ts, 0, [BASE_STATIONS[index % len(BASE_STATIONS)]]).msg
+    substation, _, level = station_id.rpartition("_")
+    kv = int(level)
+    kv_base = [int(label.split("_")[0]) for label in msg.phasor]
+    return msg.model_copy(update={
+        "station": [station_id] * msg.len,
+        "phasor": [f"{kv}_{substation}_{label.split('_', 2)[2]}" for label in msg.phasor],
+        "mag": [mag * kv / base if voltage else mag for mag, base, voltage in zip(msg.mag, kv_base, msg.voltage)],
+    })
+
+
+def _response(request_id: str, ts: datetime, seq: int, stations: Sequence[tuple[str, int]]) -> PhasorsResponse:
+    """One record holding the rows of every ``(station id, index)``, in order."""
+    parts = [_record(ts, station, index) for station, index in stations]
+    return PhasorsResponse(
+        mrid=request_id,
+        v=1,
+        ts=datetime.now(),
+        seq=seq,
+        kind="timestamp",
+        msg=PhasorsData.model_construct(
+            ts=ts,
+            len=sum(part.len for part in parts),
+            **{name: [value for part in parts for value in getattr(part, name)] for name in _COLUMNS},
+        ),
+    )
+
+
+#: Rows of values the stub serves: each station's rows are built for ``TABLE_ROWS``
 #: instants spread over ``TABLE_SPAN``, once, and a frame takes the row of its place in
 #: that span. A timestamp always gets the same values, and the values repeat every span.
 TABLE_ROWS = 50
@@ -115,17 +160,19 @@ class RecordTable:
     def __init__(self) -> None:
         self._rows: dict[str, list[tuple[int, list[bytes]]]] = {}
 
-    def rows(self, station_id: str) -> list[tuple[int, list[bytes]]]:
-        """A station's rows, each its number of phasor rows and its items of every
-        column. Built on first use."""
-        if station_id not in self._rows:
+    def rows(self, station_id: str, index: int) -> list[tuple[int, list[bytes]]]:
+        """A station's rows, each its number of phasor rows and its items of every column;
+        ``index`` is its place among the stub's stations, which picks the base station it
+        copies, as ``_record`` does. Built on first use."""
+        key = (station_id, index % len(BASE_STATIONS))
+        if key not in self._rows:
             step = TABLE_SPAN / TABLE_ROWS
             rows = []
             for row in range(TABLE_ROWS):
-                msg = PhasorsResponse.test_record("", _TABLE_START + row * step, 0, [station_id]).msg
+                msg = _record(_TABLE_START + row * step, station_id, index)
                 rows.append((msg.len, [_COLUMN_ADAPTERS[name].dump_json(getattr(msg, name))[1:-1] for name in _COLUMNS]))
-            self._rows[station_id] = rows
-        return self._rows[station_id]
+            self._rows[key] = rows
+        return self._rows[key]
 
     @staticmethod
     def row(ts: datetime) -> int:
@@ -143,10 +190,10 @@ class RecordTable:
         )
         return b'"len":' + str(sum(count for count, _ in stations)).encode() + b"," + b",".join(columns) + b"}}\n"
 
-    def line(self, request_id: str, ts: datetime, seq: int, station_ids: list[str], now: datetime) -> bytes:
-        """One record line; ``answer`` builds the same from parts it renders once a frame."""
+    def line(self, request_id: str, ts: datetime, seq: int, stations: Sequence[tuple[str, int]], now: datetime) -> bytes:
+        """One record line, for ``stations`` as ``(id, index)``; ``answer`` builds the same from parts it renders once a frame."""
         head, mid = frame_parts(_STR.dump_json(request_id), ts, now)
-        rows = [self.rows(station) for station in station_ids]
+        rows = [self.rows(station, index) for station, index in stations]
         return head + str(seq).encode() + mid + self.msg_tail(rows, self.row(ts))
 
 
@@ -156,14 +203,16 @@ def frame_parts(mrid: bytes, ts: datetime, now: datetime) -> tuple[bytes, bytes]
     return head, b',"kind":"timestamp","msg":{"ts":' + _DATETIME.dump_json(ts) + b","
 
 
-def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> FastAPI:
+def create_app(source: SourceModule, *, stations: Sequence[str] = STATIONS[:2]) -> FastAPI:
+    """The service over ``source``'s timestamps, for ``stations`` (``<substation>_<kV>`` ids)."""
     # A set of one reads the source as the core does: opened on first use, a
     # record without a timestamp dropped, nothing at or past the range's end.
     sources = SourceSet([source])
-    all_stations = station_ids(stations)
     table = RecordTable()
-    for station in all_stations:
-        table.rows(station)
+    # A station's place among the stub's stations picks the base station it copies.
+    index_of = {station: index for index, station in enumerate(sorted(stations))}
+    for station, index in index_of.items():
+        table.rows(station, index)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -189,11 +238,7 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
         return {
             "start": held and held.start,
             "end"  : held and held.end,
-            "stations": [
-                {"id": "NO 12345", "name": "NO 12345 stasjon AB3"},
-                {"id": "NO 54321", "name": "NO 54321 stasjon BA1"},
-                *({"id": station, "name": f"{station} stasjon"} for station in all_stations[len(BASE_STATIONS):]),
-            ],
+            "stations": [{"id": station, "name": _station_name(station)} for station in index_of],
         }
 
 
@@ -216,22 +261,22 @@ def create_app(source: SourceModule, *, stations: int = len(BASE_STATIONS)) -> F
     async def answer(request_id: str, query: RemoteDataQuery, media: str) -> AsyncIterator[bytes]:
         logger.info(f"query {request_id}: {query.stations} [{query.start}, {query.end}) limit {query.limit} as {media}")
 
-        stations = sorted(query.stations if query.stations is not None else all_stations)
+        asked = [(station, index) for station, index in index_of.items() if query.stations is None or station in query.stations]
 
         seq = 1
-        rows = [table.rows(station) for station in stations]
         mrid = _STR.dump_json(request_id)
 
         try:
-            if stations:
+            if asked:
                 stream = await sources.consume(query.start, query.end)
                 async with contextlib.aclosing(stream):
                     async for frame in stream:
                         # One record per timestamp, holding every station. ``limit`` counts these
                         # records, not the phasor rows in them.
                         if media == MSGPACK:
-                            yield encode(PhasorsResponse.test_record(request_id, frame.timestamp, seq, stations), media)
+                            yield encode(_response(request_id, frame.timestamp, seq, asked), media)
                         else:
+                            rows = [table.rows(station, index) for station, index in asked]
                             head, mid = frame_parts(mrid, frame.timestamp, datetime.now())
                             yield head + str(seq).encode() + mid + table.msg_tail(rows, table.row(frame.timestamp))
                         seq += 1

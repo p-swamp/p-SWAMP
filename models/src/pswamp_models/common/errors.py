@@ -14,9 +14,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
-
 from .data_model import DataModel
+from .examples import Field
 
 __all__ = ["ErrorEvent"]
 
@@ -26,7 +25,18 @@ class ErrorEvent(DataModel):
 
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="When the failure was seen.")
-    source: str = Field(description="Who saw it: 'player', or a module's name.")
-    message: str = Field(description="One line for a person: what failed.")
-    detail: str | None = Field(default=None, description="The cause, e.g. 'Type: text' of an exception.")
-    request_id: str | None = Field(default=None, description="The command this answers, if any.")
+    source: str = Field(description="Who saw it: 'player', or a module's name.", example="range-summary")
+    message: str = Field(
+        description="One line for a person: what failed.",
+        example="range-summary refused SummarizeRangeCommand",
+    )
+    detail: str | None = Field(
+        default=None,
+        description="The cause, e.g. 'Type: text' of an exception.",
+        example="ValueError: no frames in [09:00:00, 09:00:10)",
+    )
+    request_id: str | None = Field(
+        default=None,
+        description="The command this answers, if any.",
+        example="5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+    )

@@ -2,8 +2,11 @@ import { useEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 
+import { utcTicks } from '../clock'
+import { useClock } from '../monitorTime'
 import { PLOT_BACKGROUND } from '../palette'
 import type { ChannelInfo, WindowBuffer } from './useTimeWindowSocket'
+import { xRange } from './xRange'
 
 /**
  * Trace colours for when each channel is to be told apart. Enough to keep a
@@ -71,6 +74,8 @@ export function TimeWindowChart({
 }) {
   const container = useRef<HTMLDivElement | null>(null)
   const plot = useRef<uPlot | null>(null)
+  // As the docks beside it: local time on the live grid, UTC on a replay.
+  const { utc } = useClock()
 
   // Read by the plot whenever it draws; updated after commit, never in render.
   const strokeRef = useRef(strokeOf)
@@ -93,9 +98,15 @@ export function TimeWindowChart({
         width: node.clientWidth || 640,
         height,
         // Times are epoch seconds, uPlot's native x scale, so the axis formats
-        // as wall-clock time with no extra configuration.
+        // as the viewer's wall-clock time with no extra configuration.
+        ...(utc && { tzDate: (t: number) => uPlot.tzDate(new Date(t * 1000), 'Etc/UTC') }),
+        scales: {
+          x: {
+            range: (u, min, max) => xRange(u.data[0], buffer.current?.span ?? null, min, max),
+          },
+        },
         series: [
-          {},
+          utc ? { label: 'Time (UTC)' } : {},
           ...channels.map((channel, i) => ({
             label: channel.label,
             // uPlot asks again on every draw, which is what lets the colour
@@ -113,6 +124,10 @@ export function TimeWindowChart({
             stroke: AXIS_COLOR,
             grid: { stroke: GRID_COLOR },
             ticks: { stroke: GRID_COLOR },
+            ...(utc && {
+              space: 80, // room for "00:00:10"
+              values: (_u: uPlot, ticks: number[], _axis: number, _space: number, step: number) => utcTicks(ticks, step),
+            }),
           },
           {
             stroke: AXIS_COLOR,
@@ -160,7 +175,7 @@ export function TimeWindowChart({
       plot.current?.destroy()
       plot.current = null
     }
-  }, [buffer, channels, height, legend, yLabel])
+  }, [buffer, channels, height, legend, yLabel, utc])
 
   // Redraw on each new batch of samples. Outside React's render cycle entirely.
   useEffect(

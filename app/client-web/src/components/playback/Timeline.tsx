@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import type { PlayerStatus } from './usePmuStreamSocket'
+import type { PlayerStatus } from './types'
 import { formatInstant, formatSpan, formatUtc, parseUtc } from './time'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'

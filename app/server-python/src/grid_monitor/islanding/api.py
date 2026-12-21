@@ -1,38 +1,41 @@
-"""Islanding detection and its alarms, over the live grid.
+"""Islanding detection and its alarms, over the grid this browser reads: live, or its replay.
 
 The web counterpart of the desktop's islanding alarm view and alarm overview. The detector is the
-``islanding-detection`` module; its assessments and alarms reach every view at once (``LIVE``), about
-once a second, and are sent when they arrive.
+``islanding-detection`` module; its assessments and alarms reach every view of a feed at once
+(``VIEWS``), about once a second, and are sent when they arrive.
 
-**An alarm is everyone's.** The grid is one, so its alarm list is too: an operator who acknowledges,
-silences or annotates an alarm does so for every viewer, and every open view is sent the change at
-once (``LIVE.nudge``). The commands still say whose browser they come from (``client_id``), as every
-command does: it is in the access log, and it is not authentication.
+**An alarm is everyone's who reads its feed.** The live grid is one, so its alarm list is too: an
+operator who acknowledges, silences or annotates a live alarm does so for every viewer on live, and
+every such view is sent the change at once (``nudge``). A replay's alarms are its browser's alone.
+The commands still say whose browser they come from (``client_id``), as every command does: it is in
+the access log, it picks the feed, and it is not authentication.
 """
 
 from fastapi import APIRouter, HTTPException, WebSocket
 from pydantic import BaseModel, Field
-from shared import ClientId, CommandAck, get_logger
+from shared import ClientId, CommandAck, get_logger, read_client_id
 
 from pswamp_web.pump import serve_updates
 from pswamp_web.wire import AlarmList, IslandingState
 
-from ..live import ALARMS, ISLANDING, LIVE, accept
+from ..feeds import feed_for
+from ..live import ALARMS, ISLANDING, VIEWS, GridFeed, accept
 
 logger = get_logger("grid-monitor.islanding")
 router = APIRouter()
 
 
-def current_message() -> IslandingState:
-    return IslandingState(islanding=LIVE.islanding, alarms=AlarmList(alarms=LIVE.alarm_list()))
+def current_message(feed: GridFeed) -> IslandingState:
+    return IslandingState(islanding=feed.islanding, alarms=AlarmList(alarms=feed.alarm_list()))
 
 
 @router.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     if not await accept(ws):
         return
-    with LIVE.updates(ISLANDING, ALARMS) as updates:
-        await serve_updates(ws, updates, lambda _event: current_message())
+    client_id = read_client_id(ws)
+    with VIEWS.updates(client_id, ISLANDING, ALARMS) as updates:
+        await serve_updates(ws, updates, lambda _event: current_message(feed_for(client_id)))
 
 
 # An operator note longer than this is a report, not an annotation; truncated
@@ -60,11 +63,12 @@ class AlarmNote(BaseModel):
 
 
 def _annotate(client_id: str, alarm_uuid: str, event_type: str, message: str) -> None:
-    """Apply one operator event to the alarm, for everyone, or 404."""
-    if not LIVE.alarms.annotate(alarm_uuid, event_type, message):
+    """Apply one operator event to the alarm, for everyone reading the browser's feed, or 404."""
+    feed = feed_for(client_id)
+    if not feed.alarms.annotate(alarm_uuid, event_type, message, feed.now()):
         raise HTTPException(status_code=404, detail=f"no alarm {alarm_uuid}")
     logger.info("alarm %s: %s, from client %s", alarm_uuid, event_type, client_id)
-    LIVE.nudge()
+    feed.nudge()
 
 
 @router.post("/alarms/{alarm_uuid}/acknowledge", operation_id="islanding_acknowledge")

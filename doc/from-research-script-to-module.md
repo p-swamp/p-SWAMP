@@ -137,7 +137,7 @@ In the same pull request, add a line to `CODEOWNERS` making the researcher the
 owner of `modules/<name>/`. That makes the boundary explicit, and sends them
 the reviews of changes to their module.
 
-Panels and pages (`LiveGrid.handle`, a React panel) stay with the core
+Panels and pages (`GridFeed.handle`, a React panel) stay with the core
 contributors. The page the generator writes is enough to start with.
 
 ## Stage 4: Further work on the module (researcher, one git recipe)

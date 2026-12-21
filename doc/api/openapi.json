@@ -142,11 +142,17 @@
         "properties": {
           "name": {
             "description": "The module's name.",
+            "examples": [
+              "frame-stats"
+            ],
             "title": "Name",
             "type": "string"
           },
           "uuid": {
             "description": "This instance's id.",
+            "examples": [
+              "b1946ac92492d2347c6235b4d2611184"
+            ],
             "title": "Uuid",
             "type": "string"
           }
@@ -296,7 +302,7 @@
         "type": "object"
       },
       "ChannelCatalogue": {
-        "description": "Body of ``GET /api/time-window/channels``: every selectable channel.\n\nStatic for the life of the process, which is why it is a plain GET rather than\nsomething pushed down the socket. Declared as a model so the catalogue is in\nthe contract -- it used to be built as a hand-dumped dict, which published as\na bare `object` and left the client casting an implicitly-`any` response.",
+        "description": "Body of ``GET /api/time-window/channels``: every selectable channel of what a browser reads.\n\nThe same list rides on every full ``TimeWindowSlice`` as ``catalogue``, which is how a view\nhears that it changed (a new layout, or a switch between the live grid and a replay). Declared\nas a model so the catalogue is in the contract -- it used to be built as a hand-dumped dict,\nwhich published as a bare `object` and left the client casting an implicitly-`any` response.",
         "properties": {
           "channels": {
             "items": {
@@ -313,9 +319,20 @@
         "type": "object"
       },
       "ChannelSelection": {
-        "description": "Body of POST /selection.",
+        "description": "Body of POST /selection: channel indices, or a measurement (every channel of it).",
         "properties": {
           "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Channel indices, as listed by GET /channels.",
             "examples": [
               [
@@ -324,16 +341,24 @@
                 204
               ]
             ],
-            "items": {
-              "type": "integer"
-            },
-            "title": "Channels",
-            "type": "array"
+            "title": "Channels"
+          },
+          "measurement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every channel of this measurement (a Channel's measurement, such as f), on whatever this browser reads: kept when the layout changes, or the browser switches to a replay and back. 422 when nothing read now measures it.",
+            "examples": [
+              "f"
+            ],
+            "title": "Measurement"
           }
         },
-        "required": [
-          "channels"
-        ],
         "title": "ChannelSelection",
         "type": "object"
       },
@@ -540,11 +565,17 @@
         "properties": {
           "auto_pause": {
             "description": "The player is paused when the frequency leaves the band.",
+            "examples": [
+              true
+            ],
             "title": "Auto Pause",
             "type": "boolean"
           },
           "band_hz": {
             "description": "How far from nominal still counts as in band.",
+            "examples": [
+              0.1
+            ],
             "title": "Band Hz",
             "type": "number"
           },
@@ -558,15 +589,24 @@
               }
             ],
             "description": "Mean frequency minus nominal.",
+            "examples": [
+              -0.132
+            ],
             "title": "Deviation Hz"
           },
           "excursions": {
             "description": "Excursions out of the band seen so far.",
+            "examples": [
+              2
+            ],
             "title": "Excursions",
             "type": "integer"
           },
           "in_band": {
             "description": "The mean frequency is within the band.",
+            "examples": [
+              false
+            ],
             "title": "In Band",
             "type": "boolean"
           }
@@ -582,9 +622,33 @@
         "type": "object"
       },
       "ExcursionResult": {
+        "examples": [
+          {
+            "app": {
+              "name": "excursion",
+              "uuid": "b1946ac92492d2347c6235b4d2611184"
+            },
+            "mRID": null,
+            "parameters": {
+              "band_hz": 0.1,
+              "nominal_hz": 50.0
+            },
+            "request_id": null,
+            "result": {
+              "auto_pause": true,
+              "band_hz": 0.1,
+              "deviation_hz": -0.132,
+              "excursions": 2,
+              "in_band": false
+            },
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v1"
+          }
+        ],
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -596,11 +660,15 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -618,7 +686,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/Excursion"
+            "$ref": "#/components/schemas/Excursion",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -672,7 +741,7 @@
         "type": "object"
       },
       "FeedStatus": {
-        "description": "The PMU stream feeding every application: the live grid simulation.",
+        "description": "The PMU stream feeding the applications this browser sees: the live grid simulation, or the\nhistory it replays.",
         "properties": {
           "data_rate": {
             "description": "Frames per second, as the stream declares it; 0 before the first.",
@@ -696,6 +765,16 @@
             "description": "Frames received since the server started.",
             "title": "Frames",
             "type": "integer"
+          },
+          "mode": {
+            "default": "live",
+            "description": "live: the simulation, shared by everyone; replay: this browser's own run of a history.",
+            "enum": [
+              "live",
+              "replay"
+            ],
+            "title": "Mode",
+            "type": "string"
           },
           "n_channels": {
             "description": "Columns per frame; 0 before the first.",
@@ -736,6 +815,9 @@
               }
             ],
             "description": "Largest minus smallest voltage angle.",
+            "examples": [
+              12.4
+            ],
             "title": "Angle Spread Deg"
           },
           "max_frequency_hz": {
@@ -746,6 +828,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Highest of the stations' frequencies.",
+            "examples": [
+              50.001
             ],
             "title": "Max Frequency Hz"
           },
@@ -759,6 +845,9 @@
               }
             ],
             "description": "Mean of the stations' frequencies.",
+            "examples": [
+              49.998
+            ],
             "title": "Mean Frequency Hz"
           },
           "mean_voltage_kv": {
@@ -769,6 +858,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Mean of the stations' voltage magnitudes.",
+            "examples": [
+              402.3
             ],
             "title": "Mean Voltage Kv"
           },
@@ -781,10 +874,17 @@
                 "type": "null"
               }
             ],
+            "description": "Lowest of the stations' frequencies.",
+            "examples": [
+              49.996
+            ],
             "title": "Min Frequency Hz"
           },
           "n_stations": {
             "description": "Stations with a frequency value in this frame.",
+            "examples": [
+              4
+            ],
             "title": "N Stations",
             "type": "integer"
           }
@@ -801,9 +901,31 @@
         "type": "object"
       },
       "FrameStatsResult": {
+        "examples": [
+          {
+            "app": {
+              "name": "frame-stats",
+              "uuid": "b1946ac92492d2347c6235b4d2611184"
+            },
+            "mRID": null,
+            "parameters": {},
+            "request_id": null,
+            "result": {
+              "angle_spread_deg": 12.4,
+              "max_frequency_hz": 50.001,
+              "mean_frequency_hz": 49.998,
+              "mean_voltage_kv": 402.3,
+              "min_frequency_hz": 49.996,
+              "n_stations": 4
+            },
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v1"
+          }
+        ],
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -815,11 +937,15 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -837,7 +963,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/FrameStats"
+            "$ref": "#/components/schemas/FrameStats",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -1193,11 +1320,25 @@
         "properties": {
           "header_id": {
             "description": "The `PmuHeader.header_id` of the layout the assessment was made on.",
+            "examples": [
+              "fa3f8ff01947"
+            ],
             "title": "Header Id",
             "type": "string"
           },
           "islands": {
             "description": "The groups of stations separated from the main system, largest first; empty when the grid is whole.",
+            "examples": [
+              [
+                {
+                  "mean_freq": 50.214,
+                  "stations": [
+                    "Gamma_400",
+                    "Gamma_132"
+                  ]
+                }
+              ]
+            ],
             "items": {
               "$ref": "#/components/schemas/IslandGroup"
             },
@@ -1214,6 +1355,9 @@
               }
             ],
             "description": "Hz: the main system's mean smoothed frequency over the assessed window; null when no station had a full window.",
+            "examples": [
+              49.873
+            ],
             "title": "Main Mean Freq"
           },
           "status": {
@@ -1223,11 +1367,17 @@
               "Alert",
               "Emergency"
             ],
+            "examples": [
+              "Emergency"
+            ],
             "title": "Status",
             "type": "string"
           },
           "unassigned": {
             "description": "Stations in no group: a missing or zero frequency somewhere in the window.",
+            "examples": [
+              []
+            ],
             "items": {
               "type": "string"
             },
@@ -1246,9 +1396,40 @@
         "type": "object"
       },
       "IslandingDetectionResult": {
+        "examples": [
+          {
+            "app": {
+              "name": "islanding-detection",
+              "uuid": "b1946ac92492d2347c6235b4d2611184"
+            },
+            "mRID": null,
+            "parameters": {
+              "window_s": 10.0
+            },
+            "request_id": null,
+            "result": {
+              "header_id": "fa3f8ff01947",
+              "islands": [
+                {
+                  "mean_freq": 50.214,
+                  "stations": [
+                    "Gamma_400",
+                    "Gamma_132"
+                  ]
+                }
+              ],
+              "main_mean_freq": 49.873,
+              "status": "Emergency",
+              "unassigned": []
+            },
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v2"
+          }
+        ],
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -1260,11 +1441,15 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -1282,7 +1467,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/IslandingDetectionBody"
+            "$ref": "#/components/schemas/IslandingDetectionBody",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -1317,7 +1503,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest alarm event; null until the first."
+            "description": "The module's latest alarm event, likewise."
           },
           "player": {
             "$ref": "#/components/schemas/PlayerStatus",
@@ -1332,7 +1518,7 @@
                 "type": "null"
               }
             ],
-            "description": "The module's latest result; null until the first."
+            "description": "The module's latest result on what is shown now; null until the first, and again after a seek or a switch of source."
           },
           "type": {
             "const": "state",
@@ -2779,11 +2965,77 @@
         "title": "PhasorSnapshot",
         "type": "object"
       },
+      "PlayerState": {
+        "description": "Pushed on connect and whenever the player's status changes.",
+        "properties": {
+          "data_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Frames per second of the stream shown; null before its first frame.",
+            "title": "Data Rate"
+          },
+          "other_grid": {
+            "default": false,
+            "description": "The replay was recorded under another grid model than the live grid's, the one the map draws: stations of the same name may be connected differently.",
+            "title": "Other Grid",
+            "type": "boolean"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerStatus",
+            "description": "Which source this browser's monitor reads, and where it is."
+          },
+          "type": {
+            "const": "state",
+            "default": "state",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "data_rate"
+        ],
+        "title": "PlayerState",
+        "type": "object"
+      },
       "PlayerStatus": {
         "description": "Where a run's player is and what it can do. A page renders its controls\nfrom this, so it never shows a button that would be refused.",
+        "examples": [
+          {
+            "can_seek": true,
+            "coverage_end": "2026-03-14T09:26:55Z",
+            "coverage_start": "2026-03-14T09:26:40Z",
+            "cursor": "2026-03-14T09:26:52.980000Z",
+            "ended": false,
+            "error": null,
+            "loop": true,
+            "mRID": null,
+            "mode": "replay",
+            "paused": false,
+            "range_end": null,
+            "source": "sample",
+            "sources": [
+              "sample",
+              "remote",
+              "live"
+            ],
+            "speed": 1.0,
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v1"
+          }
+        ],
         "properties": {
           "can_seek": {
             "description": "Seek, step and speed apply (replay mode).",
+            "examples": [
+              true
+            ],
             "title": "Can Seek",
             "type": "boolean"
           },
@@ -2798,6 +3050,9 @@
               }
             ],
             "description": "Exclusive end of the recording; null when live.",
+            "examples": [
+              "2026-03-14T09:26:55Z"
+            ],
             "title": "Coverage End"
           },
           "coverage_start": {
@@ -2811,6 +3066,9 @@
               }
             ],
             "description": "Start of the recording; null when live.",
+            "examples": [
+              "2026-03-14T09:26:40Z"
+            ],
             "title": "Coverage Start"
           },
           "cursor": {
@@ -2824,10 +3082,16 @@
               }
             ],
             "description": "The instant of the last frame played.",
+            "examples": [
+              "2026-03-14T09:26:52.980000Z"
+            ],
             "title": "Cursor"
           },
           "ended": {
             "description": "The replay reached its end and stopped.",
+            "examples": [
+              false
+            ],
             "title": "Ended",
             "type": "boolean"
           },
@@ -2846,6 +3110,9 @@
           },
           "loop": {
             "description": "The replay starts over at the end of the recording.",
+            "examples": [
+              true
+            ],
             "title": "Loop",
             "type": "boolean"
           },
@@ -2859,6 +3126,7 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "mode": {
@@ -2867,10 +3135,17 @@
               "live",
               "replay"
             ],
+            "examples": [
+              "replay"
+            ],
             "title": "Mode",
             "type": "string"
           },
           "paused": {
+            "description": "The replay is paused (a live source is never paused).",
+            "examples": [
+              false
+            ],
             "title": "Paused",
             "type": "boolean"
           },
@@ -2890,11 +3165,21 @@
           },
           "source": {
             "description": "The active source.",
+            "examples": [
+              "sample"
+            ],
             "title": "Source",
             "type": "string"
           },
           "sources": {
             "description": "Every source the player can switch to, in declared order.",
+            "examples": [
+              [
+                "sample",
+                "remote",
+                "live"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -2903,10 +3188,14 @@
           },
           "speed": {
             "description": "Speed multiplier; 1 is real time.",
+            "examples": [
+              1.0
+            ],
             "title": "Speed",
             "type": "number"
           },
           "timestamp": {
+            "description": "When the status was taken, wall clock.",
             "format": "date-time",
             "title": "Timestamp",
             "type": "string"
@@ -3003,10 +3292,38 @@
             ],
             "default": null,
             "description": "Per column: the mRID of the CIM Analog it measures, in the grid `cimReferenceId` names; null where the column has none. The two columns of a phasor share one Analog.",
+            "examples": [
+              [
+                "3f5e0000-0000-4000-8000-000000000101",
+                "3f5e0000-0000-4000-8000-000000000101",
+                "3f5e0000-0000-4000-8000-000000000102",
+                "3f5e0000-0000-4000-8000-000000000103",
+                "3f5e0000-0000-4000-8000-000000000111",
+                "3f5e0000-0000-4000-8000-000000000111",
+                "3f5e0000-0000-4000-8000-000000000112",
+                "3f5e0000-0000-4000-8000-000000000113",
+                "3f5e0000-0000-4000-8000-000000000121",
+                "3f5e0000-0000-4000-8000-000000000121"
+              ]
+            ],
             "title": "Analog"
           },
           "channel": {
             "description": "Per column: the phasor or signal name.",
+            "examples": [
+              [
+                "V",
+                "V",
+                "f",
+                "f",
+                "V",
+                "V",
+                "f",
+                "f",
+                "I_Alpha-Beta_400_kV_line",
+                "I_Alpha-Beta_400_kV_line"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3024,10 +3341,16 @@
             ],
             "default": null,
             "description": "The grid (CIM) data that applies to this layout. Set by the pipeline's enrichment, never by a source.",
+            "examples": [
+              "3f5e0000-0000-4000-8000-000000000001"
+            ],
             "title": "Cimreferenceid"
           },
           "data_rate": {
             "description": "Frames per second.",
+            "examples": [
+              50.0
+            ],
             "exclusiveMinimum": 0,
             "title": "Data Rate",
             "type": "number"
@@ -3040,6 +3363,20 @@
           },
           "measurement": {
             "description": "Per column: \"f\", \"df\", \"<name>_Magnitude\" or \"<name>_Angle\".",
+            "examples": [
+              [
+                "V_Magnitude",
+                "V_Angle",
+                "f",
+                "df",
+                "V_Magnitude",
+                "V_Angle",
+                "f",
+                "df",
+                "I_Magnitude",
+                "I_Angle"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3048,6 +3385,20 @@
           },
           "station": {
             "description": "Per column: the station (PMU) the value is from.",
+            "examples": [
+              [
+                "Alpha_400",
+                "Alpha_400",
+                "Alpha_400",
+                "Alpha_400",
+                "Beta_400",
+                "Beta_400",
+                "Beta_400",
+                "Beta_400",
+                "Alpha_400",
+                "Alpha_400"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3056,6 +3407,20 @@
           },
           "units": {
             "description": "Per column: the unit of the value.",
+            "examples": [
+              [
+                "kV",
+                "deg",
+                "Hz",
+                "Hz/s",
+                "kV",
+                "deg",
+                "Hz",
+                "Hz/s",
+                "A",
+                "deg"
+              ]
+            ],
             "items": {
               "type": "string"
             },
@@ -3201,33 +3566,58 @@
         "properties": {
           "end": {
             "description": "Exclusive end, UTC.",
+            "examples": [
+              "2026-03-14T09:26:50Z"
+            ],
             "format": "date-time",
             "title": "End",
             "type": "string"
           },
           "frames": {
             "description": "Frames in the range.",
+            "examples": [
+              200
+            ],
             "title": "Frames",
             "type": "integer"
           },
           "max_frequency_hz": {
+            "description": "Highest frequency of any station in the range.",
+            "examples": [
+              50.004
+            ],
             "title": "Max Frequency Hz",
             "type": "number"
           },
           "mean_frequency_hz": {
+            "description": "Mean frequency over the stations and the range.",
+            "examples": [
+              49.981
+            ],
             "title": "Mean Frequency Hz",
             "type": "number"
           },
           "min_frequency_hz": {
+            "description": "Lowest frequency of any station in the range.",
+            "examples": [
+              49.912
+            ],
             "title": "Min Frequency Hz",
             "type": "number"
           },
           "source": {
+            "description": "The recording summarized: a history source of the pipeline.",
+            "examples": [
+              "sample"
+            ],
             "title": "Source",
             "type": "string"
           },
           "start": {
             "description": "The range summarized: inclusive start, UTC.",
+            "examples": [
+              "2026-03-14T09:26:40Z"
+            ],
             "format": "date-time",
             "title": "Start",
             "type": "string"
@@ -3246,9 +3636,32 @@
         "type": "object"
       },
       "RangeSummaryResult": {
+        "examples": [
+          {
+            "app": {
+              "name": "range-summary",
+              "uuid": "b1946ac92492d2347c6235b4d2611184"
+            },
+            "mRID": null,
+            "parameters": {},
+            "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+            "result": {
+              "end": "2026-03-14T09:26:50Z",
+              "frames": 200,
+              "max_frequency_hz": 50.004,
+              "mean_frequency_hz": 49.981,
+              "min_frequency_hz": 49.912,
+              "source": "sample",
+              "start": "2026-03-14T09:26:40Z"
+            },
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v2"
+          }
+        ],
         "properties": {
           "app": {
-            "$ref": "#/components/schemas/AppIdentity"
+            "$ref": "#/components/schemas/AppIdentity",
+            "description": "The module instance that produced the result."
           },
           "mRID": {
             "anyOf": [
@@ -3260,11 +3673,15 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "parameters": {
             "additionalProperties": true,
             "description": "The module's settings.",
+            "examples": [
+              {}
+            ],
             "title": "Parameters",
             "type": "object"
           },
@@ -3282,7 +3699,8 @@
             "title": "Request Id"
           },
           "result": {
-            "$ref": "#/components/schemas/RangeSummary"
+            "$ref": "#/components/schemas/RangeSummary",
+            "description": "The result body: what the module found."
           },
           "timestamp": {
             "description": "The instant the result is about.",
@@ -3375,6 +3793,18 @@
       },
       "SimEvent": {
         "description": "A disturbance injected, a protection operating, or a scenario's event: announced, never written\nto CIM.",
+        "examples": [
+          {
+            "cause": "protection",
+            "detail": "fault cleared in 100 ms",
+            "kind": "trip",
+            "mRID": "3f5e0000-0000-4000-8000-000000000021",
+            "request_id": "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f",
+            "sim_time": 128.34,
+            "timestamp": "2026-03-14T09:26:53Z",
+            "version": "v1"
+          }
+        ],
         "properties": {
           "cause": {
             "description": "Why: a command, a disturbance commanded, protection, or the scenario the simulation runs.",
@@ -3383,6 +3813,9 @@
               "disturbance",
               "protection",
               "scenario"
+            ],
+            "examples": [
+              "protection"
             ],
             "title": "Cause",
             "type": "string"
@@ -3398,6 +3831,9 @@
             ],
             "default": null,
             "description": "One line for a person, e.g. 'overload 1.3 x limit'.",
+            "examples": [
+              "fault cleared in 100 ms"
+            ],
             "title": "Detail"
           },
           "kind": {
@@ -3412,11 +3848,17 @@
               "load_step",
               "reset"
             ],
+            "examples": [
+              "trip"
+            ],
             "title": "Kind",
             "type": "string"
           },
           "mRID": {
             "description": "The CIM object it happened to.",
+            "examples": [
+              "3f5e0000-0000-4000-8000-000000000021"
+            ],
             "title": "Mrid",
             "type": "string"
           },
@@ -3431,10 +3873,16 @@
             ],
             "default": null,
             "description": "The command it answers, if any.",
+            "examples": [
+              "5d0c8a3f1e2b4c6d9a7e0f1b2c3d4e5f"
+            ],
             "title": "Request Id"
           },
           "sim_time": {
             "description": "When, on the simulation's clock, s.",
+            "examples": [
+              128.34
+            ],
             "title": "Sim Time",
             "type": "number"
           },
@@ -3548,8 +3996,24 @@
         "type": "object"
       },
       "TimeWindowSlice": {
-        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\".",
+        "description": "A slice of the client's measurement window.\n\n``series`` is column-major -- one list per channel, parallel to ``channels``.\nThat is the layout a streaming chart wants; row-major would force the client\nto transpose a matrix of a few hundred thousand numbers on every update.\n\n``mode`` is what keeps this affordable. A full window is tens of thousands of\nnumbers and re-sending it several times a second is megabytes per second per\nclient; an \"append\" carries only the samples added since the last message.\nThe server sends \"full\" on connect and whenever the selection changes, and\n\"append\" the rest of the time. ``seq`` counts messages so a client can tell\nit missed one and ask for a fresh \"full\". A \"full\" carries only the samples\nthe window holds so far: fewer than ``n_samples`` while it fills (a new\nlayout, a replay just started), never rows without a time. A \"full\" with no\nchannels says there is nothing to show (a history that cannot be opened):\nthe view drops what it showed, and the next message is a \"full\" again.",
         "properties": {
+          "catalogue": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Channel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Every channel of the window, on a full message: what can be chosen. It changes with the layout, and with what this browser reads (the live grid, or a replay).",
+            "title": "Catalogue"
+          },
           "channels": {
             "anyOf": [
               {
@@ -3690,9 +4154,30 @@
       },
       "pswamp_models__common__alarms__AlarmEvent": {
         "description": "One step in an alarm's life, as the module that raised it sees it.",
+        "examples": [
+          {
+            "alarm_uuid": "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b",
+            "app": {
+              "name": "mode-bank",
+              "uuid": "b1946ac92492d2347c6235b4d2611184"
+            },
+            "mRID": null,
+            "message": "Mode 3 at 0.62 Hz damped 4.1 %",
+            "status": "Alert",
+            "subject": {
+              "mode_id": 3
+            },
+            "timestamp": "2026-03-14T09:26:53Z",
+            "type": "init",
+            "version": "v1"
+          }
+        ],
         "properties": {
           "alarm_uuid": {
             "description": "The alarm this event belongs to: every event of one alarm shares it.",
+            "examples": [
+              "0a6f3b2e9c1d4e7f8a5b6c7d8e9f0a1b"
+            ],
             "title": "Alarm Uuid",
             "type": "string"
           },
@@ -3710,10 +4195,14 @@
               }
             ],
             "default": null,
+            "description": "What the message is about (a stream, a station), as a CIM mRID.",
             "title": "Mrid"
           },
           "message": {
             "description": "One line for a person.",
+            "examples": [
+              "Mode 3 at 0.62 Hz damped 4.1 %"
+            ],
             "title": "Message",
             "type": "string"
           },
@@ -3723,6 +4212,9 @@
               "OK",
               "Alert",
               "Emergency"
+            ],
+            "examples": [
+              "Alert"
             ],
             "title": "Status",
             "type": "string"
@@ -3751,6 +4243,11 @@
             ],
             "default": null,
             "description": "What the alarm is about, as data, in keys the module names (the mode bank: {'mode_id': 3}). Set on 'init'; null when the module names nothing.",
+            "examples": [
+              {
+                "mode_id": 3
+              }
+            ],
             "title": "Subject"
           },
           "timestamp": {
@@ -3764,6 +4261,9 @@
             "enum": [
               "init",
               "not_critical"
+            ],
+            "examples": [
+              "init"
             ],
             "title": "Type",
             "type": "string"
@@ -4580,6 +5080,376 @@
         ]
       }
     },
+    "/api/player/pause": {
+      "post": {
+        "description": "Pause the recording at the cursor.",
+        "operationId": "player_pause",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Pause",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/play": {
+      "post": {
+        "description": "Play the recording from the cursor.",
+        "operationId": "player_play",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Play",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/seek": {
+      "post": {
+        "description": "Go to an instant in the recording; with an end, play only that chunk.",
+        "operationId": "player_seek",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeekBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Seek",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/source": {
+      "post": {
+        "description": "Read another source: a recording lands paused at its start, a live feed\nis followed from now.",
+        "operationId": "player_source",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Source",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/speed": {
+      "post": {
+        "description": "Change the replay speed.",
+        "operationId": "player_speed",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Speed",
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    "/api/player/step": {
+      "post": {
+        "description": "Step ``n`` frames, forward or back.",
+        "operationId": "player_step",
+        "parameters": [
+          {
+            "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+            "in": "query",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "description": "The browser's client id -- the same value its WebSockets send, which is what makes a command apply to the pipeline the page is watching.",
+              "pattern": "^\\d{1,20}$",
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The client has no running pipeline: its page is not open."
+          },
+          "409": {
+            "description": "The command does not apply in the pipeline's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Nothing in this deployment's pipeline takes the command (its receiver is not configured)."
+          }
+        },
+        "summary": "Step",
+        "tags": [
+          "player"
+        ]
+      }
+    },
     "/api/pmu-test-streamer/excursion/auto-pause": {
       "post": {
         "description": "Tell the excursion module whether to pause the player on an excursion.",
@@ -5174,8 +6044,29 @@
     },
     "/api/time-window/channels": {
       "get": {
-        "description": "Every selectable channel: every column of the live stream. Waits for the first frame; 503 when\nnone comes.",
+        "description": "Every selectable channel: every column of what this browser reads (the live grid, without a\nclient id). Waits for the first frame; 503 when none comes.",
         "operationId": "time_window_channels",
+        "parameters": [
+          {
+            "description": "The browser's client id: its replay's channels while it replays one.",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{1,20}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The browser's client id: its replay's channels while it replays one.",
+              "title": "Client Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5186,6 +6077,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Channels",
@@ -5322,7 +6223,7 @@
       "name": "pmu-test-streamer"
     },
     {
-      "description": "The modules analysing the live grid, their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
+      "description": "The modules analysing the grid this browser reads (live, or its replay), their status, and the feed they read. Only downstream status overview, no upstream commands to it yet.",
       "name": "app-status"
     },
     {
@@ -5330,11 +6231,11 @@
       "name": "grid"
     },
     {
-      "description": "The live grid's measurement window: channel selection and the sample stream.",
+      "description": "The measurement window of the grid this browser reads (live, or its replay): channel selection and the sample stream.",
       "name": "time-window"
     },
     {
-      "description": "Islanding detection over the live grid, and the alarms derived from it (shared by every viewer).",
+      "description": "Islanding detection over the grid this browser reads, and the alarm list: every viewer's on the live grid, one browser's on a replay.",
       "name": "islanding"
     },
     {
@@ -5342,12 +6243,16 @@
       "name": "line-outage"
     },
     {
-      "description": "The modes of the live grid: the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
+      "description": "The modes of the grid this browser reads (live, or its replay): the mode bank, its alarms' inputs, and the N4SID estimates it clusters. Only downstream state, no upstream commands to it yet.",
       "name": "oscillations"
     },
     {
       "description": "Voltage phasors, referred to a rotating reference. Only downstream snapshots, no upstream commands to it yet.",
       "name": "phasors"
+    },
+    {
+      "description": "The grid monitor's player, per browser: the live grid or a history to replay, and its playback controls.",
+      "name": "player"
     },
     {
       "description": "The reference example: a per-client counter over the whole stack.",
@@ -5426,6 +6331,14 @@
         "$ref": "#/components/schemas/PhasorSnapshot"
       },
       "path": "/api/phasors/ws"
+    },
+    {
+      "app": "player",
+      "direction": "server-to-client",
+      "message": {
+        "$ref": "#/components/schemas/PlayerState"
+      },
+      "path": "/api/player/ws"
     },
     {
       "app": "reference-subapp",

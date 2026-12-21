@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 import uvicorn
-from remote_data_stub import create_app
+from remote_data_stub import STATIONS, create_app
 
 from pswamp_core.sources import SourceModule
 from pswamp_core.time_range import TimeRange
@@ -52,7 +52,7 @@ class Failing(Many):
 @contextlib.contextmanager
 def serve(source: SourceModule):
     """The stub over ``source`` on a free port of this machine: its base url."""
-    server = uvicorn.Server(uvicorn.Config(create_app(source, stations=5), host="127.0.0.1", port=0, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(create_app(source, stations=STATIONS[:5]), host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 20

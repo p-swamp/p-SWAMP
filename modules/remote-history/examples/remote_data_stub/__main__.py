@@ -14,7 +14,7 @@ import uvicorn
 from pswamp_core.pipeline_config import PipelineConfigError, resolve_entry
 from pswamp_core.sources import SourceModule
 
-from .app import create_app
+from .app import STATIONS, create_app
 
 DEFAULT_SOURCE = "sample:sample-replay"
 
@@ -34,7 +34,7 @@ def main() -> int:
         print(f"REMOTE_DATA_STUB_SOURCE: {entry!r} is not a history source", file=sys.stderr)
         return 2
     uvicorn.run(
-        create_app(cls.from_env(name), stations=122),
+        create_app(cls.from_env(name), stations=STATIONS),
         host="0.0.0.0", port=int(os.environ.get("REMOTE_DATA_STUB_PORT", "8100")),
     )
     return 0

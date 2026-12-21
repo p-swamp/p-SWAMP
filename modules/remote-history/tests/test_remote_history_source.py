@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
-from remote_data_stub import create_app
+from remote_data_stub import STATIONS, create_app
 
 from pydantic import ValidationError
 
@@ -358,7 +358,7 @@ async def test_a_short_page_is_the_last():
 
 async def test_a_page_counts_timestamp_records_not_phasor_rows():
     queries: list = []
-    remote = over(create_app(Served("served"), stations=5), queries, page=4)  # 15 phasor rows in each record
+    remote = over(create_app(Served("served"), stations=STATIONS[:5]), queries, page=4)  # 30 phasor rows in each record
     got = [f async for f in remote.aread()]
     assert [f.timestamp for f in got] == [f.timestamp for f in FRAMES]
     assert [q["limit"] for q in queries] == [4] * 6  # five full pages of four frames, then an empty one
@@ -399,16 +399,18 @@ async def test_the_stub_sends_a_page_and_its_end():
     assert [r.msg.ts for r in results[:-1]] == [FRAMES[i].timestamp for i in range(5)]
     first = results[0].msg  # one record holds every station: a voltage and a current row for each of three phases
     assert first.len == 12
-    assert first.station == ["NO 12345"] * 6 + ["NO 54321"] * 6
+    assert first.station == ["AJAURE_300"] * 6 + ["ARENDAL_300"] * 6
     assert first.voltage == [True, False] * 6
-    assert first.phasor[:6] == ["420_Ba1_U_L1", "420_Ba1_I_L1", "420_Ba1_U_L2", "420_Ba1_I_L2", "420_Ba1_U_L3", "420_Ba1_I_L3"]
+    assert first.phasor[:6] == [
+        "300_AJAURE_U_L1", "300_AJAURE_I_L1", "300_AJAURE_U_L2", "300_AJAURE_I_L2", "300_AJAURE_U_L3", "300_AJAURE_I_L3"
+    ]
 
 
 async def test_the_stub_yields_one_chunk_per_timestamp():
     from fastapi import Request
     from pswamp_models.remote_data import RemoteDataQuery
 
-    app = create_app(Served("served"), stations=3)
+    app = create_app(Served("served"), stations=STATIONS[:3])
     endpoint = next(route.endpoint for route in app.routes if route.path == "/v1/phasors")
     response = await endpoint(
         RemoteDataQuery(start=T0, end=FRAMES[3].timestamp, limit=2),
@@ -422,25 +424,77 @@ async def test_the_stub_yields_one_chunk_per_timestamp():
     ]
     for row in records:
         stations = row["msg"]["station"]
-        assert stations == ["NO 12345"] * 6 + ["NO 20000"] * 6 + ["NO 54321"] * 6
+        assert stations == ["AJAURE_300"] * 6 + ["ARENDAL_300"] * 6 + ["ARRIE_HVDC_420"] * 6
     assert [row["seq"] for row in records] == [1, 2]
     end = json.loads(chunks[-1])
     assert (end["kind"], end["seq"], end["msg"]["count"]) == ("end", 3, 2)
 
 
-@pytest.mark.parametrize("stations", [["NO 12345"], ["NO 54321", "NO 12345"], ["NO 12345", "NO 20007", "NO 20008"]])
+@pytest.mark.parametrize("stations", [
+    [("AJAURE_300", 0)],
+    [("ARENDAL_300", 1), ("AJAURE_300", 0)],
+    [("ARRIE_HVDC_420", 2), ("OSLO_300", 29), ("AJAURE_300", 0)],
+])
 @pytest.mark.parametrize("offset_ms", [0, 37, 980, 86_400_013])
 def test_a_stub_table_line_is_the_record_of_its_row(stations, offset_ms):
     """The pre-built line, byte for byte, is ``to_line`` of the record built at its row's instant."""
-    from pswamp_models.remote_data import PhasorsResponse
-    from remote_data_stub.app import _TABLE_START, TABLE_ROWS, TABLE_SPAN, RecordTable
+    from remote_data_stub.app import _TABLE_START, TABLE_ROWS, TABLE_SPAN, RecordTable, _response
 
     ts, now = T0 + timedelta(milliseconds=offset_ms), datetime(2026, 2, 3, 4, 5, 6, 789)
-    built = PhasorsResponse.test_record(
-        "q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, stations
-    )
+    built = _response("q-ø", _TABLE_START + RecordTable.row(ts) * (TABLE_SPAN / TABLE_ROWS), 41, stations)
     expected = built.model_copy(update={"ts": now, "msg": built.msg.model_copy(update={"ts": ts})}).to_line()
     assert RecordTable().line("q-ø", ts, 41, stations, now) == expected
+
+
+def test_the_stub_s_stations_are_those_of_the_default_grid():
+    """``STATIONS`` is where grids/nordic44 has a PMU measuring the frequency, as
+    ``pswamp_core.cim.station_name`` spells it: what the live simulation's stations are called."""
+    import re
+    from pathlib import Path
+    from xml.etree import ElementTree
+
+    grid = Path(__file__).parents[3] / "grids" / "nordic44"
+    objects = {}  # id -> {property: text, or the id it refers to}
+    for profile in ("EQ", "OP"):
+        for element in ElementTree.parse(grid / f"Nordic44-HV_{profile}.xml").getroot():
+            attributes = {name.rpartition("}")[2]: value for name, value in element.attrib.items()}
+            objects[attributes.get("ID", "")] = {
+                child.tag.rpartition("}")[2]: next(iter(child.attrib.values()), child.text or "").lstrip("#") for child in element
+            }
+
+    def station(analog: dict) -> str:
+        node = objects[objects[analog["Measurement.Terminal"]]["Terminal.ConnectivityNode"]]
+        level = objects[node["ConnectivityNode.ConnectivityNodeContainer"]]
+        substation = objects[level["VoltageLevel.Substation"]]["IdentifiedObject.name"].strip()
+        kv = float(objects[level["VoltageLevel.BaseVoltage"]]["BaseVoltage.nominalVoltage"])
+        return f"{re.sub(r'\s+', '_', substation)}_{kv:g}"
+
+    names = [(o.get("IdentifiedObject.name", ""), o) for o in objects.values()]
+    measured = {station(o) for name, o in names if name.startswith("PMU_") and name.endswith("_Freq")}
+    assert len(STATIONS) == len(measured) and set(STATIONS) == measured
+
+
+async def test_the_stub_s_records_are_at_their_station_s_voltage():
+    import math
+
+    from pswamp_models.remote_data import RESULT_ADAPTER
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(Served("served"), stations=STATIONS)), base_url="http://stub"
+    ) as http:
+        listed = (await http.get("/v1/coverage")).json()["stations"]
+        response = await http.post("/v1/phasors", json={"limit": 1})
+    assert [station["id"] for station in listed] == sorted(STATIONS)
+    *records, end = [RESULT_ADAPTER.validate_json(line).msg for line in response.text.splitlines()]
+    assert end.count == 1
+    (record,) = records  # one record holds every station
+    assert record.len == 6 * len(STATIONS)
+    assert sorted(set(record.station)) == sorted(STATIONS)
+    for station, phasor, voltage, mag in zip(record.station, record.phasor, record.voltage, record.mag):
+        substation, _, kv = station.rpartition("_")
+        assert phasor.startswith(f"{kv}_{substation}_{'U' if voltage else 'I'}_L")
+        if voltage:
+            assert mag == pytest.approx(int(kv) * 1000 / math.sqrt(3), rel=0.1)  # the base stations swing 5 kV
 
 
 @pytest.mark.parametrize("request_id", ["caller-request.1", None])
@@ -486,21 +540,21 @@ async def test_the_source_sends_a_distinct_request_id_for_each_page():
 
 
 async def test_a_timestamp_record_becomes_one_frame():
-    from pswamp_models.remote_data import PhasorsResponse
+    from remote_data_stub.app import _response
 
     frames = [f async for f in over(create_app(Served("served")), page=1).aread()]
     assert [f.timestamp for f in frames] == [f.timestamp for f in FRAMES]
-    assert all(f.header.stations == ["NO 12345", "NO 54321"] for f in frames)
+    assert all(f.header.stations == ["AJAURE_300", "ARENDAL_300"] for f in frames)
     assert all(f.header.data_rate == 50.0 and f.header.n_columns == 48 for f in frames)  # 2 stations x 6 phasors x 4
-    first = PhasorsResponse.test_record("q", T0, 1, ["NO 12345", "NO 54321"]).msg
+    first = _response("q", T0, 1, [("AJAURE_300", 0), ("ARENDAL_300", 1)]).msg
     assert frames[0].values[:8] == pytest.approx(
         [first.freq[0], first.rocof[0], first.mag[0] / 1000, first.ang[0], first.freq[1], first.rocof[1], first.mag[1], first.ang[1]]
     )
     assert frames[0].header.measurement[:8] == ["f", "df", "V_Magnitude", "V_Angle", "f", "df", "I_Magnitude", "I_Angle"]
     assert frames[0].header.units[:8] == ["Hz", "Hz/s", "kV", "deg", "Hz", "Hz/s", "A", "deg"]
-    assert frames[0].header.channel[2:4] == ["420_Ba1_U_L1", "420_Ba1_U_L1"]
-    assert frames[0].header.channel[6:8] == ["420_Ba1_I_L1", "420_Ba1_I_L1"]
-    assert frames[0].header.station[:24] == ["NO 12345"] * 24 and frames[0].header.station[24:] == ["NO 54321"] * 24
+    assert frames[0].header.channel[2:4] == ["300_AJAURE_U_L1", "300_AJAURE_U_L1"]
+    assert frames[0].header.channel[6:8] == ["300_AJAURE_I_L1", "300_AJAURE_I_L1"]
+    assert frames[0].header.station[:24] == ["AJAURE_300"] * 24 and frames[0].header.station[24:] == ["ARENDAL_300"] * 24
 
 
 def test_timestamp_phasors_become_pmu_magnitude_and_angle_columns():
@@ -591,9 +645,11 @@ def test_timestamp_phasor_arrays_must_match_declared_length():
 
 async def test_station_filter_limits_the_stations_of_each_frame():
     source = over(create_app(Served("served")))
-    frames = [f async for f in source.aread(stations=["NO 54321"])]
+    everything = [f async for f in source.aread()]
+    frames = [f async for f in source.aread(stations=["ARENDAL_300", "not a station"])]
     assert len(frames) == len(FRAMES)
-    assert all(f.header.stations == ["NO 54321"] for f in frames)
+    assert all(f.header.stations == ["ARENDAL_300"] for f in frames)
+    assert [f.values for f in frames] == [f.values[24:] for f in everything]  # the filter changes no value
 
 
 async def test_empty_station_filter_is_rejected():
@@ -671,7 +727,7 @@ async def _read_by_format(wire_format: str, **settings):
             answered.append(response.headers["content-type"])
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(Served("served"), stations=3)),
+        transport=httpx.ASGITransport(app=create_app(Served("served"), stations=STATIONS[:3])),
         base_url="http://stub", event_hooks={"request": [request_hook], "response": [response_hook]},
     ) as http:
         source = RemoteHistory("remote", url="http://stub", http_client=http, format=wire_format, **settings)

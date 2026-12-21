@@ -7,7 +7,9 @@ import { resolveServerUrl } from '@/lib/servers'
 export type ConnStatus =
   | { kind: 'connecting'; label: string }
   | { kind: 'online' }
-  | { kind: 'offline'; label: string; isError: boolean }
+  /** `refused`: the server meant it (see TERMINAL_CLOSE_CODES), so there is no
+   *  retry, and what it sent before is no longer about this client. */
+  | { kind: 'offline'; label: string; isError: boolean; refused?: boolean }
 
 const RECONNECT_MS = 2000
 
@@ -60,8 +62,8 @@ export type ServerSocketOptions<M> = {
  * connection status, and deliberately offers no way to write to the socket.
  *
  * Every socket identifies itself with the same browser-wide CLIENT_ID, which is
- * what makes the grid monitor's five panels views of *one* server-side pipeline
- * rather than five. That id used to be rolled here, per hook; see lib/clientId.ts
+ * what makes the grid monitor's panels views of *one* server-side pipeline
+ * rather than one each. That id used to be rolled here, per hook; see lib/clientId.ts
  * for why it moved.
  *
  * Deliberately knows nothing about message *shape*. It hands back the raw `state`
@@ -138,6 +140,7 @@ export function useServerSocket<M = unknown>(
           setStatus({
             kind: 'offline',
             isError: true,
+            refused: true,
             label: terminalLabel(event.code),
           })
           return

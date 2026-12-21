@@ -9,7 +9,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-import { useShellHref } from '../monitorTime'
+import { useClock, useShellHref } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { AppStatusRow, AppStatusValue } from './useAppStatusSocket'
 
@@ -31,12 +31,6 @@ const ROW_BACKGROUND: Record<AppStatusValue, string> = {
  *  status it shows is the last one known and may no longer be true. */
 const STALE_ROW = { background: 'rgb(240, 240, 240)', color: 'rgb(150, 150, 150)' }
 
-function timeOfDay(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleTimeString(undefined, {
-    hour12: false,
-  })
-}
-
 export function AppStatusTable({
   apps,
   serverTime,
@@ -50,6 +44,7 @@ export function AppStatusTable({
 }) {
   const compact = variant === 'dashboard'
   const href = useShellHref()
+  const clock = useClock()
   return (
     <Table className={tableDensity(variant)}>
       <TableHeader>
@@ -57,10 +52,10 @@ export function AppStatusTable({
           <TableHead>Name</TableHead>
           <TableHead>Status</TableHead>
           {compact ? (
-            <TableHead className="text-right">Time stamp</TableHead>
+            <TableHead className="text-right">{clock.heading('Time stamp')}</TableHead>
           ) : (
             <>
-              <TableHead className="text-right">Data time</TableHead>
+              <TableHead className="text-right">{clock.heading('Data time')}</TableHead>
               <TableHead className="text-right">Last heard</TableHead>
             </>
           )}
@@ -100,12 +95,14 @@ export function AppStatusTable({
             </TableCell>
             {compact ? (
               <TableCell className="text-right tabular-nums">
-                {timeOfDay(app.received_at)}
+                {/* When it was last heard; on a replay, what it was about, since
+                    when the replay was played says nothing. */}
+                {clock.at(clock.utc ? app.t : app.received_at)}
               </TableCell>
             ) : (
               <>
                 <TableCell className="text-right tabular-nums">
-                  {timeOfDay(app.t)}
+                  {clock.at(app.t)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {Math.max(0, serverTime - app.received_at).toFixed(1)}s ago

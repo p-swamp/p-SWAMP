@@ -290,6 +290,14 @@ the messages packed into a request per round trip: `KAFKA_MAX_BATCH_SIZE`
 request carries, which matters when a frame is large. Compose runs the broker as
 `kafka` (Apache Kafka, one KRaft node, no volume).
 
+**The topic catalogue.** What all this puts on a broker is published as one
+generated file, [`doc/kafka/catalogue.json`](kafka/catalogue.json): per app, every topic, the message
+on it, who produces and who consumes it; per message, its JSON Schema and an
+example. `pswamp_core.catalogue` builds it from the pipeline files and the
+message models, `uv run pswamp api generate` regenerates it, and `pswamp check`
+fails while it is stale. It is for whoever reads p-SWAMP off a broker from
+outside, and the site renders it as [Kafka topics](reference/kafka/index.md).
+
 *Where.* `core/src/pswamp_core/transport/`, `subscription.py`, `settings.py`
 (spec loading, and the `{NAME}_{SETTING}` blocks sources read too); `core/tests/transport_suite.py`
 (run against the compose broker with
@@ -616,6 +624,7 @@ PIPELINE = Pipeline.load("pipelines/pmu-test-streamer.toml")   # or Pipeline(app
 REGISTRY = PipelineRegistry(lambda key: PipelineRun(key, PIPELINE, transport))
 run = await REGISTRY.acquire(client_id)       # built on first connect
 run.latest.get(FrameStatsResult)              # the newest result: what the web API sends
+run.current(FrameStatsResult)                 # the same, but None once a seek or a switch has made it old
 with run.changes() as changes: ...            # a wake-up per change, coalesced
 REGISTRY.peek(client_id)                      # a command's view: never builds
 ```

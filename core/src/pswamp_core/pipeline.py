@@ -137,6 +137,9 @@ class Pipeline:
     source_commands: dict[type[Command], str] = field(init=False, default_factory=dict, compare=False)
     #: What the live sources publish beside their frames (``outputs[1:]``).
     source_outputs: tuple[type[DataModel], ...] = field(init=False, default=(), compare=False)
+    #: Every command the pipeline takes, each with its one receiver: ``"the player"``
+    #: (the run's router), ``"source <name>"`` (a live source) or a module's class name.
+    command_receivers: dict[type[Command], str] = field(init=False, default_factory=dict, compare=False)
 
     @classmethod
     def load(cls, path: str | os.PathLike[str]) -> Pipeline:
@@ -150,7 +153,8 @@ class Pipeline:
         for module in self.modules:
             if issubclass(module, SourceModule):
                 raise ValueError(f"{self.app}: {module.__name__} is a source: list it under [[sources]], not modules")
-        taken: dict[type[Command], str] = {command: "the player" for command in ROUTER_COMMANDS}
+        taken = self.command_receivers
+        taken.update({command: "the player" for command in ROUTER_COMMANDS})
         live = _live_source_classes(self.sources)
         for name, source in live:
             for command in concrete_commands(source.__name__, source.commands):
@@ -333,6 +337,8 @@ class PipelineRun:
         #: Likewise what it says beside its frames, which it publishes.
         self._said: frozenset[type[DataModel]] = frozenset(self.sources.active.outputs[1:]) if self.shared else frozenset()
         self.latest = NewestByClass()
+        #: The stream each class's newest message is of (``current``).
+        self._latest_stream: dict[type[DataModel], int] = {}
         self.outbox = Outbox(
             transport,
             app=pipeline.app,
@@ -479,8 +485,15 @@ class PipelineRun:
         """The key of the shared live run this run follows, if any."""
         return None if self._following is None else self._following.key
 
-    def _remember(self, message: DataModel) -> None:
+    def current(self, model: type[M]) -> M | None:
+        """The newest message of ``model``, as ``latest`` has it, but only if it is of the stream shown
+        now. After the stream started over (a seek, a loop, a switch) there is none until the first
+        about what comes next, which, where there is no data, never comes."""
+        return self.latest.get(model) if self._latest_stream.get(model) == self._stream else None
+
+    def _remember(self, message: DataModel, stream: int | None = None) -> None:
         self.latest.remember(message)
+        self._latest_stream[type(message)] = self._stream if stream is None else stream
         for event in self._waiters:
             event.set()
 
@@ -651,7 +664,7 @@ class PipelineRun:
             stream = StreamKey.parse(key).stream
             if 0 < stream < self._stream and getattr(result, "request_id", None) is None:
                 continue  # from before the stream started over, and nobody asked for it
-            self._remember(result)
+            self._remember(result, stream or None)  # a plain key says no stream: it counts as this one's
 
     async def _resend_settings(self, started: TransportSubscription) -> None:
         """Send a module instance that starts the sticky settings this run

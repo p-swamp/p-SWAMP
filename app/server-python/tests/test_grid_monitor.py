@@ -107,9 +107,9 @@ def outage(changes: list[tuple[str, list[str]]], disconnected: list[str]) -> Lin
 
 
 def test_the_main_system_is_every_station_in_no_island_that_the_module_assessed():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     # s3 had no lock (0 Hz) and s4 a gap: the module left both out, though the server's window
     # holds a value for each, so they are in no group here either, nor in the main system's mean.
     fill(grid, [50.0, 50.0, 50.2, 0.0, 50.0])
@@ -123,22 +123,22 @@ def test_the_main_system_is_every_station_in_no_island_that_the_module_assessed(
 
 
 def test_a_mode_estimate_is_the_n4sid_module_s_status():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     body = ModeEstimationBody(header_id="h", channels=[], modes=[], status="Emergency")
     grid.handle(ModeEstimationResult(timestamp=T0, app=AppIdentity(name="n4sid", uuid="n-1"), parameters={}, result=body))
     assert [(s.app_name, s.status) for s in grid.statuses()] == [("n4sid", "Emergency")]
 
 
 def test_the_mode_bank_s_result_is_its_status_and_a_new_instance_clears_its_alarms():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
     def bank(uuid: str, status: str) -> ModeBankResult:
         body = ModeBankBody(header_id="h", channels=[], modes=[], events=[], status=status)
         return ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid=uuid), parameters={}, result=body)
 
-    grid = LiveGrid()
+    grid = GridFeed()
     grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="mode-bank", uuid="b-1"),
                            type="init", status="Alert", message="Mode 0 at 0.69 Hz: excited, Alert."))  # fmt: skip
     grid.handle(bank("b-1", "Alert"))
@@ -150,13 +150,13 @@ def test_the_mode_bank_s_result_is_its_status_and_a_new_instance_clears_its_alar
 
 
 def test_a_status_row_and_an_alarm_name_the_dashboard_of_the_module_s_results():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
     def bank(uuid: str) -> ModeBankResult:
         body = ModeBankBody(header_id="h", channels=[], modes=[], events=[], status="Alert")
         return ModeBankResult(timestamp=T0, app=AppIdentity(name="mode-bank", uuid=uuid), parameters={}, result=body)
 
-    grid = LiveGrid()
+    grid = GridFeed()
     # The bank publishes a frame's alarms before its body: no result yet says which dashboard shows it.
     grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=AppIdentity(name="mode-bank", uuid="b-1"),
                            type="init", status="Alert", message="Mode 0 at 0.69 Hz: excited, Alert."))  # fmt: skip
@@ -176,7 +176,7 @@ def test_a_module_the_grid_monitor_has_no_dashboard_for_has_none():
 
     from pydantic import BaseModel
 
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
     from pswamp_models.common import AppStatus, ResultEnvelope
 
     class WithStatus(BaseModel):
@@ -185,7 +185,7 @@ def test_a_module_the_grid_monitor_has_no_dashboard_for_has_none():
     class WithStatusResult(ResultEnvelope[WithStatus]):
         version: Literal["v1"] = "v1"
 
-    grid = LiveGrid()
+    grid = GridFeed()
     app = AppIdentity(name="my-module", uuid="app-3")
     grid.handle(WithStatusResult(timestamp=T0, app=app, result=WithStatus(status="Alert")))
     grid.handle(AlarmEvent(timestamp=T0, alarm_uuid="a1", app=app, type="init", status="Alert", message="!"))
@@ -194,9 +194,9 @@ def test_a_module_the_grid_monitor_has_no_dashboard_for_has_none():
 
 
 def test_an_alarm_keeps_what_its_init_says_it_is_about():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     app = AppIdentity(name="mode-bank", uuid="b-1")
     init = AlarmEvent(timestamp=T0, alarm_uuid="a1", app=app, type="init", status="Alert", message="Mode 3: excited.",
                       subject={"mode_id": 3})  # fmt: skip
@@ -223,9 +223,9 @@ def estimate(t: float, modes: list[tuple[float | None, float | None, bool]], hea
 
 
 def test_the_oscillations_panel_keeps_the_electromechanical_estimates_of_the_bank_s_horizon():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     assert grid.oscillations.modes == [] and grid.oscillations.estimates.t == []  # a state before anything is heard
     grid.handle(estimate(0.0, [(0.5, 0.04, True), (-0.5, 0.04, True), (5.0, 0.2, False), (0.8, None, True)]))
     assert grid.oscillations.estimates.frequency_hz == [0.5]  # not its conjugate, nor out of band, nor unknown damping
@@ -238,9 +238,9 @@ def test_the_oscillations_panel_keeps_the_electromechanical_estimates_of_the_ban
 
 
 def test_the_oscillations_panel_draws_the_bank_s_modes_over_its_stations():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     mode = BankMode(
         id=3, frequency_hz=0.61234567, damping=0.021, shape_magnitude=[1.0, None], shape_angle_deg=[0.0, None],
         active=True, tentative=False, first_seen=T0, last_seen=T0 + timedelta(seconds=5), excitation=0.04, level="Emergency",
@@ -258,9 +258,9 @@ def test_the_oscillations_panel_draws_the_bank_s_modes_over_its_stations():
 
 
 def test_an_assessment_of_another_layout_keeps_the_last_one():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     fill(grid, [50.0, 50.0])
     grid.handle(islanding([], [], stations=2))
     before = grid.islanding
@@ -269,9 +269,9 @@ def test_an_assessment_of_another_layout_keeps_the_last_one():
 
 
 def test_an_instance_s_open_alarms_are_cleared_when_its_module_restarts():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     alarm = AlarmEvent(timestamp=T0, alarm_uuid="a1", app=APP, type="init", status="Emergency", message="Alarm issued.")
     grid.handle(alarm)
     grid.handle(alarm.model_copy(update={"alarm_uuid": "a0", "type": "not_critical", "status": "OK"}))
@@ -288,9 +288,9 @@ def test_an_instance_s_open_alarms_are_cleared_when_its_module_restarts():
 
 
 def test_the_outage_log_is_newest_first_and_says_what_is_out_now():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
 
-    grid = LiveGrid()
+    grid = GridFeed()
     grid.handle(outage([], []))
     assert grid.outages.events == [] and grid.outages.disconnected == []
     grid.handle(outage([("disconnect", ["I_L1", "I_L2"])], ["I_L1", "I_L2"]))
@@ -307,7 +307,7 @@ def test_any_module_whose_result_says_its_status_shows_in_the_status_panel():
 
     from pydantic import BaseModel
 
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
     from pswamp_models.common import AppStatus, ResultEnvelope
 
     class WithStatus(BaseModel):
@@ -322,7 +322,7 @@ def test_any_module_whose_result_says_its_status_shows_in_the_status_panel():
     class SilentResult(ResultEnvelope[Silent]):
         version: Literal["v1"] = "v1"
 
-    grid = LiveGrid()
+    grid = GridFeed()
     grid.handle(WithStatusResult(timestamp=T0, app=AppIdentity(name="my-module", uuid="app-3"), result=WithStatus(status="Alert")))
     grid.handle(SilentResult(timestamp=T0, app=AppIdentity(name="silent", uuid="app-4"), result=Silent(value=1.0)))
     grid.handle(outage([], []))
@@ -356,11 +356,11 @@ def test_the_folds_change_nothing_they_are_given():
 
 
 def test_a_current_s_branch_is_found_through_its_analog():
-    from grid_monitor.live import LiveGrid
+    from grid_monitor.live import GridFeed
     from grid_monitor.topology import Topology
     from pswamp_web.wire import GridModel
 
-    grid = LiveGrid()
+    grid = GridFeed()
     grid.topology = Topology(model=GridModel(buses=[], branches=[], pmus=[], bbox=(0, 0, 1, 1)), branch_of_analog={"a1": "Line_one"})
     assert grid.branch_of(MeasuredCurrent(station="s", channel="I_Line one", analog="a1")) == "Line_one"
     assert grid.branch_of(MeasuredCurrent(station="s", channel="I_other", analog="unknown")) == "other"
@@ -371,7 +371,7 @@ async def test_the_grid_is_read_again_when_the_simulation_rebuilds_its_model(mon
 
     reads = []
     monkeypatch.setattr(live, "read_topology", lambda: reads.append(len(reads)) or f"grid {len(reads)}")
-    grid = live.LiveGrid()
+    grid = live.GridFeed()
 
     def frame(stations: int) -> PmuFrame:
         return PmuFrame(mRID="t", timestamp=T0, header=header([f"s{i}" for i in range(stations)]), values=[50.0] * stations)
@@ -393,10 +393,11 @@ async def test_the_grid_is_read_again_when_the_simulation_rebuilds_its_model(mon
 
 
 async def test_a_view_wakes_on_what_it_listens_for_and_on_every_nudge():
-    from grid_monitor.live import ALARMS, LINE_OUTAGE, LiveGrid
+    from grid_monitor.live import ALARMS, LINE_OUTAGE, GridFeed, Views
 
-    grid = LiveGrid()
-    with grid.updates(ALARMS) as alarms, grid.updates(LINE_OUTAGE) as outages:
+    views = Views(reads=lambda _client_id: grid)
+    grid = GridFeed(views=views)
+    with views.updates("1", ALARMS) as alarms, views.updates("1", LINE_OUTAGE) as outages:
         grid.handle(
             AlarmEvent(timestamp=T0, alarm_uuid="al-1", app=APP, type="init", status="Emergency", message="an island")
         )

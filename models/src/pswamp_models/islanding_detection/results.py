@@ -7,9 +7,10 @@ news. It is every frequency station of the assessed layout (``header_id``) in no
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from ..common import AppStatus, ResultEnvelope
+from ..common import Field
 from ..pmu import PmuHeader
 
 __all__ = ["IslandGroup", "IslandingDetectionBody", "IslandingDetectionResult"]
@@ -23,19 +24,28 @@ class IslandGroup(BaseModel):
 
 
 class IslandingDetectionBody(BaseModel):
-    header_id: str = Field(description="The `PmuHeader.header_id` of the layout the assessment was made on.")
+    header_id: str = Field(
+        description="The `PmuHeader.header_id` of the layout the assessment was made on.",
+        example="fa3f8ff01947",
+    )
     islands: list[IslandGroup] = Field(
         description="The groups of stations separated from the main system, largest first; "
-        "empty when the grid is whole."
+        "empty when the grid is whole.",
+        example=[{"stations": ["Gamma_400", "Gamma_132"], "mean_freq": 50.214}],
     )
     main_mean_freq: float | None = Field(
         description="Hz: the main system's mean smoothed frequency over the assessed window; "
-        "null when no station had a full window."
+        "null when no station had a full window.",
+        example=49.873,
     )
     unassigned: list[str] = Field(
-        description="Stations in no group: a missing or zero frequency somewhere in the window."
+        description="Stations in no group: a missing or zero frequency somewhere in the window.",
+        example=[],
     )
-    status: AppStatus = Field(description="'Emergency' when there is an island, 'OK' when there is none.")
+    status: AppStatus = Field(
+        description="'Emergency' when there is an island, 'OK' when there is none.",
+        example="Emergency",
+    )
 
     def main_stations(self, header: PmuHeader) -> list[str] | None:
         """The main system's stations, in ``header``'s order; ``None`` when ``header`` is not the
@@ -47,4 +57,6 @@ class IslandingDetectionBody(BaseModel):
 
 
 class IslandingDetectionResult(ResultEnvelope[IslandingDetectionBody]):
+    __example__ = {"app": {"name": "islanding-detection"}, "parameters": {"window_s": 10.0}}
+
     version: Literal["v2"] = "v2"

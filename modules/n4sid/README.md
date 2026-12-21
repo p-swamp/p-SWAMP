@@ -69,7 +69,8 @@ few components.
 Nothing is published until the window has filled. A channel with a longer gap or more missing data
 than allowed is left out of that identification (`channels[i].used` is false, its mode shape null);
 a zero frequency (a PMU with no lock) counts as missing. While fewer than `min_channels` channels are
-usable, nothing is published. A frame with a new layout starts the window over, as `reset` does.
+usable, nothing is published: so after an outage of the whole stream longer than `max_gap` (a replay
+played across one, however long), until the window holds no frame from before it. A frame with a new layout starts the window over, as `reset` does.
 
 **Cost.** About 0.17 s for the live grid's 45 channels over 20 s at 50 Hz with the defaults, with
 one BLAS thread. The block rows that fit grow with the window, and the cost grows faster: over 45 s,

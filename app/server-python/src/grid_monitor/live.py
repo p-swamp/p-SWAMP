@@ -1,16 +1,18 @@
-"""The live grid, as the grid monitor's panels see it: one follower of the grid-monitor pipeline's
-shared run, for the whole process.
+"""The grid, as the grid monitor's panels see it: a ``GridFeed`` follows one run of the grid-monitor
+pipeline, and ``LIVE`` is the one that follows the shared run of the simulation, for the whole process.
 
-**There is one grid and one simulation of it** (``pipelines/grid-monitor.toml``), so there is one of
-everything here, and every client sees the same: the measurement window, the islands, the alarm list,
-the outage log and the modules' statuses. The pipeline is served by the islanding detection app,
-whose lifespan starts the shared run; this only reads that run off the transport, as a module would
+**There is one grid and one simulation of it** (``pipelines/grid-monitor.toml``), so ``LIVE`` holds one
+of everything, and every client on it sees the same: the measurement window, the islands, the alarm
+list, the outage log and the modules' statuses. The pipeline is served by the islanding detection app,
+whose lifespan starts the shared run; a feed only reads its run off the transport, as a module would
 (and as ``cim_live`` does): its frames on one subscription, which may drop the oldest when the loop is
-busy, and its results on another, which drops nothing.
+busy, and its results on another, which drops nothing. A browser that replays a history reads a feed
+of its own instead, which follows its run (``feeds.FEEDS``).
 
-Everything runs on the event loop. A panel reads the state here directly, on its own ticker
-(``serve_ticks``), or wakes on what it listens for (``updates``, then ``serve_updates``). An operator
-action on an alarm wakes every view with ``nudge``: an alarm is everyone's.
+Everything runs on the event loop. A panel reads its browser's feed directly, on its own ticker
+(``serve_ticks``), or wakes on what it listens for (``VIEWS.updates``, then ``serve_updates``). An
+operator action on an alarm wakes every view of that feed with ``nudge``: an alarm is everyone's who
+reads it.
 """
 
 from __future__ import annotations
@@ -18,19 +20,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from typing import get_args
 
 from fastapi import WebSocket
 from shared import app_pipeline, get_logger, read_client_id, refuse_socket, transport
 
-from pswamp_core.pipeline import live_key
+from pswamp_core.keys import StreamKey
+from pswamp_core.pipeline import PipelineRun, live_key
 from pswamp_core.subscription import Overflow
 from pswamp_models.common import AlarmEvent as AlarmMessage
 from pswamp_models.common import AppStatus as ModuleStatus
-from pswamp_models.common import ResultEnvelope
+from pswamp_models.common import PipelineClosed, ResultEnvelope
 from pswamp_models.islanding_detection import IslandingDetectionResult
 from pswamp_models.line_outage import LineOutageResult, MeasuredCurrent
 from pswamp_models.mode_bank import ModeBankResult
@@ -87,9 +91,65 @@ class _Status:
     received_at: float
 
 
-class LiveGrid:
-    def __init__(self) -> None:
-        self._views: list[tuple[asyncio.Queue, frozenset[str]]] = []
+class Views:
+    """Every open event-driven view, by its browser, and what wakes it.
+
+    What: a view listens for topics (``updates``); a feed wakes the views of the browsers that read
+    it (``wake``); a browser's views are all woken when what it reads changes (``nudge``).
+    Why not on each feed: a browser moves between feeds (live, its replay) while its views stay open,
+    so a view is the browser's, and which feed it hears is asked at each wake (``reads``).
+    """
+
+    def __init__(self, reads: Callable[[str], GridFeed] | None = None) -> None:
+        self._views: list[tuple[str, asyncio.Queue, frozenset[str]]] = []
+        #: The feed a browser reads, by its client id. ``feeds.py`` sets it to ``FEEDS.peek``; until
+        #: then every browser reads ``LIVE``.
+        self.reads: Callable[[str], GridFeed] = reads or (lambda _client_id: LIVE)
+
+    @contextlib.contextmanager
+    def updates(self, client_id: str, *topics: str, maxsize: int = 64) -> Iterator[asyncio.Queue]:
+        """A queue woken by any of ``topics`` of the feed ``client_id`` reads, and by every nudge of
+        it, for as long as the view is open."""
+        queue: asyncio.Queue = asyncio.Queue(maxsize=maxsize)
+        view = (client_id, queue, frozenset(topics))
+        self._views.append(view)
+        try:
+            yield queue
+        finally:
+            self._views.remove(view)
+
+    def wake(self, feed: GridFeed, topic: str | None = None) -> None:
+        """Wake the views of every browser reading ``feed``: those listening for ``topic``, or all of
+        them for ``None`` (a nudge: something changed that no module published, an operator action)."""
+        for client_id, queue, topics in self._views:
+            if (topic is None or topic in topics) and self.reads(client_id) is feed:
+                offer(queue, Event(topic))
+
+    def nudge(self, client_id: str) -> None:
+        """Wake every view of one browser: the feed it reads changed (it switched source)."""
+        for viewer, queue, _ in self._views:
+            if viewer == client_id:
+                offer(queue)
+
+
+class GridFeed:
+    """One stream of the grid-monitor pipeline, as the panels see it: its measurement window, its
+    islands, alarm list, outage log, the modules' statuses and the feed's own.
+
+    ``LIVE`` follows the shared run of the simulation (``key``), for everyone. A browser replaying a
+    history has a feed of its own (``feeds.FEEDS``) that follows its run (``run``, under the browser's
+    client id): when that run's stream starts over (a seek, a step back, a loop, a switch) the feed
+    starts over too, and it ends when the run does. Only ``LIVE`` reads the grid (``grid``): there is
+    one, whatever is replayed.
+    """
+
+    def __init__(self, key: str = KEY, *, run: PipelineRun | None = None, views: Views | None = None) -> None:
+        self.key = key
+        #: The browser's run this feed replays; ``None`` for the live grid's.
+        self.run = run
+        #: The source this feed shows: the history its run was on when the feed started.
+        self.source = SOURCE if run is None else run.sources.source
+        self._views = VIEWS if views is None else views
         self._topology: asyncio.Future | None = None
         #: Whether the grid must be read again once the read under way is done.
         self._reread = False
@@ -98,6 +158,8 @@ class LiveGrid:
 
     def reset(self) -> None:
         """Forget everything heard: the state of a server that has just started."""
+        #: The stream of the run shown (a replay's; ``None`` until its first message).
+        self._stream: int | None = None
         self.window = MeasurementWindow(WINDOW_SECONDS)
         self.alarms = AlarmStore()
         #: The latest islanding assessment, its main system recovered; ``None`` until the first.
@@ -111,6 +173,10 @@ class LiveGrid:
         self.feed: PlayerStatus | None = None
         self.frames = 0
         self._last_frame_at: float | None = None
+        #: The newest frame's own time, kept when a replay starts over (``now``).
+        self._frame_time: float | None = None
+        #: The time of the frame a replay was started from (``seed``), until its stream starts over.
+        self._seeded: datetime | None = None
         #: One row per module, by name: a run that starts over gets new instances, which replace the old.
         self._statuses: dict[str, tuple[str, _Status]] = {}
         #: Each module's current instance (its app uuid), by name.
@@ -122,18 +188,31 @@ class LiveGrid:
     # --- following the run --------------------------------------------------
 
     async def follow(self) -> None:
-        """Read the shared run until cancelled."""
+        """Read the run until cancelled; a replay's, also until it closes."""
         link = transport()
+        ends = (PipelineClosed,) if self.run is not None else ()
         with (
-            link.subscribe(PmuFrame, app=PIPELINE.app, key=KEY, overflow=Overflow.DROP_OLDEST, maxsize=FRAME_BACKLOG) as frames,
+            link.subscribe(PmuFrame, app=PIPELINE.app, key=self.key, overflow=Overflow.DROP_OLDEST, maxsize=FRAME_BACKLOG) as frames,
             link.subscribe(
-                PlayerStatus, *PIPELINE.results, app=PIPELINE.app, key=KEY, overflow=Overflow.GROW
+                PlayerStatus, *PIPELINE.results, *ends, app=PIPELINE.app, key=self.key, overflow=Overflow.GROW
             ) as results,
         ):
-            await asyncio.gather(self._frames(frames), self._results(results))
+            tasks = [asyncio.create_task(self._frames(frames)), asyncio.create_task(self._results(results))]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            for task in done:
+                task.result()  # a failure is the caller's to report
 
     async def _frames(self, frames) -> None:
-        async for _, frame in frames:
+        async for key, frame in frames:
+            if not self._current(key):
+                continue
+            if self._seeded is not None and frame.timestamp <= self._seeded:
+                continue  # the frame it was seeded with, which was still on its way
             self.on_frame(frame)
 
     def on_frame(self, frame: PmuFrame) -> None:
@@ -141,9 +220,67 @@ class LiveGrid:
         self.window.append(frame)
         self.frames += 1
         self._last_frame_at = time.time()
+        self._frame_time = frame.timestamp.timestamp()
         self._header.set()
-        if generation and self.window.generation != generation:
+        if generation and self.window.generation != generation and self.run is None:
             self._layout_changed()
+
+    def _current(self, key: str) -> bool:
+        """Whether a message under ``key`` is of the stream this feed shows. Only a replay asks: a
+        message of another run of its browser is not its, one of an older stream is late, and the
+        first of a newer stream starts the feed over."""
+        if self.run is None:
+            return True
+        parsed = StreamKey.parse(key)
+        if parsed.run_id not in (0, self.run.run_id):
+            return False
+        if self._stream is None or parsed.stream > self._stream:
+            if self._stream is not None:
+                self._start_over()
+            self._stream = parsed.stream
+        return parsed.stream == self._stream
+
+    def catch_up(self) -> None:
+        """Start a replay's feed over when its run's stream has and then stopped with nothing to show:
+        a seek to where there is no data, or one that failed. No message says so (a browser's run keeps
+        its status to itself), so what was heard before it would stay on screen as if it were there. A
+        stream still running is left to its first message, so a seek does not blank the panels."""
+        stream = self.run.stream_key.stream
+        if self._stream is None or stream <= self._stream:
+            return
+        status = self.run.status()
+        if status.error or status.ended:
+            self._start_over()
+            self._stream = stream
+
+    def _start_over(self) -> None:
+        """The replay's stream started over: what was heard is not about what comes next. Its open
+        alarms are closed, at the last instant played, and kept; the rest starts again, and every
+        view of the feed is sent it."""
+        t = self.now()
+        for uuid in {alarm.app_uuid for alarm in self.alarms.list() if alarm.t_end is None}:
+            self.alarms.retire(uuid, t, "Alarm cleared: the replay moved.")
+        self.window.clear()
+        self._header.clear()
+        self._seeded = None
+        self._statuses.clear()  # each module says its own again, once it has assessed what comes next
+        self.islanding, self.island_of = None, {}
+        self.outages = LineOutageLog(events=[])
+        self._oscillations = Oscillations()
+        self.nudge()
+
+    def seed(self, frame: PmuFrame | None, stream: int) -> None:
+        """Start a replay's feed from its run as it is now: its stream, and the frame at its cursor,
+        which a paused run published before the feed subscribed."""
+        self._stream = stream
+        if frame is not None:
+            self._seeded = frame.timestamp
+            self.on_frame(frame)
+
+    def now(self) -> float:
+        """What time it is on this feed, epoch seconds: the wall clock's on the live grid; on a replay,
+        the instant last played, which is when what an operator does to its alarms happens."""
+        return time.time() if self.run is None or self._frame_time is None else self._frame_time
 
     def _layout_changed(self) -> None:
         """The simulation rebuilt its model: the grid may not be the one read, so read it again."""
@@ -156,7 +293,13 @@ class LiveGrid:
         self._read()
 
     async def _results(self, results) -> None:
-        async for _, message in results:
+        async for key, message in results:
+            if isinstance(message, PipelineClosed):
+                if self.run is not None and StreamKey.parse(key).run_id in (0, self.run.run_id):
+                    return  # the replay's run stopped: nothing more will come
+                continue
+            if not self._current(key):
+                continue
             try:
                 self.handle(message)
             except Exception:  # one bad message must not end the follower
@@ -176,6 +319,8 @@ class LiveGrid:
                 self.islanding, self.island_of = assessment, island_of(assessment)
                 self._wake(ISLANDING)
         elif isinstance(message, AlarmMessage):
+            if self.run is not None and message.type == "not_critical" and message.alarm_uuid not in self.alarms:
+                return  # raised while this browser's run was on another history: not this replay's
             self.alarms.handle(
                 {
                     "uuid": message.alarm_uuid,
@@ -226,8 +371,9 @@ class LiveGrid:
     def branch_of(self, current: MeasuredCurrent) -> str:
         """The branch a current measures, by its ``GridBranch.name``: through its CIM Analog, or, before
         the topology is read (or for a stream with no Analogs), the branch its channel names."""
-        if self.topology is not None and current.analog in self.topology.branch_of_analog:
-            return self.topology.branch_of_analog[current.analog]
+        topology = self.topology if self.topology is not None else LIVE.topology  # a replay reads none
+        if topology is not None and current.analog in topology.branch_of_analog:
+            return topology.branch_of_analog[current.analog]
         return current.channel.removeprefix("I_")
 
     # --- what the panels read -----------------------------------------------
@@ -263,8 +409,13 @@ class LiveGrid:
         when the simulation rebuilds its model."""
         return await asyncio.shield(self._read())
 
+    def _stale(self, entry: _Status) -> bool:
+        """Whether a module has gone unheard for too long. On a replay, also by its own time: the
+        modules of a paused one have nothing to say, and what they said last still holds."""
+        unheard = time.time() - entry.received_at > STALE_AFTER
+        return unheard and (self.run is None or self.now() - entry.t > STALE_AFTER)
+
     def statuses(self) -> list[AppStatus]:
-        now = time.time()
         return [
             AppStatus(
                 uuid=uuid,
@@ -272,7 +423,7 @@ class LiveGrid:
                 status=entry.status,
                 t=entry.t,
                 received_at=entry.received_at,
-                stale=now - entry.received_at > STALE_AFTER,
+                stale=self._stale(entry),
                 dashboard=self._dashboards.get(entry.app_name),
             )
             for _, (uuid, entry) in sorted(self._statuses.items())
@@ -288,40 +439,31 @@ class LiveGrid:
 
     def feed_status(self) -> FeedStatus:
         header = self.window.header
+        replay = self.run is not None
         return FeedStatus(
-            source=SOURCE,
+            source=self.source,
+            mode="replay" if replay else "live",
             streaming=self._last_frame_at is not None and time.time() - self._last_frame_at < STREAMING_WITHIN,
             data_rate=header.data_rate if header else 0.0,
             n_channels=header.n_columns if header else 0,
             frames=self.frames,
-            error=self.feed.error if self.feed else None,
+            error=self.run.status().error if replay else (self.feed.error if self.feed else None),
         )
 
     # --- waking views -------------------------------------------------------
 
-    @contextlib.contextmanager
-    def updates(self, *topics: str, maxsize: int = 64) -> Iterator[asyncio.Queue]:
-        """A queue woken by any of ``topics`` and by every ``nudge``, for as long as the view is open."""
-        queue: asyncio.Queue = asyncio.Queue(maxsize=maxsize)
-        view = (queue, frozenset(topics))
-        self._views.append(view)
-        try:
-            yield queue
-        finally:
-            self._views.remove(view)
-
     def _wake(self, topic: str) -> None:
-        for queue, topics in self._views:
-            if topic in topics:
-                offer(queue, Event(topic))
+        self._views.wake(self, topic)
 
     def nudge(self) -> None:
-        """Wake every open view: something changed that no module published (an operator action)."""
-        for queue, _ in self._views:
-            offer(queue)
+        """Wake every view of this feed: something changed that no module published (an operator action)."""
+        self._views.wake(self)
 
 
-LIVE = LiveGrid()
+#: Every open event-driven view, by browser (see ``Views``).
+VIEWS = Views()
+#: The live grid's feed: the shared run of the simulation, for every browser not replaying.
+LIVE = GridFeed()
 
 
 async def accept(ws: WebSocket) -> bool:

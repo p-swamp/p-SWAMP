@@ -212,12 +212,12 @@ class Channel(BaseModel):
 
 
 class ChannelCatalogue(BaseModel):
-    """Body of ``GET /api/time-window/channels``: every selectable channel.
+    """Body of ``GET /api/time-window/channels``: every selectable channel of what a browser reads.
 
-    Static for the life of the process, which is why it is a plain GET rather than
-    something pushed down the socket. Declared as a model so the catalogue is in
-    the contract -- it used to be built as a hand-dumped dict, which published as
-    a bare `object` and left the client casting an implicitly-`any` response.
+    The same list rides on every full ``TimeWindowSlice`` as ``catalogue``, which is how a view
+    hears that it changed (a new layout, or a switch between the live grid and a replay). Declared
+    as a model so the catalogue is in the contract -- it used to be built as a hand-dumped dict,
+    which published as a bare `object` and left the client casting an implicitly-`any` response.
     """
 
     channels: list[Channel]
@@ -235,7 +235,11 @@ class TimeWindowSlice(BaseModel):
     client; an "append" carries only the samples added since the last message.
     The server sends "full" on connect and whenever the selection changes, and
     "append" the rest of the time. ``seq`` counts messages so a client can tell
-    it missed one and ask for a fresh "full".
+    it missed one and ask for a fresh "full". A "full" carries only the samples
+    the window holds so far: fewer than ``n_samples`` while it fills (a new
+    layout, a replay just started), never rows without a time. A "full" with no
+    channels says there is nothing to show (a history that cannot be opened):
+    the view drops what it showed, and the next message is a "full" again.
     """
 
     type: Literal["state"] = "state"
@@ -246,6 +250,11 @@ class TimeWindowSlice(BaseModel):
     channels: list[Channel] | None = None
     n_samples: int | None = None
     sampling_rate: float | None = None
+    catalogue: list[Channel] | None = Field(
+        default=None,
+        description="Every channel of the window, on a full message: what can be chosen. It changes with "
+        "the layout, and with what this browser reads (the live grid, or a replay).",
+    )
 
 
 # --- phasors ----------------------------------------------------------------
@@ -464,9 +473,13 @@ class AppStatusTable(BaseModel):
 
 
 class FeedStatus(BaseModel):
-    """The PMU stream feeding every application: the live grid simulation."""
+    """The PMU stream feeding the applications this browser sees: the live grid simulation, or the
+    history it replays."""
 
     source: str = Field(description="The source's name in its pipeline file.")
+    mode: Literal["live", "replay"] = Field(
+        default="live", description="live: the simulation, shared by everyone; replay: this browser's own run of a history."
+    )
     streaming: bool = Field(description="A frame arrived in the last couple of seconds.")
     data_rate: float = Field(description="Frames per second, as the stream declares it; 0 before the first.")
     n_channels: int = Field(description="Columns per frame; 0 before the first.")

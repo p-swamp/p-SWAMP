@@ -396,7 +396,9 @@ It is the shared live run of the `grid-monitor` pipeline
 `line-outage`, `n4sid` and `mode-bank` modules), which `LIVE` (`app/server-python/src/grid_monitor/live.py`)
 follows off the transport for the whole process — entered as a service in
 `server.py`, before any app. Every panel reads `LIVE` on the event loop; there are no
-threads in the web layer.
+threads in the web layer. The one exception is a browser that replays a history from
+the player's bar: its panels read a feed of its own (`grid_monitor/feeds.py`), and
+everyone else stays on `LIVE`.
 
 This is the opposite of how it was, and the reasoning then is worth keeping. An
 earlier version gave every connected client its own replay of a recorded Nordic 44
@@ -406,9 +408,10 @@ from the start. A live grid has no start: there is one grid, and two operators s
 different frequencies would be a bug. Its per-client pipelines, their cap and their
 idle eviction went with the recording.
 
-- **An alarm is everyone's.** Acknowledging, silencing or annotating one
-  (`POST /api/islanding/alarms/<uuid>/…`) applies for every viewer, and every open
-  view is sent the change at once (`LIVE.nudge()`).
+- **An alarm on the live grid is everyone's.** Acknowledging, silencing or annotating
+  one (`POST /api/islanding/alarms/<uuid>/…`) applies for every viewer of the live
+  grid, and every open view of it is sent the change at once (`feed.nudge()`). A
+  replay's alarms are its browser's alone.
 - **A view's channel selection is still its own.** The time window keeps what each
   open view plots per connection (`SessionRegistry` in
   `grid_monitor/time_window/api.py`); a selection command from a browser with no open
@@ -416,8 +419,8 @@ idle eviction went with the recording.
 - **`?client_id=` identifies the browser, not the tab or the socket.** One random
   integer per browser profile in `localStorage`
   (`app/client-web/src/lib/clientId.ts`), so every socket the page opens carries the
-  same value. On the grid monitor it no longer chooses the data, but every socket and
-  command still carries it, and a socket without a usable one is refused (1008).
+  same value. On the grid monitor it chooses the data only while that browser replays
+  a history, but every socket and command carries it, and a socket without a usable one is refused (1008).
   `?client_id=<digits>` on a page url makes that tab a client of its own (kept in
   `sessionStorage`, per tab): several clients in one browser, which private
   windows cannot give, since they share one `localStorage`.
