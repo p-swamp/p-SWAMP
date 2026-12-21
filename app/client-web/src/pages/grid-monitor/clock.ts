@@ -28,6 +28,29 @@ export const LOCAL_CLOCK: Clock = {
   heading: (text) => text,
 }
 
+/** The viewer's date and time of day: `2025-10-02 02:00:10`, sortable as the UTC clock's is. */
+function localDated(t: number): string {
+  const d = new Date(t * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${localTime(t)}`
+}
+
+/**
+ * The live grid's past beyond today (the alarm history): the viewer's time of
+ * day, as live, with its date, since a week of alarms spans days.
+ */
+export const LOCAL_DATED_CLOCK: Clock = {
+  utc: false,
+  at: localDated,
+  between: (start, end) => {
+    const from = localDated(start)
+    if (end === null) return from
+    const to = localDated(end)
+    return `${from} – ${to.slice(0, 10) === from.slice(0, 10) ? to.slice(11) : to}`
+  },
+  heading: (text) => text,
+}
+
 const utcTime = (t: number) => formatInstant(t * 1000, { ms: false })
 
 export const UTC_CLOCK: Clock = {
