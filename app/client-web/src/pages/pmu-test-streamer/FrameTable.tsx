@@ -42,15 +42,19 @@ function format(value: number | null, unit: string): string {
 }
 
 /** A header cell that sorts by its column. `sticky` pins it to the top of the screen;
- *  it only does so while no ancestor clips overflow, hence the plain table below. */
+ *  it only does so while no ancestor clips overflow, hence the plain table below.
+ *  The unit sits under the name, so a column is as wide as its name and not as its name
+ *  and its unit: six long names and units together overflow the card. */
 function SortableHead({
   label,
+  unit,
   sort,
   column,
   onSort,
   right = true,
 }: {
   label: string
+  unit?: string
   sort: Sort | null
   column: number
   onSort: (column: number) => void
@@ -74,8 +78,11 @@ function SortableHead({
           right && 'justify-end',
         )}
       >
-        {label}
-        <Icon className={cn('size-3', active === null && 'text-muted-foreground/60')} aria-hidden="true" />
+        <span className={cn('flex flex-col leading-tight', right ? 'items-end' : 'items-start')}>
+          {label}
+          {unit !== undefined && <span className="text-[10px] font-normal text-muted-foreground">{unit}</span>}
+        </span>
+        <Icon className={cn('size-3 shrink-0', active === null && 'text-muted-foreground/60')} aria-hidden="true" />
       </button>
     </TableHead>
   )
@@ -120,7 +127,7 @@ export function FrameTable({ header, frame }: { header: PmuHeader; frame: PmuFra
         <TableRow>
           <SortableHead label="Station" sort={sort} column={STATION} onSort={onSort} right={false} />
           {layout.columns.map(({ name, unit }, i) => (
-            <SortableHead key={name} label={`${name} (${unit})`} sort={sort} column={i} onSort={onSort} />
+            <SortableHead key={name} label={name} unit={unit} sort={sort} column={i} onSort={onSort} />
           ))}
         </TableRow>
       </TableHeader>
