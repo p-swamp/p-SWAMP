@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
+import type { Clock } from '../clock'
 import { useClock } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { Alarm, AlarmStatus } from './useIslandingSocket'
@@ -39,6 +40,9 @@ export function AlarmTable({
   onAcknowledge,
   onSilence,
   variant = 'focused',
+  clock: given,
+  readOnly = false,
+  empty = 'No alarms raised.',
 }: {
   alarms: Alarm[]
   /** The alarm whose details are open, if any. */
@@ -50,10 +54,18 @@ export function AlarmTable({
   /** The dock shows the Qt table's three columns and leaves the operator
    *  actions to the details it opens; focused, they are on the row too. */
   variant?: PanelVariant
+  /** How times are written; the monitor's (`useClock`) if left out. */
+  clock?: Clock
+  /** No operator actions on the rows (the alarm history's). */
+  readOnly?: boolean
+  /** What an empty table says. */
+  empty?: string
 }) {
   const compact = variant === 'dashboard'
-  const columns = compact ? 3 : 4
-  const clock = useClock()
+  const actions = !compact && !readOnly
+  const columns = actions ? 4 : 3
+  const monitorClock = useClock()
+  const clock = given ?? monitorClock
   return (
     <Table className={tableDensity(variant)}>
       <TableHeader>
@@ -61,7 +73,7 @@ export function AlarmTable({
           <TableHead>{clock.heading('Time')}</TableHead>
           <TableHead>App</TableHead>
           <TableHead>Alarm status</TableHead>
-          {!compact && <TableHead className="text-right">Actions</TableHead>}
+          {actions && <TableHead className="text-right">Actions</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -85,13 +97,13 @@ export function AlarmTable({
                 : undefined
             }
           >
-            {/* A replay's carry their date: wrapped, or they would push the status out of the dock. */}
-            <TableCell className={cn('tabular-nums', clock.utc && 'whitespace-normal')}>
+            {/* A replay's and the history's carry their date: wrapped, or they would push the status out of the dock. */}
+            <TableCell className={cn('tabular-nums', (clock.utc || given !== undefined) && 'whitespace-normal')}>
               {clock.between(alarm.t_start, alarm.t_end ?? null)}
             </TableCell>
             <TableCell className="font-medium">{alarm.app_name}</TableCell>
             <TableCell>{STATUS_LABELS[alarm.status]}</TableCell>
-            {!compact && (
+            {actions && (
               <TableCell
                 className="space-x-2 text-right"
                 onClick={(e) => e.stopPropagation()}
@@ -122,7 +134,7 @@ export function AlarmTable({
               colSpan={columns}
               className="h-16 text-center text-muted-foreground"
             >
-              No alarms raised.
+              {empty}
             </TableCell>
           </TableRow>
         )}

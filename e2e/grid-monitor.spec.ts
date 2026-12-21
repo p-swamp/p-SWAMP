@@ -272,6 +272,38 @@ test.describe('Grid monitor', () => {
         await expect(legend.getByText('Island 1', { exact: true })).toHaveCount(0)
     })
 
+    test('the alarm history lists the recorded alarms, dated, and opens one', async ({ page }) => {
+        // The grid monitor always records its alarms (the `records` recorder); the test above raised one.
+        await page.goto('/')
+        const alarms = page.getByRole('region', { name: 'Alarms' })
+        const history = alarms.getByRole('button', { name: 'History' })
+        await history.click()
+        await expect(history).toHaveAttribute('aria-pressed', 'true')
+        await expect(alarms.getByRole('button', { name: /silenced/ })).toHaveCount(0)
+        const footer = alarms.locator('footer')
+        await expect(footer).toHaveText(/^Since \d{4}-\d\d-\d\d · \d+ alarms/, { timeout: 15_000 })
+        const row = alarms.getByRole('row', { name: /islanding-detection/ }).first()
+        await expect(row).toBeVisible()
+        await expect(row).toContainText(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/) // dated: a week spans days
+
+        // A week further back.
+        const since = (await footer.textContent())!.slice(6, 16)
+        await alarms.getByRole('button', { name: 'A week older' }).click()
+        const older = new Date(Date.parse(since) - 7 * 24 * 3600 * 1000)
+        const pad = (n: number) => String(n).padStart(2, '0')
+        await expect(footer).toContainText(`Since ${older.getFullYear()}-${pad(older.getMonth() + 1)}-${pad(older.getDate())}`)
+
+        // A row opens its alarm on its module's dashboard, as the list's rows do.
+        await row.click()
+        await expect(page).toHaveURL(/\/islanding\?alarm=[\w-]+$/)
+        await expect(page.getByRole('region', { name: 'Alarm details' })).toBeVisible()
+
+        // Back to the list.
+        await history.click()
+        await expect(history).toHaveAttribute('aria-pressed', 'false')
+        await expect(alarms.getByRole('button', { name: /silenced/ })).toBeVisible()
+    })
+
     test('a status row opens its module\'s dashboard, and the map stays mounted', async ({ page }) => {
         await page.goto('/')
         // Tag the canvas: had the map been remounted, the canvas would be a new

@@ -57,16 +57,14 @@ export function AlarmDetailsDock({
    *  out. */
   view?: (alarm: Alarm) => ReactNode
 }) {
-  const { state, status, connected, acknowledge, silence, annotate } =
-    useIslandingData()
+  const { status, connected, acknowledge, silence, annotate, alarmOf } = useIslandingData()
   const { uuid, close } = useOpenAlarm()
   const beside = useDashboardPlacement() === 'beside'
   const setTime = useSetMonitorTime()
   const replay = useMonitorTime().mode === 'replay'
-  const alarm = uuid
-    ? state?.alarms.alarms.find((candidate) => candidate.uuid === uuid)
-    : undefined
-  if (!alarm) return null
+  const found = alarmOf(uuid)
+  if (!found) return null
+  const { alarm, live } = found
 
   return (
     <Panel
@@ -110,6 +108,8 @@ export function AlarmDetailsDock({
       >
         <AlarmDetails
           alarm={alarm}
+          // From the history: older than the list, so dated, and no longer acted on.
+          recorded={!live}
           onAcknowledge={acknowledge}
           onSilence={silence}
           onAnnotate={annotate}

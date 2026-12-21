@@ -4,7 +4,8 @@ import type { ConnStatus } from '@/hooks/useServerSocket'
 
 import type { MonitorTime } from '../monitorTime'
 
-import type { IslandingPageState } from './useIslandingSocket'
+import type { AlarmHistory } from './useAlarmHistory'
+import type { Alarm, IslandingPageState } from './useIslandingSocket'
 
 export type IslandingValue = {
   state: IslandingPageState | null
@@ -17,6 +18,14 @@ export type IslandingValue = {
   acknowledge: (uuid: string) => void
   silence: (uuid: string) => void
   annotate: (uuid: string, message: string) => void
+  /** The live grid's recorded alarms, older than the list's (read when asked). */
+  history: AlarmHistory
+  /**
+   * An alarm by id: from the list the socket sends (`live`, acted on by the
+   * commands above), else from the history, read only. `null` when neither
+   * holds it.
+   */
+  alarmOf: (uuid: string | null) => { alarm: Alarm; live: boolean } | null
 }
 
 /**

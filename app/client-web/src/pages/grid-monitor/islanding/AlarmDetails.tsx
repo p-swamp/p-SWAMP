@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 
+import { LOCAL_DATED_CLOCK } from '../clock'
 import { useClock } from '../monitorTime'
 import { type PanelVariant, tableDensity } from '../variant'
 import type { Alarm } from './useIslandingSocket'
@@ -44,8 +45,12 @@ export function AlarmDetails({
   onAnnotate,
   variant = 'focused',
   className,
+  recorded = false,
 }: {
   alarm: Alarm
+  /** An alarm from the history, not the list: its times carry their date, and it takes no
+   *  operator actions (the commands act on the list's alarms only). */
+  recorded?: boolean
   onAcknowledge: (uuid: string) => void
   onSilence: (uuid: string) => void
   onAnnotate: (uuid: string, message: string) => void
@@ -54,7 +59,8 @@ export function AlarmDetails({
 }) {
   const [note, setNote] = useState('')
   const compact = variant === 'dashboard'
-  const clock = useClock()
+  const listClock = useClock()
+  const clock = recorded ? LOCAL_DATED_CLOCK : listClock
 
   const submitNote = () => {
     const text = note.trim()
@@ -120,6 +126,12 @@ export function AlarmDetails({
         </Table>
       </div>
 
+      {recorded ? (
+        <p className="text-muted-foreground">
+          From the alarm history: older than the alarm list, and no longer acknowledged,
+          silenced or annotated.
+        </p>
+      ) : (
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -156,6 +168,7 @@ export function AlarmDetails({
           Annotate
         </Button>
       </div>
+      )}
     </div>
   )
 }

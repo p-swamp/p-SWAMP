@@ -62,8 +62,8 @@ function ModeDashboard() {
   // An alarm opened here selects the mode it names, once: the user can pick
   // another while it is open.
   const { uuid } = useOpenAlarm()
-  const { state: islanding } = useIslandingData()
-  const alarm = uuid ? islanding?.alarms.alarms.find((a) => a.uuid === uuid) : undefined
+  const { alarmOf } = useIslandingData()
+  const alarm = alarmOf(uuid)?.alarm
   const alarmMode = modeIdOf(alarm)
   const [seenAlarm, setSeenAlarm] = useState<string | null>(null)
   if (alarm && alarm.uuid !== seenAlarm) {

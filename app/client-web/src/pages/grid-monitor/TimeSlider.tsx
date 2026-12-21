@@ -35,8 +35,8 @@ export function TimeSlider({ at }: { at: number }) {
   const setTime = useSetMonitorTime()
   const [search] = useSearchParams()
   const uuid = search.get(ALARM_PARAM)
-  const { state } = useIslandingData()
-  const alarm = state?.alarms.alarms.find((each) => each.uuid === uuid) ?? null
+  const { alarmOf } = useIslandingData()
+  const alarm = alarmOf(uuid)?.alarm ?? null
 
   const [anchor, setAnchor] = useState(at)
   // A span that ends at now (an open alarm, or a playhead near the present) grows while it is
