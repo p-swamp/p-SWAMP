@@ -193,6 +193,13 @@ class SourceModule(Module, Configurable):
 
     _is_open: bool = False
 
+    @property
+    def switchable(self) -> bool:
+        """Whether a player may make this source the active one: whether it has a stream to play.
+        Every source has, unless it says otherwise (a recorder that keeps no frames, only results or
+        alarms, which a run feeds and a reader asks, but a player could not play)."""
+        return True
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if cls.__dict__.get("abstract", False):
@@ -433,7 +440,7 @@ class SourceStream:
 class SourceSet:
     """A run's sources as named instances, one of them active.
 
-        sources.sources                     # ["sample", "live"], in declared order
+        sources.sources                     # ["sample", "live"], in declared order: those a player can switch to
         sources.source, sources.live        # the active one, and whether it is a live feed
         sources.switch("live")              # another is active from now on
         sources.consume(start=t0)           # from t0 onwards: a seek
@@ -468,8 +475,9 @@ class SourceSet:
 
     @property
     def sources(self) -> list[str]:
-        """The sources' names, in declared order."""
-        return list(self.instances)
+        """The names of the sources a player may switch to (``SourceModule.switchable``), in declared
+        order. ``instances`` holds every one, these and the rest (a recorder of results alone)."""
+        return [name for name, instance in self.instances.items() if instance.switchable or instance is self._active]
 
     @property
     def active(self) -> SourceModule:

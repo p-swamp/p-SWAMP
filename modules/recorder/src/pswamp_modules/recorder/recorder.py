@@ -89,6 +89,12 @@ class Recorder(Playable, SourceModule):
             raise MissingSettingError("recorder MESSAGES names nothing")
         return tuple(chosen)
 
+    @property
+    def switchable(self) -> bool:
+        """Only a recorder of frames has something to play: one of results or alarms alone is read
+        by whoever wants them (``read_messages``), never switched to."""
+        return PmuFrame in self.recorded
+
     def input_models(self) -> tuple[type[DataModel], ...]:  # type: ignore[override]
         return self.recorded
 

@@ -92,7 +92,8 @@ container. **The grid monitor always runs two** (`pipelines/grid-monitor.toml`):
 results, each with its own age limit (`MAX_AGE_DAYS`). History outlives the container
 only when a deployment mounts a volume and points `RECORDS_DIR`/`RESULTS_DIR` at it;
 a recorder of frames is still opt-in, named in `<APP>_SOURCES`
-(`docker-compose.recording.yml`). Nothing else may write there, and nothing depends on
+(`docker-compose.recording.yml`). A recorder that keeps no frames is not `switchable`,
+so a player does not offer it (`SourceSet.sources`, `PlayerStatus.sources`). Nothing else may write there, and nothing depends on
 a volume being present. A past window of the monitor's measurements is read from a
 recorder of frames named `frames` (`GET /api/time-window/history`, thinned to the
 points asked for by the recorder's `read_envelope`); it too is opt-in, in

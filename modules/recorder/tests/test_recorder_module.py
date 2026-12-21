@@ -236,3 +236,10 @@ def test_a_segment_the_writer_has_made_but_not_filled_is_read_as_empty(tmp_path)
     reader = Recorder(dir=tmp_path)
     assert list(reader.read()) == []
     assert reader.coverage() is None
+
+
+def test_only_a_recorder_of_frames_can_be_switched_to(tmp_path):
+    """A player plays frames: a recorder of alarms or results alone is fed and read, never offered."""
+    assert Recorder(dir=tmp_path).switchable
+    assert Recorder(dir=tmp_path, messages=["PmuFrame", "alarm.event"]).switchable
+    assert not Recorder(dir=tmp_path, messages=["alarm.event", "alarm.action"]).switchable

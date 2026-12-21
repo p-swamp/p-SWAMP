@@ -102,6 +102,22 @@ async def test_a_recording_starts_paused_showing_its_first_frame():
     await router.stop()
 
 
+class Unplayable(ListSource):
+    """A source a run holds but a player cannot switch to (a recorder of results alone)."""
+
+    @property
+    def switchable(self) -> bool:
+        return False
+
+
+async def test_a_source_that_is_not_switchable_is_neither_offered_nor_switched_to():
+    router, _ = await running(ListSource("rec"), Unplayable("results"), TickingSource("live"))
+    assert router.status().sources == ["rec", "live"]
+    with pytest.raises(CommandRefused, match="no source named 'results'; the sources are \\['rec', 'live'\\]"):
+        router.validate(SwitchSourceCommand(source="results"))
+    await router.stop()
+
+
 async def test_playback_commands_go_to_the_active_playable():
     router, out = await running(ListSource("rec"), speed=10)
     await command(router, PlayCommand())

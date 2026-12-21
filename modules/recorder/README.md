@@ -24,6 +24,9 @@ names the valid topics. The live source's own messages (`ScadaScan`, `SimEvent`,
 comes from a transport subscription under that run's key, so a module in a
 worker is recorded as well. Replay puts frames back on the run; the others are
 read from a script: `recorder.read_messages(start, end, topics)`, in time order.
+A recorder that keeps no frames has nothing to replay, so it is not `switchable`:
+a player does not offer it (`SourceSet.sources` leaves it out), and a switch to it
+is refused.
 
 ## Tables
 
