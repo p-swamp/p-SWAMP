@@ -25,7 +25,7 @@ import enum
 import json
 import logging
 import types
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar, Union, get_args, get_origin
 
@@ -98,19 +98,30 @@ def _encode(tp: Any, value: Any) -> Any:
     return to_json(value, inf_nan_mode="null").decode()
 
 
-def _decode(tp: Any, value: Any) -> Any:
-    if value is None:
-        return None
+#: How a stored value becomes what the model validates; ``None``: as DuckDB gives it.
+Decoder = Callable[[Any], Any] | None
+
+
+def _decoder(tp: Any) -> Decoder:
+    """The decoder of a field annotation, made once per codec: a read decodes every value of every row,
+    and most (a number, a list of numbers) need nothing, so they cost nothing. A timestamp gets its
+    UTC back, a JSON column is parsed, and a list or a struct decodes what it holds that needs it."""
     kind, inner = _kind(tp)
     if kind == "scalar":
-        return value.replace(tzinfo=UTC) if inner is datetime else value
+        return (lambda v: v.replace(tzinfo=UTC)) if inner is datetime else None
     if kind == "list":
-        return [_decode(inner, item) for item in value]
+        item = _decoder(inner)
+        return None if item is None else (lambda v: [None if x is None else item(x) for x in v])
     if kind == "struct":
-        return {name: _decode(f.annotation, value.get(name)) for name, f in inner.model_fields.items()}
+        fields = {name: _decoder(f.annotation) for name, f in inner.model_fields.items()}
+        if all(d is None for d in fields.values()):
+            return None  # DuckDB's dict, as it is: a field the segment lacks takes its default
+        return lambda v: {
+            name: v.get(name) if d is None or v.get(name) is None else d(v[name]) for name, d in fields.items()
+        }
     if kind == "json":
-        return json.loads(value)
-    return value
+        return json.loads
+    return None
 
 
 class ModelCodec(Codec[M]):
@@ -120,6 +131,7 @@ class ModelCodec(Codec[M]):
         self.model = model
         self.table = "t_" + model.topic_name().replace(".", "_")
         self.fields: dict[str, Any] = {name: f.annotation for name, f in model.model_fields.items() if name != "version"}
+        self.decoders: dict[str, Decoder] = {name: _decoder(tp) for name, tp in self.fields.items()}
         self.columns = ", ".join(f'"{name}" {column_type(tp)}' for name, tp in self.fields.items())
         self.version = str(model.model_fields["version"].default)
         #: What a segment's ``meta`` keeps, to know whether it was written by the model as it is now.
@@ -163,10 +175,13 @@ class ModelCodec(Codec[M]):
             [naive(start) if start else None] * 2 + [naive(end) if end else None] * 2,
         )
         skipped = 0
+        decoders = [self.decoders[name] for name in names]
         while rows := cursor.fetchmany(READ_BATCH):
             for ts, arrived, *row in rows:
                 try:
-                    message = self.model.model_validate({n: _decode(self.fields[n], v) for n, v in zip(names, row)})
+                    message = self.model.model_validate(
+                        {n: v if d is None or v is None else d(v) for n, d, v in zip(names, decoders, row)}
+                    )
                     yield Entry(message, ts.replace(tzinfo=UTC), arrived.replace(tzinfo=UTC))
                 except ValidationError:  # written by a model that no longer reads it
                     skipped += 1
