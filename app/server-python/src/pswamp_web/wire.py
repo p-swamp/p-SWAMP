@@ -296,6 +296,15 @@ class TimeWindowHistory(BaseModel):
     )
 
 
+class TimeWindowCoverage(BaseModel):
+    """Body of ``GET /api/time-window/coverage``: the span the source of the past's frames holds, which
+    is how far back the time bar's overview and a past window can go. Both ``null`` while nothing is
+    held yet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``."""
+
+    start: float | None = Field(description="The first frame's time, epoch seconds.")
+    end: float | None = Field(description="The end of what is held, epoch seconds.")
+
+
 # --- phasors ----------------------------------------------------------------
 
 
@@ -380,6 +389,13 @@ class LineOutageLog(BaseModel):
     # What is open *now*: every branch whose current is zero, by its
     # ``GridBranch.name``.
     disconnected: list[str] = []
+
+
+class LineOutageEvents(BaseModel):
+    """The outage events of a span of time, oldest first, all of them: what the time bar marks over
+    its span, and steps through."""
+
+    events: list[LineOutageEvent] = Field(description="The events, oldest first.")
 
 
 # --- oscillations -----------------------------------------------------------

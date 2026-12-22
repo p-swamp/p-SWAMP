@@ -2141,6 +2141,24 @@
         "title": "LineOutageEvent",
         "type": "object"
       },
+      "LineOutageEvents": {
+        "description": "The outage events of a span of time, oldest first, all of them: what the time bar marks over\nits span, and steps through.",
+        "properties": {
+          "events": {
+            "description": "The events, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/LineOutageEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "LineOutageEvents",
+        "type": "object"
+      },
       "LineOutageLog": {
         "description": "Newest first. The detector is silent unless something changes, so\n``events`` is a log of transitions; ``disconnected`` is the present state\nthey add up to.",
         "properties": {
@@ -4280,6 +4298,41 @@
         "title": "SwitchBody",
         "type": "object"
       },
+      "TimeWindowCoverage": {
+        "description": "Body of ``GET /api/time-window/coverage``: the span the source of the past's frames holds, which\nis how far back the time bar's overview and a past window can go. Both ``null`` while nothing is\nheld yet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The end of what is held, epoch seconds.",
+            "title": "End"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first frame's time, epoch seconds.",
+            "title": "Start"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "TimeWindowCoverage",
+        "type": "object"
+      },
       "TimeWindowHistory": {
         "description": "Body of ``GET /api/time-window/history``: some channels over a past window.\n\nAt most ``points`` long, whatever the window. When the window holds no more frames than that,\nevery frame comes back, in ``series``; otherwise the window is cut into ``points`` buckets of\n``bucket_s`` seconds and each that holds a frame comes back as its least and greatest value, in\n``low`` and ``high``, so a spike stays visible however far the chart is zoomed out. ``t`` is a\nframe's timestamp, or a bucket's start. Column-major, as ``TimeWindowSlice``: one list per\nchannel, parallel to ``channels``. ``null`` where a channel has no value (NaN, or not in the\nlayout recorded then); a gap in time is a gap in ``t``.",
         "properties": {
@@ -5460,6 +5513,64 @@
         ]
       }
     },
+    "/api/line-outage/events": {
+      "get": {
+        "description": "Every outage event recorded from ``start`` to ``end``, oldest first: what the time bar marks over\nits span. 404 when the results are not recorded; 422 for a span longer than a day.",
+        "operationId": "line_outage_events",
+        "parameters": [
+          {
+            "description": "The span's start, with a time zone.",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "The span's start, with a time zone.",
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The span's end, with a time zone.",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "The span's end, with a time zone.",
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineOutageEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events",
+        "tags": [
+          "line-outage"
+        ]
+      }
+    },
     "/api/line-outage/past": {
       "get": {
         "description": "The log as it stood at ``at``, folded from the recorded results of the hour before: what is out\nthen, and the events that led there. 404 when the results are not recorded.",
@@ -6613,6 +6724,28 @@
         ]
       }
     },
+    "/api/time-window/coverage": {
+      "get": {
+        "description": "The span the source of the past's frames holds (a recorder, or a remote history): how far back\n``GET /history`` can read. 404 when the pipeline keeps no frames of its past.",
+        "operationId": "time_window_coverage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeWindowCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Coverage",
+        "tags": [
+          "time-window"
+        ]
+      }
+    },
     "/api/time-window/history": {
       "get": {
         "description": "Some channels over a past window, read from the source holding the past's frames: every frame\nwhen the window holds no more than ``points``, otherwise each bucket's least and greatest value\n(see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would\nbe over a million numbers, or the window too long for a source that cannot thin as it reads;\n422 for a window that is not one, or a key that is not a key.",
@@ -6668,6 +6801,24 @@
               "minimum": 1,
               "title": "Points",
               "type": "integer"
+            }
+          },
+          {
+            "description": "A history source of the pipeline, by name, in place of the past's frames: the history a browser replays.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A history source of the pipeline, by name, in place of the past's frames: the history a browser replays.",
+              "title": "Source"
             }
           }
         ],

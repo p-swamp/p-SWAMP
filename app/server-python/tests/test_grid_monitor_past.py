@@ -138,6 +138,17 @@ def test_the_phasors_are_the_frame_then_coloured_by_the_islands_then(recorded):
     assert {s: p["island"] for s, p in by_station.items()} == {"s0": 0, "s1": 0, "s2": 1}
 
 
+def test_the_outage_events_of_a_span_are_every_one_in_it(recorded):
+    params = {"start": iso(at(0)), "end": iso(at(20))}
+    events = recorded.get("/api/line-outage/events", params=params).json()["events"]
+    assert [(e["kind"], e["branches"], e["t"]) for e in events] == [("disconnect", ["Alpha-Beta"], at(12).timestamp())]
+    params = {"start": iso(at(13)), "end": iso(at(20))}
+    assert recorded.get("/api/line-outage/events", params=params).json() == {"events": []}
+    backwards = {"start": iso(at(20)), "end": iso(at(0))}
+    assert recorded.get("/api/line-outage/events", params=backwards).status_code == 422
+    too_long = {"start": iso(at(0)), "end": iso(at(2 * 86400))}
+    assert recorded.get("/api/line-outage/events", params=too_long).status_code == 422
+
 
 def test_what_is_not_recorded_is_a_404_and_a_time_without_a_zone_a_422(recorded, monkeypatch):
     assert past(recorded, "phasors", at(-3600)).status_code == 404  # no frame then

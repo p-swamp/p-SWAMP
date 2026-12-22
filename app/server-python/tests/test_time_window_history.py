@@ -141,11 +141,45 @@ def test_any_history_can_hold_the_past_s_frames_and_is_thinned_alike(client, mon
     assert thinned["missing"] == ["nowhere|f|f"]
 
 
+def test_the_coverage_is_the_span_of_the_recorded_frames(client, recording):
+    body = client.get("/api/time-window/coverage").json()
+    assert body["start"] == pytest.approx(T0.timestamp())
+    assert T0.timestamp() + 9.98 - 1e-3 <= body["end"] <= T0.timestamp() + 10.0 + 1e-3
+
+
+def test_an_empty_recorder_covers_nothing(client, frames_dir):
+    assert client.get("/api/time-window/coverage").json() == {"start": None, "end": None}
+
+
+def test_without_a_source_of_the_past_s_frames_there_is_no_coverage(client, monkeypatch):
+    monkeypatch.delenv("GRID_MONITOR_PAST_FRAMES", raising=False)
+    assert client.get("/api/time-window/coverage").status_code == 404
+
+
+def test_any_history_holding_the_past_s_frames_says_what_it_covers(client, monkeypatch):
+    monkeypatch.setenv("GRID_MONITOR_SOURCES", "rtsim:rtsim-from-cim,records:recorder,results:recorder,past:synthetic-history")
+    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "past")
+    assert client.get("/api/time-window/coverage").json()["start"] == datetime(2025, 10, 1, tzinfo=UTC).timestamp()
+
+
+def test_a_replayed_history_is_drawn_by_name(client, monkeypatch):
+    """The navigator draws the history a browser replays (``source``), not only the past's frames."""
+    monkeypatch.setenv("GRID_MONITOR_SOURCES", "rtsim:rtsim-from-cim,records:recorder,results:recorder,remote:synthetic-history")
+    start = datetime(2025, 10, 1, tzinfo=UTC)
+    params = [("start", iso(start)), ("end", iso(start + timedelta(seconds=1))), ("channels", "3000|f|f"), ("source", "remote")]
+    reply = client.get("/api/time-window/history", params=params)
+    assert reply.status_code == 200 and len(reply.json()["t"]) == 50
+    unknown = client.get("/api/time-window/history", params=[*params[:3], ("source", "nowhere")])
+    assert unknown.status_code == 404 and "nowhere" in unknown.json()["detail"]
+    live = client.get("/api/time-window/history", params=[*params[:3], ("source", "rtsim")])
+    assert live.status_code == 404  # a live source holds no window
+
+
 def test_a_source_that_reads_every_frame_to_draw_is_held_to_a_short_window(client, monkeypatch, recording):
     monkeypatch.setenv("GRID_MONITOR_SOURCES", WITH_FRAMES + ",remote:synthetic-history")
+    start = datetime(2025, 10, 1, tzinfo=UTC)
+    hour = [("start", iso(start)), ("end", iso(start + timedelta(hours=1))), ("channels", "3000|f|f"), ("source", "remote")]
+    refused = client.get("/api/time-window/history", params=hour)
+    assert refused.status_code == 413 and "at most 0:02:00" in refused.json()["detail"]
     # The recorder thins as it reads: an hour of it is one query.
     assert get(client, T0 - timedelta(minutes=30), T0 + timedelta(minutes=30), F).status_code == 200
-    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "remote")
-    start = datetime(2025, 10, 1, tzinfo=UTC)
-    refused = get(client, start, start + timedelta(hours=1), "3000|f|f")
-    assert refused.status_code == 413 and "at most 0:02:00" in refused.json()["detail"]

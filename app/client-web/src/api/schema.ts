@@ -343,6 +343,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/line-outage/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Events
+         * @description Every outage event recorded from ``start`` to ``end``, oldest first: what the time bar marks over
+         *     its span. 404 when the results are not recorded; 422 for a span longer than a day.
+         */
+        get: operations["line_outage_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/line-outage/past": {
         parameters: {
             query?: never;
@@ -742,6 +763,27 @@ export interface paths {
          *     client id). Waits for the first frame; 503 when none comes.
          */
         get: operations["time_window_channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/time-window/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coverage
+         * @description The span the source of the past's frames holds (a recorder, or a remote history): how far back
+         *     ``GET /history`` can read. 404 when the pipeline keeps no frames of its past.
+         */
+        get: operations["time_window_coverage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2002,6 +2044,18 @@ export interface components {
             t: number;
         };
         /**
+         * LineOutageEvents
+         * @description The outage events of a span of time, oldest first, all of them: what the time bar marks over
+         *     its span, and steps through.
+         */
+        LineOutageEvents: {
+            /**
+             * Events
+             * @description The events, oldest first.
+             */
+            events: components["schemas"]["LineOutageEvent"][];
+        };
+        /**
          * LineOutageLog
          * @description Newest first. The detector is silent unless something changes, so
          *     ``events`` is a log of transitions; ``disconnected`` is the present state
@@ -3225,6 +3279,24 @@ export interface components {
             open: boolean;
         };
         /**
+         * TimeWindowCoverage
+         * @description Body of ``GET /api/time-window/coverage``: the span the source of the past's frames holds, which
+         *     is how far back the time bar's overview and a past window can go. Both ``null`` while nothing is
+         *     held yet. Its gaps (the server was down) are not listed: they are gaps in a ``TimeWindowHistory``.
+         */
+        TimeWindowCoverage: {
+            /**
+             * End
+             * @description The end of what is held, epoch seconds.
+             */
+            end: number | null;
+            /**
+             * Start
+             * @description The first frame's time, epoch seconds.
+             */
+            start: number | null;
+        };
+        /**
          * TimeWindowHistory
          * @description Body of ``GET /api/time-window/history``: some channels over a past window.
          *
@@ -3884,6 +3956,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IslandingPast"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    line_outage_events: {
+        parameters: {
+            query: {
+                /** @description The span's start, with a time zone. */
+                start: string;
+                /** @description The span's end, with a time zone. */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LineOutageEvents"];
                 };
             };
             /** @description Validation Error */
@@ -4871,6 +4977,26 @@ export interface operations {
             };
         };
     };
+    time_window_coverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeWindowCoverage"];
+                };
+            };
+        };
+    };
     time_window_history: {
         parameters: {
             query: {
@@ -4882,6 +5008,8 @@ export interface operations {
                 channels: string[];
                 /** @description The most points per channel: about the chart's width. */
                 points?: number;
+                /** @description A history source of the pipeline, by name, in place of the past's frames: the history a browser replays. */
+                source?: string | null;
             };
             header?: never;
             path?: never;

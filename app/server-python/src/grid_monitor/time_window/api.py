@@ -29,10 +29,10 @@ from pydantic import BaseModel, Field, model_validator
 from shared import CLIENT_ID_PATTERN, ClientId, CommandAck, SessionRegistry, read_client_id
 
 from pswamp_web.pump import serve_ticks
-from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowHistory, TimeWindowSlice, series
+from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowCoverage, TimeWindowHistory, TimeWindowSlice, series
 
 from ..feeds import feed_for
-from ..live import FRAMES, GridFeed, accept, history_source
+from ..live import FRAMES, GridFeed, accept, history_source, named_history
 from ..window import MeasurementWindow
 
 # How often a view is updated. Fast enough to read as live, and slow enough
@@ -246,12 +246,29 @@ MAX_VALUES = 1_000_000
 MAX_UNTHINNED = timedelta(minutes=2)
 
 
+@router.get("/coverage", operation_id="time_window_coverage")
+async def coverage() -> TimeWindowCoverage:
+    """The span the source of the past's frames holds (a recorder, or a remote history): how far back
+    ``GET /history`` can read. 404 when the pipeline keeps no frames of its past."""
+    frames = history_source(FRAMES)
+    if frames is None:
+        raise HTTPException(status_code=404, detail="this pipeline keeps no frames of its past (GRID_MONITOR_PAST_FRAMES)")
+    span = await asyncio.to_thread(frames.coverage)
+    if span is None or span.start is None or span.end is None:
+        return TimeWindowCoverage(start=None, end=None)
+    return TimeWindowCoverage(start=span.start.timestamp(), end=span.end.timestamp())
+
+
 @router.get("/history", operation_id="time_window_history")
 async def history(
     start: datetime = Query(description="From this instant, with a time zone."),
     end: datetime = Query(description="Until this instant, exclusive, with a time zone."),
     channels: list[str] = Query(description="The channels, by their `key` (GET /channels)."),
     points: int = Query(DEFAULT_POINTS, ge=1, le=MAX_POINTS, description="The most points per channel: about the chart's width."),
+    source: str | None = Query(
+        None,
+        description="A history source of the pipeline, by name, in place of the past's frames: the history a browser replays.",
+    ),
 ) -> TimeWindowHistory:
     """Some channels over a past window, read from the source holding the past's frames: every frame
     when the window holds no more than ``points``, otherwise each bucket's least and greatest value
@@ -275,9 +292,14 @@ async def history(
             status_code=413,
             detail=f"{len(columns)} channels at {points} points is over {MAX_VALUES} values: ask for fewer of either",
         )
-    frames = history_source(FRAMES)
-    if frames is None:
-        raise HTTPException(status_code=404, detail="this pipeline keeps no frames of its past (GRID_MONITOR_PAST_FRAMES)")
+    if source is None:
+        frames = history_source(FRAMES)
+        if frames is None:
+            raise HTTPException(status_code=404, detail="this pipeline keeps no frames of its past (GRID_MONITOR_PAST_FRAMES)")
+    else:
+        frames = named_history(source)
+        if frames is None:
+            raise HTTPException(status_code=404, detail=f"this pipeline has no history named {source!r}")
     if not frames.thins_as_it_reads and end - start > MAX_UNTHINNED:
         raise HTTPException(
             status_code=413,
