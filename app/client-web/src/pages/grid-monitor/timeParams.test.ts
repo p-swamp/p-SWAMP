@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { fromLocalInput, LIVE, parseMonitorTime, toLocalInput, withMonitorTime } from './timeParams.ts'
+import { fromLocalInput, fromUtcInput, LIVE, parseMonitorTime, toLocalInput, toUtcInput, withMonitorTime } from './timeParams.ts'
 
 const params = (query: string) => new URLSearchParams(query)
 
@@ -44,4 +44,12 @@ test('what is not a time reads as none', () => {
   assert.equal(fromLocalInput(''), null)
   assert.equal(fromLocalInput('2026-12-10'), null)
   assert.equal(fromLocalInput('2026-12-10T25:00'), null)
+})
+
+test('a replay\'s time is typed in UTC', () => {
+  const at = Date.UTC(2025, 9, 2, 0, 0, 5) / 1000
+  assert.equal(toUtcInput(at), '2025-10-02T00:00:05')
+  assert.equal(fromUtcInput('2025-10-02T00:00:05'), at)
+  assert.equal(fromUtcInput('2025-10-02T00:00'), at - 5)
+  assert.equal(fromUtcInput('2025-10-02'), null)
 })

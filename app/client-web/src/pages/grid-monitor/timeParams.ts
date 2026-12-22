@@ -103,3 +103,15 @@ export function fromLocalInput(value: string): number | null {
   const at = new Date(value).getTime() / 1000 // no zone in a date-time: local, by the standard
   return Number.isFinite(at) ? at : null
 }
+
+/** `at` as a `datetime-local` input holds it in UTC: a replay's times, which the player writes in UTC. */
+export function toUtcInput(at: number): string {
+  return new Date(Math.round(at) * 1000).toISOString().slice(0, 19)
+}
+
+/** A `datetime-local` input's value as epoch seconds, read as UTC; `null` for one that is not a time. */
+export function fromUtcInput(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value)) return null
+  const at = new Date(`${value}Z`).getTime() / 1000
+  return Number.isFinite(at) ? at : null
+}

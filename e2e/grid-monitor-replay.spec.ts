@@ -18,6 +18,13 @@ const source = (page: Page) => bar(page).getByRole('group', { name: 'Source' })
 const cursor = (page: Page) => bar(page).getByTestId('player-cursor')
 const status = (page: Page) => page.getByRole('region', { name: 'Status' })
 const frequencyFooter = (page: Page) => page.getByRole('region', { name: 'Frequency' }).locator('footer')
+const typedTime = (page: Page) => bar(page).getByLabel('Date and time shown (UTC)')
+
+/** Moves the replay's playhead by typing a time (UTC, as the player writes it). */
+async function seekTo(page: Page, utc: string) {
+  await typedTime(page).fill(utc)
+  await typedTime(page).press('Enter')
+}
 
 /** A cold server's run waits for the CIM graph and the simulation to start. */
 const COLD_START_MS = 120_000
@@ -52,23 +59,27 @@ test.describe('grid monitor replay', () => {
     const live = await frequencyFooter(page).textContent()
     const onTheGrid = await replayIsOnTheGrid(page)
 
-    // A history lands paused at its start, with its timeline.
+    // A history lands paused at its start, with the navigator over it: the time typed in UTC, and
+    // the slider. Its band is read from the history, which the remote one cannot thin yet: that
+    // 15 minutes are too long to read for, it says.
     await switchTo(page, 'remote')
     await expect(bar(page).getByText(/^Recorded · Paused$/)).toBeVisible()
-    await expect(bar(page).getByTestId('coverage-readout')).toHaveText(
-      'Coverage 2025-10-01 00:00:00 → 2026-10-01 00:00:00 UTC · 365 d',
-    )
     await expect(cursor(page)).toHaveText('2025-10-01 00:00:00.000 UTC')
+    await expect(typedTime(page)).toHaveValue('2025-10-01T00:00') // a browser leaves out whole seconds
+    await expect(bar(page).getByRole('button', { name: '15 min around the time shown' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(bar(page).getByRole('button', { name: 'Everything recorded' })).toBeVisible()
+    await expect(bar(page).getByText(/^Too long to draw: remote reads every frame/)).toBeVisible({ timeout: 30_000 })
 
     // Moved and played, the docks read the replay: its stations' frequencies,
     // and the Status panel says which history.
-    await bar(page).getByLabel('Jump to (UTC)').fill('2025-10-02 00:00')
-    await bar(page).getByRole('button', { name: 'Go', exact: true }).click()
+    await seekTo(page, '2025-10-02T00:00')
     await expect(cursor(page)).toHaveText('2025-10-02 00:00:00.000 UTC')
+    await bar(page).getByRole('button', { name: '10 s forward' }).click()
+    await expect(cursor(page)).toHaveText('2025-10-02 00:00:10.000 UTC')
     await choose(page, 'Speed', '5×')
     await bar(page).getByRole('button', { name: 'Play', exact: true }).click()
     await expect(bar(page).getByText(/^Recorded · Playing$/)).toBeVisible()
-    await expect(cursor(page)).not.toHaveText('2025-10-02 00:00:00.000 UTC')
+    await expect(cursor(page)).not.toHaveText('2025-10-02 00:00:10.000 UTC')
     await expect(status(page).getByText(/Replay \(remote\) · \d+ channels @ 50 Hz/)).toBeVisible({ timeout: 30_000 })
     await expect(frequencyFooter(page)).toHaveText(/^\d+ stations · f \[Hz\]$/)
     const layers = page.getByRole('region', { name: 'Grid view' }).getByRole('button', { name: 'Layers' })
@@ -136,8 +147,7 @@ test.describe('grid monitor replay', () => {
     await openLive(page)
     test.skip((await source(page).getByRole('button', { name: 'remote', exact: true }).count()) === 0, 'no remote source configured')
     await switchTo(page, 'remote')
-    await bar(page).getByLabel('Jump to (UTC)').fill('2025-10-02 00:00')
-    await bar(page).getByRole('button', { name: 'Go', exact: true }).click()
+    await seekTo(page, '2025-10-02T00:00')
     await choose(page, 'Speed', '5×')
     await bar(page).getByRole('button', { name: 'Play', exact: true }).click()
     const row = status(page).getByRole('row', { name: /islanding-detection/ })
@@ -148,8 +158,7 @@ test.describe('grid monitor replay', () => {
     await page.waitForTimeout(4000)
     await expect(row).not.toContainText('(stale)')
 
-    await bar(page).getByLabel('Jump to (UTC)').fill('2025-10-03 00:00')
-    await bar(page).getByRole('button', { name: 'Go', exact: true }).click()
+    await seekTo(page, '2025-10-03T00:00')
     await expect(cursor(page)).toHaveText('2025-10-03 00:00:00.000 UTC')
     await expect(row).toHaveCount(0)
     await switchTo(page, 'rtsim')

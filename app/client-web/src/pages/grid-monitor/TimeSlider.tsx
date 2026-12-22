@@ -6,7 +6,6 @@ import { ISLANDING_API_PATH, resolveApiUrl, TIME_WINDOW_API_PATH } from '@/lib/s
 import { cn } from '@/lib/utils'
 
 import { useOpenAlarm } from './islanding/useOpenAlarm'
-import { useSetMonitorTime } from './monitorTime'
 import {
   type AlarmMark,
   alarmMarks,
@@ -15,7 +14,6 @@ import {
   envelope,
   type Envelope,
   pan,
-  type Recorded,
   type Span,
   WIDTHS,
   widthAround,
@@ -24,6 +22,7 @@ import {
 import { EVENT_LEAD, type TimelineEvent } from './timeline'
 import { useTimeWindowData } from './time-window/timeWindowContext'
 import { PAST_WINDOW_SECONDS } from './time-window/useTimeWindowHistory'
+import type { Navigator } from './useNavigator'
 import { GROW_SECONDS, type useTimeline } from './useTimeline'
 
 /** Buckets of the overview: finer than the slider is wide on most screens, and a few KB a channel. */
@@ -32,10 +31,13 @@ const OVERVIEW_POINTS = 600
 const BOX = { width: OVERVIEW_POINTS, height: 36 }
 /** How far a pan moves the span: half of it, so each keeps some of what was shown. */
 const PAN_FRACTION = 0.5
+const NO_MARKS: AlarmMark[] = []
 
 /**
  * The playhead over a span, with the band of every station's frequency
- * behind it: Qt's alarm time slider, as the shell's time.
+ * behind it: Qt's alarm time slider, as the shell's time. The same for the
+ * live grid's past and for a replay; what moves the playhead and where the
+ * band is read from is the navigator's (`useNavigator`).
  *
  * The span and its events are the bar's (`useTimeline`), chosen above the
  * band: a width from five minutes to a day around the playhead, the open
@@ -61,27 +63,19 @@ const PAN_FRACTION = 0.5
  * A drag moves a marker; letting go moves the playhead, so a drag is one fetch
  * per provider, not one per pixel. A native range input, so the keyboard works.
  */
-export function TimeSlider({
-  at,
-  recorded,
-  timeline,
-}: {
-  at: number
-  recorded: Recorded | null
-  timeline: ReturnType<typeof useTimeline>
-}) {
-  const setTime = useSetMonitorTime()
+export function TimeSlider({ nav, timeline }: { nav: Navigator; timeline: ReturnType<typeof useTimeline> }) {
+  const { at, covered: recorded, utc } = nav
   const { span, view, choose, now, alarm, alarms, uuid, events } = timeline
 
-  const { band, loading } = useOverview(span)
-  const recordedAlarms = useAlarmHistory(span)
+  const { band, loading, refused } = useOverview(span, nav.source)
+  const recordedAlarms = useAlarmHistory(span, nav.recorded)
   const marks = useMemo(
     () => alarmMarks(recordedAlarms, alarms, span),
     [recordedAlarms, alarms, span.start, span.end], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const [draft, setDraft] = useState<number | null>(null)
   const commit = () => {
-    if (draft !== null && draft !== at) setTime({ mode: 'past', at: draft })
+    if (draft !== null && draft !== at) nav.go(draft)
     setDraft(null)
   }
   const shown = draft ?? at
@@ -157,11 +151,13 @@ export function TimeSlider({
             />
           )}
           {events.map((event, k) =>
-            event.t < span.start || event.t > span.end ? null : <EventMark key={k} event={event} x={x(event.t)} />,
+            event.t < span.start || event.t > span.end ? null : (
+              <EventMark key={k} event={event} x={x(event.t)} utc={utc} />
+            ),
           )}
           {!outside && <Marker x={x(shown)} className="stroke-white" />}
         </svg>
-        <AlarmMarks marks={marks} span={span} openUuid={uuid} />
+        <AlarmMarks marks={marks} span={span} openUuid={uuid} nav={nav} />
       </div>
       <input
         type="range"
@@ -179,23 +175,39 @@ export function TimeSlider({
         onBlur={commit}
       />
       <div className="flex justify-between text-[10px] tabular-nums text-sky-900/70 dark:text-sky-100/60">
-        <span>{edgeLabel(span.start, span)}</span>
+        <span>{edgeLabel(span.start, span, utc)}</span>
         <span className="flex gap-2">
           {loading && <span>Reading the overview…</span>}
-          {!loading && band?.t.length === 0 && <span>Nothing recorded in this span</span>}
+          {!loading && refused && <span>{refused}</span>}
+          {!loading && !refused && band?.t.length === 0 && <span>Nothing recorded in this span</span>}
           {outside && <span>{at > span.end ? 'The time shown is later →' : '← The time shown is earlier'}</span>}
         </span>
-        <span>{edgeLabel(span.end, span)}</span>
+        <span>{edgeLabel(span.end, span, utc)}</span>
       </div>
     </div>
   )
 }
 
 /** An end of the span: the time, and the date too when the span runs over more than one day. */
-function edgeLabel(t: number, span: Span): string {
+function edgeLabel(t: number, span: Span, utc: boolean): string {
+  if (utc) {
+    const iso = (s: number) => new Date(s * 1000).toISOString()
+    const oneDay = iso(span.start).slice(0, 10) === iso(span.end).slice(0, 10)
+    return oneDay ? iso(t).slice(11, 19) : `${iso(t).slice(0, 10)} ${iso(t).slice(11, 19)}`
+  }
   const date = new Date(t * 1000)
   const oneDay = new Date(span.start * 1000).toDateString() === new Date(span.end * 1000).toDateString()
   return oneDay ? date.toLocaleTimeString() : date.toLocaleString()
+}
+
+/** A time on the band, named on hover: the date and time, in UTC or the viewer's. */
+function whenLabel(t: number, utc: boolean, withDate: boolean): string {
+  if (utc) {
+    const iso = new Date(t * 1000).toISOString()
+    return withDate ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : `${iso.slice(11, 19)} UTC`
+  }
+  const date = new Date(t * 1000)
+  return withDate ? date.toLocaleString() : date.toLocaleTimeString()
 }
 
 /**
@@ -203,7 +215,17 @@ function edgeLabel(t: number, span: Span): string {
  * strip to the end (to the span's end, for one not over). Positioned in
  * percent of the span, so they stretch with the band.
  */
-function AlarmMarks({ marks, span, openUuid }: { marks: AlarmMark[]; span: Span; openUuid: string | null }) {
+function AlarmMarks({
+  marks,
+  span,
+  openUuid,
+  nav,
+}: {
+  marks: AlarmMark[]
+  span: Span
+  openUuid: string | null
+  nav: Navigator
+}) {
   const { open } = useOpenAlarm()
   const { pathname } = useLocation()
   const showing = pathname.replace(/^\//, '') // '' on Overview, where every alarm is the dashboard's
@@ -214,7 +236,7 @@ function AlarmMarks({ marks, span, openUuid }: { marks: AlarmMark[]; span: Span;
         const left = percent(alarm.t_start)
         const right = percent(alarm.t_end ?? span.end)
         const strong = showing === '' || alarm.dashboard === showing
-        const when = new Date(alarm.t_start * 1000).toLocaleString()
+        const when = whenLabel(alarm.t_start, nav.utc, true)
         const label = `${alarm.app_name} alarm at ${when}${alarm.t_end === null ? ', not over' : ''}`
         return (
           <button
@@ -222,7 +244,15 @@ function AlarmMarks({ marks, span, openUuid }: { marks: AlarmMark[]; span: Span;
             type="button"
             aria-label={label}
             title={`${label} (${alarm.status}): open it`}
-            onClick={() => open(alarm, alarm.t_start + EVENT_LEAD)}
+            onClick={() => {
+              // In the past, the alarm and the time are one navigation. On a replay the time is the
+              // player's, moved by a seek beside it.
+              if (nav.role === 'past') open(alarm, alarm.t_start + EVENT_LEAD)
+              else {
+                open(alarm)
+                nav.go(alarm.t_start + EVENT_LEAD)
+              }
+            }}
             style={{ left: `${left}%`, width: `${right - left}%` }}
             className={cn(
               'group pointer-events-auto absolute inset-y-0 min-w-1.5 -translate-x-px border-l-2 border-red-400 hover:bg-red-400/15 focus-visible:outline-2 focus-visible:outline-white',
@@ -285,8 +315,8 @@ const EVENT_STYLE: Record<TimelineEvent['kind'], { className: string; dashed?: b
 }
 
 /** One event across the overview, named on hover (a wider, invisible line takes the pointer). */
-function EventMark({ event, x }: { event: TimelineEvent; x: number }) {
-  const when = new Date(event.t * 1000).toLocaleTimeString()
+function EventMark({ event, x, utc }: { event: TimelineEvent; x: number; utc: boolean }) {
+  const when = whenLabel(event.t, utc, false)
   if (event.kind === 'action') {
     const fill = event.phase === 'active' ? 'fill-amber-300' : 'fill-violet-300'
     return (
@@ -330,51 +360,73 @@ function Marker({ x, className, dashed = false }: { x: number; className: string
  * the last one shown is read (a zoom, a pan), not while one grows: a long
  * span takes seconds to read, and its band would otherwise just sit there.
  */
-function useOverview(span: Span): { band: Envelope | null; loading: boolean } {
+function useOverview(
+  span: Span,
+  source: string | null,
+): { band: Envelope | null; loading: boolean; refused: string | null } {
   // The catalogue of what the measurement window reads (the shell's provider).
   const { catalogue } = useTimeWindowData()
   const keys = catalogue.filter((channel) => channel.measurement === 'f').map((channel) => channel.key).join('\n')
-  const request = keys ? `${span.start}\n${span.end}\n${keys}` : null
-  const [result, setResult] = useState<{ request: string; start: number; band: Envelope } | null>(null)
+  const request = keys ? `${source ?? ''}\n${span.start}\n${span.end}\n${keys}` : null
+  const [result, setResult] = useState<{
+    request: string
+    start: number
+    band: Envelope
+    refused: string | null
+  } | null>(null)
 
   useEffect(() => {
     if (request === null) return
-    const [start, end, ...channels] = request.split('\n')
+    const [name, start, end, ...channels] = request.split('\n')
     const query = new URLSearchParams({
       start: new Date(Number(start) * 1000).toISOString(),
       end: new Date(Number(end) * 1000).toISOString(),
       points: String(OVERVIEW_POINTS),
     })
+    // A replay's band is read from the history it plays; the past's from whichever holds its frames.
+    if (name) query.set('source', name)
     for (const key of channels) query.append('channels', key)
     const abort = new AbortController()
     const empty: Envelope = { t: [], low: [], high: [], step: 1 }
-    fetch(resolveApiUrl(`${TIME_WINDOW_API_PATH}/history?${query}`), { signal: abort.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => setResult({ request, start: Number(start), band: body ? envelope(body) : empty }))
+    const read = async () => {
+      const response = await fetch(resolveApiUrl(`${TIME_WINDOW_API_PATH}/history?${query}`), { signal: abort.signal })
+      if (response.ok) return { band: envelope(await response.json()), refused: null }
+      // A history that does not thin as it reads refuses a long span (413), and says why.
+      const detail = response.status === 413 ? ((await response.json()) as { detail?: string }).detail : undefined
+      return { band: empty, refused: detail ? `Too long to draw: ${detail}` : null }
+    }
+    read()
+      .then((answer) => setResult({ request, start: Number(start), ...answer }))
       .catch(() => {
-        if (!abort.signal.aborted) setResult({ request, start: Number(start), band: empty })
+        if (!abort.signal.aborted) setResult({ request, start: Number(start), band: empty, refused: null })
       })
     return () => abort.abort()
   }, [request])
 
   // While the next span loads, the last band stays up: its times are absolute, so it is drawn
   // in place on the new span, and a growing span does not blink every `GROW_SECONDS`.
-  if (request === null) return { band: null, loading: false }
+  if (request === null) return { band: null, loading: false, refused: null }
   const moved = result === null || Math.abs(result.start - span.start) > 1.5 * GROW_SECONDS
-  return { band: result?.band ?? null, loading: result?.request !== request && moved }
+  return {
+    band: result?.band ?? null,
+    loading: result?.request !== request && moved,
+    refused: result?.request === request ? result.refused : null,
+  }
 }
 
 /**
  * The alarms recorded over `span` (`GET /api/islanding/alarms/history`), read
  * again when the span moves by a minute or more, not every time it grows.
- * Empty until it answers, and when the pipeline records no alarms (a 404):
- * the live list is still marked.
+ * Empty until it answers, when the pipeline records no alarms (a 404), and
+ * when not `enabled` (a replay, whose alarms are its feed's alone): the alarm
+ * list is still marked.
  */
-function useAlarmHistory(span: Span): AlarmMark[] {
+function useAlarmHistory(span: Span, enabled: boolean): AlarmMark[] {
   const start = Math.floor(span.start / 60) * 60
   const end = Math.ceil(span.end / 60) * 60
   const [alarms, setAlarms] = useState<AlarmMark[]>([])
   useEffect(() => {
+    if (!enabled) return
     const query = new URLSearchParams({
       start: new Date(start * 1000).toISOString(),
       end: new Date(end * 1000).toISOString(),
@@ -385,6 +437,6 @@ function useAlarmHistory(span: Span): AlarmMark[] {
       .then((body) => setAlarms(body.alarms))
       .catch(() => {})
     return () => abort.abort()
-  }, [start, end])
-  return alarms
+  }, [start, end, enabled])
+  return enabled ? alarms : NO_MARKS
 }

@@ -1,27 +1,26 @@
-import { type ReactNode, useState } from 'react'
-import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { PlayerBadge } from '@/components/playback/PlayerBadge'
 import { playerView } from '@/components/playback/playerView'
 import { SourcePicker } from '@/components/playback/SourcePicker'
-import { Timeline } from '@/components/playback/Timeline'
 import { formatUtc } from '@/components/playback/time'
 import { TransportControls } from '@/components/playback/TransportControls'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { useMonitorTime } from '../monitorTime'
 import { TimeSlider } from '../TimeSlider'
-import { useRecorded } from '../time-window/useRecorded'
+import type { TimelineEvent } from '../timeline'
+import { type Navigator, usePastNavigator, useReplayNavigator } from '../useNavigator'
 import { useTimeline } from '../useTimeline'
 import { usePlayerData } from './playerContext'
-import { GoToPastButton, RECORDED_COLOURS, RecordedBadge, RecordedTime } from './RecordedTime'
+import { GoToPastButton, PlayheadControls, RECORDED_COLOURS, RecordedBadge, RecordedTime } from './RecordedTime'
 
 /**
  * What this browser's monitor shows, and the controls to change it: one bar
- * for every way of looking back. One row with the badge, the sources and, on
- * a history, the transport and the instant played, under it the history's
- * timeline, which folds away; on the live grid, the way into its past
+ * for every way of looking back, and one time navigator over both of them
+ * (`useNavigator`). One row with the badge, the sources and, on a history,
+ * the transport, the instant played, typed or stepped, under it the slider
+ * over the history (`ReplayTime`); on the live grid, the way into its past
  * (History); at a past time (`?time=past&at=`, History, an alarm's "Show
  * details"), the instant shown, typed or stepped, and the way back to live,
  * under it the slider (`PastTime`).
@@ -29,7 +28,7 @@ import { GoToPastButton, RECORDED_COLOURS, RecordedBadge, RecordedTime } from '.
  * On the live grid every browser sees the same thing. A replay is this
  * browser's alone, alarms included, which the row says while one plays.
  *
- * `slider`: whether to draw the past's slider and its events, which read the
+ * `slider`: whether to draw the slider and the events, which read the
  * islanding and time-window providers: the shell has them, a focused route
  * not, so there the past is typed and stepped only.
  */
@@ -39,8 +38,6 @@ export function PlayerBar({ className, slider = false }: { className?: string; s
   const view = playerView(player, connected)
   const time = useMonitorTime()
   const past = time.mode === 'past' ? time.at : null
-  const [timeline, setTimeline] = useState(true)
-  const interval = state?.data_rate ? 1 / state.data_rate : 0.02
 
   const head = (
     <>
@@ -92,42 +89,77 @@ export function PlayerBar({ className, slider = false }: { className?: string; s
 
   return (
     <section aria-label="Player" className={section}>
-      <div className={row}>
-        {head}
-        {player && !view.live && (
-          <>
-            <TransportControls compact player={player} view={view} commands={commands} />
-            <span className="tabular-nums text-muted-foreground" data-testid="player-cursor">
-              {player.cursor ? formatUtc(player.cursor) : '—'}
-            </span>
-            <span className="text-muted-foreground">· this browser only</span>
-          </>
-        )}
-        {tail}
-        {view.canSeek && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="ml-auto"
-            aria-expanded={timeline}
-            onClick={() => setTimeline(!timeline)}
-          >
-            Timeline
-            {timeline ? <ChevronUpIcon /> : <ChevronDownIcon />}
-          </Button>
-        )}
-      </div>
-      {view.canSeek && timeline && (
-        <Timeline
-          player={player}
-          cursorAt={player?.cursor ?? null}
-          interval={interval}
-          playing={view.playing}
-          canSeek={view.canSeek}
-          seek={commands.seek}
-        />
+      {slider && view.canSeek ? (
+        <ReplayTime head={head} tail={tail} row={row} />
+      ) : (
+        <div className={row}>
+          {head}
+          {player && !view.live && <ReplayRow />}
+          {tail}
+        </div>
       )}
     </section>
+  )
+}
+
+/**
+ * A replay's part of the row: the transport, the instant played, and, while
+ * it can be sought, the playhead typed in UTC or stepped (`PlayheadControls`,
+ * as at a past time, through a seek), given the span's `events` to skip to.
+ */
+function ReplayRow({ events }: { events?: TimelineEvent[] }) {
+  const { state, connected, commands } = usePlayerData()
+  const player = state?.player
+  const view = playerView(player, connected)
+  const nav = useReplayNavigator()
+  if (!player) return null
+  return (
+    <>
+      <TransportControls compact player={player} view={view} commands={commands} />
+      <span className="tabular-nums text-muted-foreground" data-testid="player-cursor">
+        {player.cursor ? formatUtc(player.cursor) : '—'}
+      </span>
+      {nav && <PlayheadControls at={nav.at} go={nav.go} limit={nav.limit} utc={nav.utc} events={events} />}
+      <span className="text-muted-foreground">· this browser only</span>
+    </>
+  )
+}
+
+/**
+ * The bar on a replay in the shell: the row, and under it the slider over the
+ * history, the same navigator as at a past time with the replay as its
+ * backend (`useReplayNavigator`: a seek moves it, the band is read from the
+ * history by name, the alarms and outages are the replay's own).
+ */
+function ReplayTime({ head, tail, row }: { head: ReactNode; tail: ReactNode; row: string }) {
+  const nav = useReplayNavigator()
+  return (
+    <>
+      {nav ? (
+        <ReplayNavigator nav={nav} head={head} tail={tail} row={row} />
+      ) : (
+        <div className={row}>
+          {head}
+          <ReplayRow />
+          {tail}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Split off so that the timeline's hooks run only while there is a playhead to navigate. */
+function ReplayNavigator({ nav, head, tail, row }: { nav: Navigator; head: ReactNode; tail: ReactNode; row: string }) {
+  const timeline = useTimeline(nav)
+  return (
+    <>
+      <div className={row}>
+        {head}
+        <ReplayRow events={timeline.events} />
+        {tail}
+      </div>
+      <TimeSlider nav={nav} timeline={timeline} />
+    </>
   )
 }
 
@@ -138,8 +170,8 @@ export function PlayerBar({ className, slider = false }: { className?: string; s
  * that its hooks, and their reads of the past, run only at a past time.
  */
 function PastTime({ at, head, tail, row }: { at: number; head: ReactNode; tail: ReactNode; row: string }) {
-  const recorded = useRecorded()
-  const timeline = useTimeline(at, recorded)
+  const nav = usePastNavigator(at)
+  const timeline = useTimeline(nav)
   return (
     <>
       <div className={row}>
@@ -147,7 +179,7 @@ function PastTime({ at, head, tail, row }: { at: number; head: ReactNode; tail: 
         <RecordedTime at={at} events={timeline.events} />
         {tail}
       </div>
-      <TimeSlider at={at} recorded={recorded} timeline={timeline} />
+      <TimeSlider nav={nav} timeline={timeline} />
     </>
   )
 }

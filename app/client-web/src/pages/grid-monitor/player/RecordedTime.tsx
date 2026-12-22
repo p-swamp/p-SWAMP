@@ -11,7 +11,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-import { fromLocalInput, toLocalInput, useSetMonitorTime } from '../monitorTime'
+import { fromLocalInput, fromUtcInput, toLocalInput, toUtcInput, useSetMonitorTime } from '../monitorTime'
 import { eventsAt, stepToEvent, type TimelineEvent } from '../timeline'
 import { PAST_WINDOW_SECONDS } from '../time-window/useTimeWindowHistory'
 
@@ -59,83 +59,29 @@ export function GoToPastButton() {
 
 /**
  * The player's bar at a past time (`?time=past&at=`): what instant the views
- * show, typed or stepped, and the way back to live.
+ * show, typed or stepped (`PlayheadControls`), and the way back to live.
  *
  * Every provider reads the past, but the alarm list and the modules' statuses
  * stay live (an operator acts on them now), and the bar says so rather than
  * letting them pass for the past.
- *
- * The playhead can be typed (`AtInput`, the viewer's local time), stepped a
- * few seconds, or, given the span's `events` (`useTimeline`: the open alarm's
- * start and end, its operators' actions, the line outages), skipped to the
- * previous or next of them, and the event it is at is then named. The slider
- * under the bar (`TimeSlider`) takes it further.
  */
 export function RecordedTime({ at, events }: { at: number; events?: TimelineEvent[] }) {
   const setTime = useSetMonitorTime()
-  const go = (place: number | null) => place !== null && setTime({ mode: 'past', at: place })
-  const step = (seconds: number) => go(at + seconds)
-  const previous = events ? stepToEvent(events, at, -1) : null
-  const next = events ? stepToEvent(events, at, 1) : null
-  const here = events ? eventsAt(events, at) : []
   const start = new Date((at - PAST_WINDOW_SECONDS) * 1000)
   const end = new Date(at * 1000)
 
   return (
     <>
-      <AtInput at={at} onChange={go} />
+      <PlayheadControls
+        at={at}
+        go={(place) => setTime({ mode: 'past', at: place })}
+        limit={null}
+        utc={false}
+        events={events}
+      />
       <span className="tabular-nums text-sky-900/80 dark:text-sky-100/70" title="The window the views show">
         {start.toLocaleTimeString()} – {end.toLocaleTimeString()}
       </span>
-      <div className="flex items-center gap-1">
-        {events && (
-          <Button
-            size="xs"
-            variant="outline"
-            aria-label="Previous event"
-            title="Previous event"
-            disabled={previous === null}
-            onClick={() => go(previous)}
-          >
-            <SkipBackIcon className="size-3.5" />
-          </Button>
-        )}
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`${STEP_SECONDS} s back`}
-          title={`${STEP_SECONDS} s back`}
-          onClick={() => step(-STEP_SECONDS)}
-        >
-          <StepBackIcon className="size-3.5" />
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`${STEP_SECONDS} s forward`}
-          title={`${STEP_SECONDS} s forward`}
-          onClick={() => step(STEP_SECONDS)}
-        >
-          <StepForwardIcon className="size-3.5" />
-        </Button>
-        {events && (
-          <Button
-            size="xs"
-            variant="outline"
-            aria-label="Next event"
-            title="Next event"
-            disabled={next === null}
-            onClick={() => go(next)}
-          >
-            <SkipForwardIcon className="size-3.5" />
-          </Button>
-        )}
-      </div>
-      {here.length > 0 && (
-        <span className="min-w-0 truncate font-medium" role="status" title={here.map((event) => event.label).join('\n')}>
-          {here.map((event) => event.label).join(' · ')}
-        </span>
-      )}
       <span className="min-w-0 truncate text-sky-900/80 dark:text-sky-100/70">
         From the recording; the alarm list and the module statuses stay live.
       </span>
@@ -148,25 +94,122 @@ export function RecordedTime({ at, events }: { at: number; events?: TimelineEven
 }
 
 /**
- * The playhead as a date and time to type, in the viewer's local time, to the
- * second. What is typed moves the playhead on Enter or when the field is left,
- * not on each keystroke (each move is a fetch per panel); a time in the future
- * is taken as now, where the recording ends.
+ * The time navigator's row, the same for the live grid's past and a replay:
+ * the playhead typed (`AtInput`, in the viewer's local time, or in UTC on a
+ * replay, as the player writes it), stepped a few seconds, or, given the
+ * span's `events` (`useTimeline`: the open alarm's start and end, its
+ * operators' actions, the line outages), skipped to the previous or next of
+ * them, and the event it is at is then named. `go` moves it: a navigation in
+ * the past, a seek on a replay. The slider under the bar (`TimeSlider`) takes
+ * it further.
  */
-function AtInput({ at, onChange }: { at: number; onChange: (at: number) => void }) {
+export function PlayheadControls({
+  at,
+  go,
+  limit,
+  utc,
+  events,
+}: {
+  at: number
+  go: (at: number) => void
+  /** The latest time there is (a history's end); `null`: now. */
+  limit: number | null
+  utc: boolean
+  events?: TimelineEvent[]
+}) {
+  const move = (place: number | null) => place !== null && go(place)
+  const previous = events ? stepToEvent(events, at, -1) : null
+  const next = events ? stepToEvent(events, at, 1) : null
+  const here = events ? eventsAt(events, at) : []
+
+  return (
+    <>
+      <AtInput at={at} onChange={move} limit={limit} utc={utc} />
+      <div className="flex items-center gap-1">
+        {events && (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="Previous event"
+            title="Previous event"
+            disabled={previous === null}
+            onClick={() => move(previous)}
+          >
+            <SkipBackIcon className="size-3.5" />
+          </Button>
+        )}
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={`${STEP_SECONDS} s back`}
+          title={`${STEP_SECONDS} s back`}
+          onClick={() => move(at - STEP_SECONDS)}
+        >
+          <StepBackIcon className="size-3.5" />
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={`${STEP_SECONDS} s forward`}
+          title={`${STEP_SECONDS} s forward`}
+          onClick={() => move(at + STEP_SECONDS)}
+        >
+          <StepForwardIcon className="size-3.5" />
+        </Button>
+        {events && (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label="Next event"
+            title="Next event"
+            disabled={next === null}
+            onClick={() => move(next)}
+          >
+            <SkipForwardIcon className="size-3.5" />
+          </Button>
+        )}
+      </div>
+      {here.length > 0 && (
+        <span className="min-w-0 truncate font-medium" role="status" title={here.map((event) => event.label).join('\n')}>
+          {here.map((event) => event.label).join(' · ')}
+        </span>
+      )}
+    </>
+  )
+}
+
+/**
+ * The playhead as a date and time to type, to the second: in the viewer's
+ * local time, or in UTC (`utc`). What is typed moves the playhead on Enter or
+ * when the field is left, not on each keystroke (each move is a fetch per
+ * panel, or a seek); a time past the end (`limit`, else now) is taken as it.
+ */
+function AtInput({
+  at,
+  onChange,
+  limit,
+  utc,
+}: {
+  at: number
+  onChange: (at: number) => void
+  limit: number | null
+  utc: boolean
+}) {
   const [draft, setDraft] = useState<string | null>(null)
   const commit = () => {
-    const typed = draft === null ? null : fromLocalInput(draft)
+    const typed = draft === null ? null : utc ? fromUtcInput(draft) : fromLocalInput(draft)
     setDraft(null)
-    if (typed !== null && typed !== at) onChange(Math.min(typed, Date.now() / 1000))
+    if (typed !== null && typed !== at) onChange(Math.min(typed, limit ?? Date.now() / 1000))
   }
+  const label = utc ? 'Date and time shown (UTC)' : 'Date and time shown'
   return (
     <input
       type="datetime-local"
       step={1}
-      aria-label="Date and time shown"
+      aria-label={label}
+      title={label}
       className="h-6 rounded-sm border border-sky-300 bg-background/60 px-1 tabular-nums dark:border-sky-900/60"
-      value={draft ?? toLocalInput(at)}
+      value={draft ?? (utc ? toUtcInput(at) : toLocalInput(at))}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
