@@ -130,9 +130,8 @@ class Recorder(Playable, SourceModule):
         return self.store.read_messages(start, end, topics)
 
     def read_envelope(self, start: datetime, end: datetime, columns: Sequence[Column], points: int) -> Envelope:
-        """Some columns of the frames between ``start`` and ``end``, by their ``(station, channel,
-        measurement)``, at most ``points`` long: every frame, or each bucket's least and greatest value
-        (``Store.read_envelope``). What a chart of a long window wants, without reading every frame."""
+        """``SourceModule.read_envelope``, thinned by DuckDB as it reads (``Store.read_envelope``)
+        rather than over every frame in Python."""
         return self.store.read_envelope(start, end, columns, points)
 
     def coverage(self) -> TimeRange | None:

@@ -13,6 +13,10 @@ that mixes in `Playable` can be replayed paced, sought and looped.
 
 ::: pswamp_core.active_source
 
+## A thinned window of frames
+
+::: pswamp_core.envelope
+
 ## Time ranges
 
 ::: pswamp_core.time_range

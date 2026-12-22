@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+from pswamp_core.envelope import Column, Envelope
 from pswamp_models.common import DataModel
 from pswamp_models.pmu import PmuFrame, PmuHeader
 
@@ -27,29 +28,6 @@ from . import codecs
 from .codecs import Codec, Entry, FrameCodec, epoch_us
 
 __all__ = ["Column", "Envelope", "Store"]
-
-#: A column of the frames, by its labels: ``(station, channel, measurement)``. Its index is no use
-#: across a window, since a new layout (the simulation rebuilt its model) moves it.
-Column = tuple[str, str, str]
-
-
-@dataclass(frozen=True)
-class Envelope:
-    """Some columns of the frames over a window, thinned to at most a number of points.
-
-    Column-major: ``low[i]`` and ``high[i]`` are column ``i``'s, parallel to ``times``. At full rate
-    (``bucket`` is ``None``) there is one point per frame and ``low`` *is* ``high``; thinned, one point
-    per bucket of ``bucket`` seconds that holds a frame, at the bucket's start, with the least and the
-    greatest value in it. ``None`` where a column has no value (not in that layout, NaN, or missing)."""
-
-    #: Epoch seconds: a frame's timestamp, or a bucket's start.
-    times: list[float]
-    low: list[list[float | None]]
-    high: list[list[float | None]]
-    #: Seconds per bucket; ``None``: every frame.
-    bucket: float | None
-    #: Per column: whether any layout of the window has it.
-    found: list[bool]
 
 logger = logging.getLogger(__name__)
 

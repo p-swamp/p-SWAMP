@@ -94,6 +94,7 @@ from pswamp_models.player import PlayerCommand
 from pswamp_models.pmu import PmuFrame
 
 from .enrich import Enricher
+from .envelope import Column, Envelope, thin
 from .log import get_logger
 from .modules import Module
 from .settings import Configurable, EnvSetting, MissingSettingError, parse_setting, read_setting
@@ -316,6 +317,23 @@ class SourceModule(Module, Configurable):
             if close is not None:
                 with contextlib.suppress(ValueError):  # a thread may still be inside it
                     close()
+
+    def read_envelope(self, start: datetime, end: datetime, columns: Sequence[Column], points: int) -> Envelope:
+        """Some columns of the frames in ``[start, end)``, by their ``(station, channel, measurement)``,
+        at most ``points`` long: every frame, or each bucket's least and greatest value (``Envelope``).
+        What a chart of a past window wants, from whichever store holds the frames.
+
+        This default thins ``read`` in Python (``pswamp_core.envelope.thin``): right for any history,
+        and as slow as reading every frame of the window. A store that can thin as it reads overrides
+        it (the recorder, in DuckDB). Blocking: call it off the event loop."""
+        frames = (record for record in self.read(start, end) if isinstance(record, PmuFrame))
+        return thin(frames, start, end, columns, points)
+
+    @property
+    def thins_as_it_reads(self) -> bool:
+        """Whether ``read_envelope`` is the store's own (the recorder's DuckDB), rather than this base's,
+        which reads every frame of the window: what a caller asks before reading a long one."""
+        return type(self).read_envelope is not SourceModule.read_envelope
 
     def coverage(self) -> TimeRange | None:
         """The range a history holds, ``[first, end)``; ``None`` for a live

@@ -4,6 +4,7 @@ import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pswamp_core.sources import SourceModule
 from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_modules.recorder import Recorder
 
@@ -111,3 +112,21 @@ def test_a_window_must_be_one(tmp_path):
         recorder.read_envelope(at(10), at(0), [V], points=10)
     with pytest.raises(ValueError):
         recorder.read_envelope(at(0), at(10), [V], points=0)
+
+
+def _plain(envelope):
+    """An envelope with NaN as ``None`` (DuckDB's every-frame read hands a NaN back as it is)."""
+    def clean(column):
+        return [None if value is None or math.isnan(value) else round(value, 9) for value in column]
+    return (clean(envelope.times), [clean(c) for c in envelope.low], [clean(c) for c in envelope.high], envelope.bucket, envelope.found)
+
+
+@pytest.mark.parametrize(("first", "last", "points"), [(5, 15, 100), (0, 100, 10), (3, 97, 7), (0, 100, 1), (10, 60, 50)])
+def test_duckdb_thins_as_any_other_history_would(tmp_path, first, last, points):
+    """The recorder's DuckDB read and the Python one every history has (``SourceModule.read_envelope``)
+    give the same answer, across a layout that moves its columns: a past window reads alike from any store."""
+    recorder = recorded(tmp_path, [frame(i) for i in range(50)] + [frame(i, MOVED) for i in range(50, 100)])
+    columns = [F, V, ("3020", "f", "f"), ("9999", "f", "f")]
+    fast = recorder.read_envelope(at(first), at(last), columns, points)
+    plain = SourceModule.read_envelope(recorder, at(first), at(last), columns, points)
+    assert _plain(fast) == _plain(plain)
