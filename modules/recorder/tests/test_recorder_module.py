@@ -243,3 +243,10 @@ def test_only_a_recorder_of_frames_can_be_switched_to(tmp_path):
     assert Recorder(dir=tmp_path).switchable
     assert Recorder(dir=tmp_path, messages=["PmuFrame", "alarm.event"]).switchable
     assert not Recorder(dir=tmp_path, messages=["alarm.event", "alarm.action"]).switchable
+
+
+def test_a_recorder_of_frames_can_say_it_is_not_for_a_player(tmp_path, monkeypatch):
+    """The grid monitor's ``frames``: fed and read, but its past comes with the recorded results."""
+    assert not Recorder(dir=tmp_path, player=False).switchable
+    monkeypatch.setenv("FRAMES_PLAYER", "no")
+    assert not Recorder.from_env("frames", dir=tmp_path).switchable

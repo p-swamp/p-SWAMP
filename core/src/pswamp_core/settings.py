@@ -54,7 +54,7 @@ class EnvSetting:
     description: str
     required: bool = False
     default: str | None = None
-    kind: Literal["str", "int", "float", "seconds", "list", "path"] = "str"
+    kind: Literal["str", "int", "float", "seconds", "list", "path", "bool"] = "str"
 
 
 def env_key(name: str, setting: str) -> str:
@@ -62,6 +62,10 @@ def env_key(name: str, setting: str) -> str:
     ``PATH`` → ``LIVE_PATH``."""
     prefix = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
     return f"{prefix}_{setting.upper()}"
+
+
+#: What a ``bool`` setting may be written as (case ignored).
+_BOOLS = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
 
 def parse_setting(key: str, setting: EnvSetting, raw: str) -> Any:
@@ -78,8 +82,10 @@ def parse_setting(key: str, setting: EnvSetting, raw: str) -> Any:
             return [item.strip() for item in raw.split(",") if item.strip()]
         if setting.kind == "path":
             return Path(raw)
+        if setting.kind == "bool":
+            return _BOOLS[raw.strip().lower()]
         return raw
-    except ValueError as error:
+    except (ValueError, KeyError) as error:
         raise MissingSettingError(f"{key} must be a valid {setting.kind}: {raw!r}") from error
 
 

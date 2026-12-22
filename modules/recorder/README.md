@@ -26,7 +26,10 @@ worker is recorded as well. Replay puts frames back on the run; the others are
 read from a script: `recorder.read_messages(start, end, topics)`, in time order.
 A recorder that keeps no frames has nothing to replay, so it is not `switchable`:
 a player does not offer it (`SourceSet.sources` leaves it out), and a switch to it
-is refused.
+is refused. A recorder of frames can say the same with `PLAYER=false`: the grid
+monitor's `frames` is read for the monitor's past, beside the recorded results,
+and never replayed, since a replay's modules need not say what `results` holds
+for the same time.
 
 ## Tables
 
@@ -93,6 +96,7 @@ a few seconds of it (~14 ms on Nordic44's), and a folder holds days of them.
 | `FLUSH_SECONDS` | Seconds between writes to disk | 1 |
 | `MAX_BYTES` | Bytes kept | 5 GiB |
 | `MAX_AGE_DAYS` | Days a segment is kept after it was last written (0: no age limit) | 0 |
+| `PLAYER` | Whether a player may switch to it, when it keeps frames | true |
 
 ## In a pipeline
 

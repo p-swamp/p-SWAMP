@@ -1,5 +1,5 @@
 """Every history's thinned read (``SourceModule.read_envelope``), done in Python by ``thin`` unless the
-store does it itself."""
+store does it itself; and the ``PLAYER`` setting every playable history has."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import pytest
 from support import HEADER, ListSource, at, frame
 
 from pswamp_core.envelope import thin
+from pswamp_core.settings import MissingSettingError
 from pswamp_models.pmu import PmuHeader
 
 A_F = ("A", "f", "f")
@@ -80,6 +81,22 @@ def test_points_and_the_window_are_checked():
         thin([], at(0), at(1), [A_F], points=0)
     with pytest.raises(ValueError):
         thin([], at(1), at(1), [A_F], points=10)
+
+
+def test_every_playable_history_has_a_player_setting():
+    """``PLAYER``: whether a player may switch to it (the grid monitor's own past says not)."""
+    assert ListSource().switchable
+    assert not ListSource(player=False).switchable
+    assert not ListSource(player="no").switchable
+    assert "PLAYER" in {setting.setting for setting in ListSource.env_settings}
+
+
+def test_the_player_setting_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("PAST_PLAYER", "false")
+    assert not ListSource.from_env("past").switchable
+    monkeypatch.setenv("PAST_PLAYER", "maybe")
+    with pytest.raises(MissingSettingError, match="PAST_PLAYER must be a valid bool"):
+        ListSource.from_env("past")
 
 
 def test_a_source_says_whether_it_thins_as_it_reads():

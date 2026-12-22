@@ -57,7 +57,7 @@ commands, which ``ahandle`` queues for it. So nothing here needs a lock.
 The mixin keeps its state in ``speed``, ``paused``, ``ended``, ``error``,
 ``cursor``, ``last_frame``, ``loop``, ``streams`` and attributes prefixed ``_pl_``: names a
 source class using it should not reuse. It adds the ``GAP`` setting to the
-class's ``env_settings``. It needs from its host class what a
+class's ``env_settings``, and ``PLAYER``, which ``switchable`` reads. It needs from its host class what a
 ``SourceModule`` has: ``source``, ``kind``, ``settings``, ``aread``, ``acoverage``, and
 ``_ensure_open``. It reads the source through a ``SourceStream``, so the
 frames are guarded and enriched the same way a ``SourceSet`` does.
@@ -107,6 +107,15 @@ PLAYBACK_COMMANDS: tuple[type[Command], ...] = (PlayCommand, PauseCommand, StepC
 #: The setting every playable source gets: how long a stretch without frames
 #: is a gap, crossed at once and reported.
 GAP_SETTING = EnvSetting("GAP", "Seconds without frames that are a gap: crossed at once, and reported", default="1", kind="seconds")
+#: Whether a player may switch to the history. False for one that is a live source's own past, read for
+#: the past time beside the recorded results and never replayed (the grid monitor's): a replay's modules
+#: would say what need not match what was recorded for the same time.
+PLAYER_SETTING = EnvSetting(
+    "PLAYER",
+    "Whether a player may switch to it; false: it is only read (a live source's past, read beside its recorded results)",
+    default="true",
+    kind="bool",
+)
 
 #: At most one gap report on the tray per this many seconds of wall clock.
 GAP_REPORT_EVERY_S = 5.0
@@ -142,8 +151,15 @@ class Playable:
         if not cls.__dict__.get("abstract", False) and getattr(cls, "kind", None) != "history":
             raise TypeError(f"{cls.__name__}: only a history source can be Playable, not kind={getattr(cls, 'kind', None)!r}")
         settings = tuple(getattr(cls, "env_settings", ()))
-        if not any(setting.setting == GAP_SETTING.setting for setting in settings):
-            cls.env_settings = (*settings, GAP_SETTING)
+        for added in (GAP_SETTING, PLAYER_SETTING):
+            if not any(setting.setting == added.setting for setting in settings):
+                settings = (*settings, added)
+        cls.env_settings = settings
+
+    @property
+    def switchable(self) -> bool:
+        """Whether a player may make this history the active one: unless its ``PLAYER`` setting says not."""
+        return bool(getattr(self.settings, "player", True))
 
     # -- state ---------------------------------------------------------------------
 

@@ -4,7 +4,7 @@
 #   file write to a scratch folder that a restart of the container empties. With it, the
 #   alarm list survives a restart;
 # - a recorder of the live grid's frames, `frames`, which the grid monitor reads a past
-#   window from (GET /api/time-window/history). GRID_MONITOR_SOURCES replaces the
+#   window from (GET /api/time-window/history), and kept off its player. GRID_MONITOR_SOURCES replaces the
 #   pipeline file's sources, so it lists them all again: keep it in step with
 #   pipelines/grid-monitor.toml (the file's settings of `records` and `results` still apply)
 #   and with docker-compose.yml's, which adds the remote history after the simulation;
@@ -26,6 +26,9 @@ services:
       GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,remote:remote-history,records:recorder,results:recorder,frames:recorder"
       FRAMES_DIR: "/data/recordings"
       FRAMES_FEED: "rtsim"
+      # Read for the monitor's past, never replayed: a replay's modules would say what
+      # need not match what `results` holds for the same time (doc/WIP-historic-sources.md).
+      FRAMES_PLAYER: "false"
       FRAMES_ROLL_HOURS: "1"
       # Nordic44's frames are a few hundred MB an hour: the oldest hours go past this.
       FRAMES_MAX_BYTES: "2147483648"

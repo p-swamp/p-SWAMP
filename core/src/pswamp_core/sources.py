@@ -155,7 +155,7 @@ def _coerce(setting: EnvSetting, value: Any) -> Any:
         return Path(value)
     if setting.kind == "seconds" and isinstance(value, int | float):
         return timedelta(seconds=value)
-    if setting.kind == "list" and isinstance(value, str):
+    if setting.kind in ("list", "bool") and isinstance(value, str):
         return parse_setting(setting.setting, setting, value)
     return value
 

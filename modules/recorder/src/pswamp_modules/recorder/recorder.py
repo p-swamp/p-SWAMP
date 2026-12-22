@@ -92,8 +92,9 @@ class Recorder(Playable, SourceModule):
     @property
     def switchable(self) -> bool:
         """Only a recorder of frames has something to play: one of results or alarms alone is read
-        by whoever wants them (``read_messages``), never switched to."""
-        return PmuFrame in self.recorded
+        by whoever wants them (``read_messages``), never switched to; one of frames, unless its
+        ``PLAYER`` setting says not (``Playable``)."""
+        return PmuFrame in self.recorded and super().switchable
 
     def input_models(self) -> tuple[type[DataModel], ...]:  # type: ignore[override]
         return self.recorded
