@@ -51,3 +51,13 @@ max_age_days = 30
 
 [enrich]
 cim = true
+
+# The live grid's past, by what holds each part of it (ADR-019): the grid monitor reads a past time
+# from these. Any history source can hold the frames (a recorder here, a remote history over
+# ClickHouse elsewhere), read alike; records and results are p-SWAMP's own recorders. No source
+# keeps frames by default, so the monitor has no past measurements unless a deployment names one:
+# GRID_MONITOR_PAST_FRAMES (docker-compose.recording.yml), and GRID_MONITOR_PAST_<PART> overrides
+# any part ("none": none).
+[past]
+records = "records"
+results = "results"

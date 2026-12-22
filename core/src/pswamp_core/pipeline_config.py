@@ -41,6 +41,11 @@
   ``get = ["<live source>", "<module>", ...]`` instead of ``module``, found in
   ``pipelines/<app>.toml`` beside this file (``pswamp_core.relay``). In
   ``<APP>_SOURCES`` it is ``name:@<app>/<live source>+<module>``.
+- **The past is named by what it holds, not by its store**: ``[past]`` gives
+  the sources that hold the live source's ``records`` (alarms and the
+  operators' actions), ``results`` (the modules') and ``frames``, each a
+  history source of the pipeline; ``<APP>_PAST_<ROLE>`` overrides one
+  (``none``: none). A recorder and a remote history are read alike.
 - **Modules can be added from the environment, not removed.**
   ``<APP>_EXTRA_MODULES`` (``name,...``) appends installed modules to the
   file's: how a module developed outside the repo joins a pipeline to be tried
@@ -166,6 +171,25 @@ class EnrichConfig(BaseModel):
     )
 
 
+#: What a pipeline's past is made of, each held by one of its history sources (``[past]``).
+PAST_ROLES = ("records", "results", "frames")
+
+
+class PastConfig(BaseModel):
+    """Which of the pipeline's sources hold its live source's past (ADR-019), by what they hold.
+
+    A source, not a store: a recorder (DuckDB) and a remote history (ClickHouse, behind the remote
+    data contract) are read alike, so a deployment chooses which holds the frames without a change
+    of code. ``<APP>_PAST_<ROLE>`` (``GRID_MONITOR_PAST_FRAMES=remote``) overrides each, ``none``
+    for none. Unset, that part of the past is not there, and a read of it says so."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    records: str | None = Field(default=None, description="The source of the alarms and the operators' actions on them.")
+    results: str | None = Field(default=None, description="The source of the modules' results.")
+    frames: str | None = Field(default=None, description="The source of the live source's frames.")
+
+
 class PipelineConfig(BaseModel):
     """The schema of ``pipelines/<app>.toml``."""
 
@@ -175,6 +199,7 @@ class PipelineConfig(BaseModel):
     modules: list[str] = Field(default_factory=list, description="Module entry-point names.")
     sources: list[SourceConfig] = Field(min_length=1, description="The sources, the default first.")
     enrich: EnrichConfig = Field(default_factory=EnrichConfig)
+    past: PastConfig = Field(default_factory=PastConfig)
 
     @model_validator(mode="after")
     def _unique(self) -> PipelineConfig:
@@ -199,8 +224,10 @@ class PipelineConfig(BaseModel):
             cim_reference=self.enrich.cim_reference,
             cim=self.enrich.cim,
             settings=tuple((s.name, s.setting_values()) for s in self.sources if s.settings),
+            past=tuple((role, name) for role, name in self.past.model_dump().items() if name),
         )
         sources.check_settings()
+        sources.check_past()
         return Pipeline(self.app, sources, modules=modules, source_models=sources.source_models())
 
 
@@ -231,6 +258,46 @@ class ConfiguredSources:
     cim: bool = False
     #: The file's ``settings`` per source name: ``(name, ((keyword, value), ...))``.
     settings: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+    #: The file's ``[past]``: ``(role, source name)`` per role it names.
+    past: tuple[tuple[str, str], ...] = ()
+
+    def past_variable(self, role: str) -> str:
+        return env_key(self.app, f"PAST_{role}")
+
+    def past_source(self, role: str) -> str | None:
+        """The name of the source holding ``role`` of the past (``PAST_ROLES``): the environment's
+        ``<APP>_PAST_<ROLE>`` if set (``none``: none), else the file's ``[past]``; ``None`` for none."""
+        if role not in PAST_ROLES:
+            raise ValueError(f"{role!r} is not a part of the past; the parts are {', '.join(PAST_ROLES)}")
+        name = os.environ.get(self.past_variable(role), "").strip() or dict(self.past).get(role)
+        return None if not name or name == "none" else name
+
+    def check_past(self) -> None:
+        """Every part of the past is held by a history source of the pipeline. A source the file names
+        that ``<APP>_SOURCES`` dropped is no error (that part of the past is then not there, as dropping
+        ``records`` drops the alarms' history); one the file's sources do not have, or the environment
+        names and the sources do not have, is."""
+        classes = dict(self.source_classes())
+        own = {entry.partition(":")[0] for entry in self.default_sources.split(",")}
+        for role in PAST_ROLES:
+            name = self.past_source(role)
+            if name is None:
+                continue
+            cls = classes.get(name)
+            named_here = not os.environ.get(self.past_variable(role), "").strip()
+            where = f"{self.past_variable(role)} or [past] {role}"
+            if cls is None and named_here and name in own:
+                continue  # <APP>_SOURCES replaced it
+            if cls is None:
+                raise PipelineConfigError(
+                    f"{self.app}: its past's {role} is {name!r} ({where}), which is none of its sources: {', '.join(classes)}"
+                )
+            if cls.kind != "history":
+                raise PipelineConfigError(f"{self.app}: its past's {role} is {name!r} ({where}), which is {cls.kind}, not a history")
+            if role != "frames" and not callable(getattr(cls, "read_messages", None)):
+                raise PipelineConfigError(
+                    f"{self.app}: its past's {role} is {name!r} ({where}), which cannot read messages back (a recorder can)"
+                )
 
     def settings_of(self, name: str) -> dict[str, str]:
         return dict(next((values for source, values in self.settings if source == name), ()))
@@ -248,6 +315,17 @@ class ConfiguredSources:
                 raise PipelineConfigError(
                     f"{self.app}: source {name!r} has no setting {', '.join(unknown)}; it has {', '.join(sorted(known)) or 'none'}"
                 )
+
+    def build_past(self, role: str) -> SourceModule | None:
+        """The source holding ``role`` of the past, built alone as a reader (``build``); ``None`` when
+        the pipeline names none, or names one it does not have (``check_past`` refused that at load)."""
+        name = self.past_source(role)
+        if name is None:
+            return None
+        try:
+            return self.build(name)
+        except KeyError:
+            return None
 
     def build(self, name: str) -> SourceModule:
         """The source called ``name`` alone, as the next ``SourceSet`` would build it: for a reader

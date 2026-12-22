@@ -98,7 +98,10 @@ def installed(monkeypatch):
             "configured": "test_pipeline_config:Configured",
         },
     )
-    for variable in ("APP_SOURCES", "APP_DATA_CLIENTS", "APP_CIM_REFERENCE", "APP_EXTRA_MODULES", "CONF_RATE", "CONF_NAMES"):
+    for variable in (
+        "APP_SOURCES", "APP_DATA_CLIENTS", "APP_CIM_REFERENCE", "APP_EXTRA_MODULES", "CONF_RATE", "CONF_NAMES",
+        "APP_PAST_RECORDS", "APP_PAST_RESULTS", "APP_PAST_FRAMES",
+    ):
         monkeypatch.delenv(variable, raising=False)
 
 
@@ -296,3 +299,51 @@ rate = 1
 [enrich]""")
     with pytest.raises(PipelineConfigError, match="a relay has no settings"):
         load(tmp_path, text)
+
+
+def with_past(table: str) -> str:
+    return PIPELINE + f"\n[past]\n{table}\n"
+
+
+def test_the_past_is_the_sources_the_file_names_by_what_they_hold(tmp_path):
+    pipeline = load(tmp_path, with_past('frames = "rec"'))
+    assert pipeline.sources.past_source("frames") == "rec"
+    assert pipeline.sources.build_past("frames").source == "rec"
+    assert pipeline.sources.past_source("results") is None and pipeline.sources.build_past("results") is None
+
+
+def test_the_environment_names_another_source_for_a_part_of_the_past_or_none(tmp_path, monkeypatch):
+    """A ClickHouse deployment names its remote history the past's frames (GRID_MONITOR_PAST_FRAMES=remote)."""
+    pipeline = load(tmp_path, with_past('frames = "rec"'))
+    monkeypatch.setenv("APP_SOURCES", "rec:list-source,remote:list-source,tick:ticking-source")
+    monkeypatch.setenv("APP_PAST_FRAMES", "remote")
+    assert pipeline.sources.build_past("frames").source == "remote"
+    monkeypatch.setenv("APP_PAST_FRAMES", "none")
+    assert pipeline.sources.build_past("frames") is None
+
+
+@pytest.mark.parametrize(
+    ("table", "complaint"),
+    [
+        ('frames = "nowhere"', r"its past's frames is 'nowhere' \(APP_PAST_FRAMES or \[past\] frames\), which is none of its sources: rec, tick"),
+        ('frames = "tick"', "which is live, not a history"),
+        ('results = "rec"', "which cannot read messages back"),
+        ('alarms = "rec"', "past.alarms: Extra inputs are not permitted"),
+    ],
+)
+def test_a_past_that_is_not_one_of_the_pipeline_s_histories_is_refused(tmp_path, table, complaint):
+    with pytest.raises(PipelineConfigError, match=complaint):
+        load(tmp_path, with_past(table))
+
+
+def test_a_part_of_the_past_whose_source_the_environment_dropped_is_not_there(tmp_path, monkeypatch):
+    """As dropping ``records`` from GRID_MONITOR_SOURCES drops the alarms' history: no error, nothing read."""
+    monkeypatch.setenv("APP_SOURCES", "tick:ticking-source,other:list-source")
+    pipeline = load(tmp_path, with_past('frames = "rec"'))
+    assert pipeline.sources.build_past("frames") is None
+
+
+def test_a_past_named_by_the_environment_is_checked_when_the_file_loads(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_PAST_FRAMES", "nowhere")
+    with pytest.raises(PipelineConfigError, match="APP_PAST_FRAMES"):
+        load(tmp_path)
