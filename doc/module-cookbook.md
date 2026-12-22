@@ -828,8 +828,11 @@ its entry point.
 
   Write `read` **or** `aread`; the base derives the other, so a script iterates
   `source.read()` and the host awaits `aread`. A history says what it holds in
-  `coverage`. `--playable` adds the `Playable` mixin, so a history is replayed
-  paced, seekable and looping in a run (play, pause, step, seek, speed); a live
+  `coverage`, and answers `read_envelope` (a window thinned for a chart) from its
+  `read` unless you override it with a faster read of your own store.
+  `--playable` adds the `Playable` mixin, so a history is replayed
+  paced, seekable and looping in a run (play, pause, step, seek, speed), and has
+  a `PLAYER` setting (false: the player does not offer it); a live
   source is not playable and a run simply follows it. Set `blocking = True` on a
   source that waits on a file or a socket; a live feed written as `read` is
   refused without it, since its `read` would hold the event loop while it waits.

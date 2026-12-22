@@ -78,7 +78,7 @@ stacked on step 1. What they settled is below.
   (`?time=past&at=<ISO>`). The time-window provider fetches the 30 s ending at
   it, into the buffer the socket fills, so the frequency dock, the alarm's
   chart, the oscillation traces and the grid view's island heights all show
-  the past with no change of their own. The shell shows `MonitorTimeBar` in the
+  the past with no change of their own. The player's bar shows, in the
   past: the window, ±10 s steps, back to live, and that only the frequencies
   are recorded yet. The alarm dock's "Show details" moves the
   playhead to 20 s after it. The live socket stays open meanwhile.
@@ -185,6 +185,67 @@ stacked on step 1. What they settled is below.
   thrown away with it. The cost is the recorders' disk writes in the job, and
   on a stack just started up to 40 s for the spec, which waits until a whole
   window is recorded.
+- **Done: a seek in the player fills the window.** A replay's feed started
+  over empty at a seek, a step back or a loop, so the frequencies grew from one
+  point, where the past time's slider shows 30 s at once. The feed now reads
+  the 30 s before the stream's first frame from a reader of the history of its
+  own, off the loop. The frames played meanwhile are held out of the window
+  until it is back (at most a second, `HOLD_SECONDS`; a slower read shows what
+  is played and puts the seconds before it in when they come), so a view is
+  sent the whole window and not one point first: on the `frames` recorder,
+  about 0.1 s after the seek (measured before the player stopped offering it,
+  below; the remote history is what it replays now, untimed). The modules are not given it: they start where
+  the replay does.
+- **Done: the player does not offer the live grid's `frames`.** Replaying it
+  ran the modules again over the frames, and showed results that need not
+  match what `results` holds for the same time, beside the past time that
+  reads `results`. Every playable history has a `PLAYER` setting (true by
+  default, `Playable`); `docker-compose.recording.yml` sets
+  `FRAMES_PLAYER=false`, so `frames` is fed and read but not offered, and a
+  switch to it is refused. The player is left with the remote history, for
+  exploring.
+- **Done: the past is read alike from any store.** A recorder (DuckDB) and a
+  remote history (ClickHouse, behind the remote data contract) are both
+  history sources, and the past now treats them so:
+  - every history answers `read_envelope` (`pswamp_core.envelope`): the base
+    thins `read` in Python, the recorder overrides it with DuckDB, and a test
+    holds the two to the same answer. `GET /api/time-window/history` no
+    longer answers 501 for a source that cannot thin;
+  - the pipeline file's `[past]` names the sources that hold the past's
+    `records`, `results` and `frames`, and `GRID_MONITOR_PAST_<PART>`
+    overrides one, checked when the file loads (a history; one that reads
+    messages back for `records` and `results`). The recording overlay names
+    its recorder (`GRID_MONITOR_PAST_FRAMES=frames`); a ClickHouse deployment
+    names its remote history. The `FRAMES` name in the server is gone;
+  - what still differs is who writes (p-SWAMP feeds a recorder; someone else
+    fills ClickHouse) and speed: thinning a long span in Python reads every
+    frame, until the remote data contract thins (step 6).
+- **Done, to be tried: one bar for looking back.** The past time's bar
+  (`MonitorTimeBar`, above the docks) and the player's (under the map) were
+  two. The player's bar now shows the past time too (`player/RecordedTime.tsx`):
+  a Recorded badge, the instant, its steps and back to live in place of a
+  replay's transport, and the slider over the open alarm's span in place of
+  its timeline. A focused route's bar has no slider (it mounts no alarms).
+- **Done, to be tried: the experiment's time navigation, in the player's
+  bar.** Ported from `experiment/time-navigation-with-alarm-window` onto the
+  past as it reads now (any store, `[past]`): the coverage of the past's
+  frames (`GET /api/time-window/coverage`); the slider zoomed from 5 minutes
+  to a day, the alarm's span, or everything covered, and panned; alarms
+  marked on the band, each opening its alarm; the line outages and the open
+  alarm's start, end and actions marked, stepped through and named (`GET
+  /api/line-outage/events`); a typed time, and a History button from live;
+  the band split at gaps. The span logic is the experiment's (`overview.ts`,
+  `useTimeline`), which replaced the one that followed only the open alarm.
+- **Done, to be tried: one navigator over both.** A replay in the shell has
+  the past's navigator in place of the player's timeline (`useNavigator.ts`:
+  `usePastNavigator` and `useReplayNavigator`, one backend per role): the
+  time typed in UTC, the steps, the skips between the replay's own events,
+  and the slider, each a seek; the band read from the history by name (`GET
+  /api/time-window/history?source=`). A history with no thinning of its own
+  is read for at most 2 minutes at a time (413 past that): 15 minutes of
+  the remote data stub took 48 s, and slowed a replay of it meanwhile. So a
+  replay of the remote history has no band yet (the band says it is too
+  long to draw) until step 6 thins the remote contract. The PMU test streamer keeps the player's `Timeline`.
 - **Done: the alarm history has a view.** The Alarms dock has a History
   toggle (hidden on a replay, whose alarms are not recorded): the alarms of
   `GET /api/islanding/alarms/history`, a week at a time ("A week older"),
@@ -237,7 +298,12 @@ stacked on step 1. What they settled is below.
 **6. Older tier and scripts.** Recomputing a window off the loop and storing the
 result, the POST that imports a script's alarms, and min/max decimation in the
 remote data contract. Each is its own pull request, and the last is a change to
-the contract.
+the contract. [Where the grid monitor's data comes from](WIP-historic-sources.md)
+works this step out: which recorder or analysis serves each view, live and in the
+past, with ClickHouse or the RTSim and its recorder; recomputing a module's results
+later (its version and parameters recorded, its warm-up and kind of memory
+declared); variants of a module over a past span; and whether the past is fetched
+or played over the sockets.
 
 ## What steps 2 to 4 settled
 

@@ -153,6 +153,16 @@ subscription under the run's key, the outputs of the modules it selected. What
 it may keep is every message whose class is `recordable` (`pswamp_models`), each
 in a typed table derived from its model.
 
+*The past.* A pipeline file's `[past]` names the history sources that hold its
+live source's past, by what they hold: `records` (the alarms and the operators'
+actions), `results` (the modules'), `frames`. `<APP>_PAST_<ROLE>` overrides one
+(`none`: none). The store does not matter: the grid monitor's frames are a
+recorder's in compose (`GRID_MONITOR_PAST_FRAMES=frames`), and a deployment whose
+PMU data a ClickHouse service keeps names its remote history instead. `records`
+and `results` are p-SWAMP's own, so they must be sources that read messages
+back (recorders). A past source is read, not replayed: set its `PLAYER` to false,
+so the player does not offer it.
+
 *Where.* `core/src/pswamp_core/pipeline.py` (`start_live_runs`,
 `PipelineRun._follow`), `active_source.py` (`follow_live`), `shared.serve_pipeline`.
 
@@ -474,7 +484,12 @@ it back every 64 records (`YIELD_EVERY`); a source whose `read` waits on a file
 or a socket sets `blocking = True` to run it in a thread, and a live feed
 written as `read` must, or its class is refused. A history that mixes in `Playable` is also
 its own player: it paces, seeks, steps, loops and answers the playback commands
-(in `ahandle`, the slot a `Module` uses for an answer that awaits).
+(in `ahandle`, the slot a `Module` uses for an answer that awaits); its `PLAYER`
+setting (true by default) says whether a player may switch to it. Every history
+also answers `read_envelope(start, end, columns, points)`, some columns of a
+window thinned to what a chart can show (`pswamp_core.envelope`): the base does
+it in Python over `read`, and a store that can thin as it reads overrides it
+(the recorder, in DuckDB). So a past window is read alike from any store.
 A `SourceSet` holds a run's sources as named instances, one of them active.
 
 ```python

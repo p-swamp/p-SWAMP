@@ -93,11 +93,19 @@ results, each with its own age limit (`MAX_AGE_DAYS`). History outlives the cont
 only when a deployment mounts a volume and points `RECORDS_DIR`/`RESULTS_DIR` at it;
 a recorder of frames is still opt-in, named in `<APP>_SOURCES`
 (`docker-compose.recording.yml`). A recorder that keeps no frames is not `switchable`,
-so a player does not offer it (`SourceSet.sources`, `PlayerStatus.sources`). Nothing else may write there, and nothing depends on
-a volume being present. A past window of the monitor's measurements is read from a
-recorder of frames named `frames` (`GET /api/time-window/history`, thinned to the
-points asked for by the recorder's `read_envelope`); it too is opt-in, in
-`docker-compose.recording.yml`, and without it the monitor has no past.
+so a player does not offer it (`SourceSet.sources`, `PlayerStatus.sources`), nor any
+history with `PLAYER=false` (a setting `Playable` gives every history): the grid
+monitor's `frames`, whose past is read beside the recorded results and never replayed
+(`doc/WIP-historic-sources.md`). Nothing else may write there, and nothing depends on
+a volume being present. **The past is named by what holds it, not by its store**: the
+pipeline file's `[past]` names the sources holding its `records`, `results` and
+`frames`, and `<APP>_PAST_<ROLE>` overrides one. A past window of the monitor's
+measurements is read from whichever history holds its frames
+(`GET /api/time-window/history`, thinned by that source's `read_envelope`: DuckDB's
+in a recorder, Python over `read` in any other, so a ClickHouse behind
+`remote-history` is read alike); the file names none, `docker-compose.recording.yml`
+names its recorder `frames` (`GRID_MONITOR_PAST_FRAMES`), and without one the monitor
+has no past.
 
 **The one database is the CIM graph's.** Every module can read the grid, held in
 one **Oxigraph** store (`oxigraph` in compose, `p-swamp-oxigraph` in k8s,
@@ -961,7 +969,12 @@ the N4SID estimates of its horizon (electromechanical, positive frequency) into 
   stream only (`pswamp_core.keys`: a seek, a step back or a loop starts another)
   and starts over with it: window, module statuses, islands, outage log and
   oscillations cleared, open alarms retired ("the replay moved"; the module's own
-  clearing, which comes later and from where the replay went, changes nothing). Its
+  clearing, which comes later and from where the replay went, changes nothing). The
+  window is then filled with the 30 s before the stream's first frame (the frames played
+  meanwhile held for up to a second, so a view is not sent one point first), read off the
+  loop from a reader of the history of its own (`_backfill`, `MeasurementWindow.backfill`),
+  so a seek shows a whole window, as a past time does; the modules still start at the
+  frame played. Its
   time is the instant last played (`feed.now()`): what an operator does to its alarms
   is stamped with that. A stream that stopped before its first
   frame (a seek to where there is no data) says nothing on the transport, so
@@ -1182,16 +1195,36 @@ of the module's results), so:
   their state at the instant (`GET /api/<panel>/past?at=`, `usePastState`, in
   the socket's message shape). The server folds the `results` recorder with
   the live follower's own functions (`grid_monitor/folds.py`), in
-  `grid_monitor/past.py`; phasors come from the `frames` recorder. The alarm
+  `grid_monitor/past.py`; phasors come from the source holding the past's frames. The alarm
   list and the modules' statuses stay live, since they are acted on now, and
-  the shell's `MonitorTimeBar` says so. Fetching per playhead, rather than a
+  the player's bar says so: one bar under the map for every way of looking
+  back (`player/PlayerBar.tsx`), the past time's instant, steps and slider
+  (`player/RecordedTime.tsx`) in place of a replay's transport. Fetching per playhead, rather than a
   socket that plays, is a trial (`doc/WIP-adr-019-plan.md`, step 5). What is
-  not recorded is a 404 whose reason the dock shows. The bar's `TimeSlider`
-  moves the playhead over the open alarm's span (or the minutes around it),
-  over a band of every station's frequency fetched once per span, thinned to
-  600 buckets; a span that ends at now (an open alarm) grows every 10 s
-  while watched; a drag moves the playhead when it is let go, not on every
-  pixel. The span and the band are `overview.ts`, unit tested. With an
+  not recorded is a 404 whose reason the dock shows. The bar's History
+  button goes there from live (2 s behind now), and the playhead can be
+  typed (the viewer's local time) or stepped. The bar's `TimeSlider` moves
+  it over a span of 5 minutes to a day around it, the open alarm's span, or
+  everything the past's frames cover (`GET /api/time-window/coverage`,
+  `useRecorded`), panned by half; over a band of every station's frequency
+  fetched once per span, thinned to 600 buckets and left open at a gap in
+  the recording; a span that ends at now grows every 10 s while watched; a
+  drag moves the playhead when it is let go, not on every pixel. On the band
+  are every alarm of the span (recorded and live, a button that opens it
+  20 s after its start, `EVENT_LEAD`) and the span's events (the open
+  alarm's start, end and operators' actions; the line outages, `GET
+  /api/line-outage/events`), which the bar's previous/next buttons step
+  through and name. One timeline (`useTimeline`) serves the row and the
+  slider; a focused route's bar, which has no islanding provider, keeps the
+  typed time and the steps only. **A replay has the same navigator**
+  (`useNavigator.ts`, one backend per role): the row's typed time (UTC, as
+  the player writes it), steps and skips, and the slider, move the player's
+  cursor by a seek; the band is read from the history it plays
+  (`/history?source=<name>`), and its alarms and outages are its feed's own,
+  none recorded. A history that thins nothing as it reads (`thins_as_it_reads`:
+  a remote one, until step 6 of the plan) is refused a window over 2 minutes
+  (413, `MAX_UNTHINNED`), which the band says. The span, the band and the marks are
+  `overview.ts`, the events `timeline.ts`, both unit tested. With an
   alarm open, its traces at a past time can show the alarm's whole span in
   grey behind the analysed window ("Whole alarm", `useAlarmBackdrop`, the
   chart's `backdrop`).
@@ -1201,7 +1234,7 @@ of the module's results), so:
   (`time-window/useAlarmWindow.ts`): the part the live window no longer holds
   is read from `frames` (thinned) and read again every 10 s while the alarm
   lasts, and the live window's samples follow it at full rate. The joining is
-  `time-window/alarmWindow.ts`, unit tested. Without a `frames` recorder the
+  `time-window/alarmWindow.ts`, unit tested. Without a source of the past's frames the
   chart says so and shows the live 30 s. Also a trial (step 5 of the plan).
 
 `/islanding` is the first. `/oscillations` is the second: one mode of the mode
