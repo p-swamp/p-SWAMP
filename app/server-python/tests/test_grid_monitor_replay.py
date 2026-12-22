@@ -150,6 +150,114 @@ async def test_the_frame_a_replay_starts_from_is_not_counted_twice():
     assert feed.window.appended == 1
 
 
+def test_a_window_backfilled_holds_what_came_before_it_then_what_it_held():
+    from grid_monitor.window import MeasurementWindow
+
+    window = MeasurementWindow(1.0)  # 50 rows
+    late = frames(5, start=T0 + timedelta(seconds=10))
+    for frame in late:
+        window.append(frame)
+    generation = window.generation
+    other = PmuHeader(station=["r0"], channel=["f"], measurement=["f"], units=["Hz"], data_rate=50.0)
+    stray = frames(1, start=T0)[0].model_copy(update={"header": other, "values": [49.0]})
+    before = frames(60, start=T0 + timedelta(seconds=8))  # 1.2 s, the last rows overlapping what it holds
+
+    assert window.backfill([stray, *before])
+    times = window.snapshot([0])[0]
+    assert window.generation == generation + 1  # a reader is sent it whole
+    assert len(times) == 50 and (times[1:] > times[:-1]).all()  # oldest first, overlap dropped
+    assert times[-5:].tolist() == [frame.timestamp.timestamp() for frame in late]
+    assert not window.backfill(frames(3, start=T0 + timedelta(seconds=11)))  # nothing older than it holds
+    assert window.generation == generation + 1
+
+
+class _History:
+    """A replayed history's reader: what ``read`` was asked, and the frames it gives (once ``gate``
+    is set, when given one)."""
+
+    def __init__(self, gate: threading.Event | None = None):
+        self.asked: list[tuple[datetime, datetime]] = []
+        self.gate = gate
+
+    def read(self, start, end):
+        self.asked.append((start, end))
+        if self.gate is not None:
+            self.gate.wait(10)
+        return [frame for frame in frames(3000) if start <= frame.timestamp < end]
+
+
+async def test_a_seek_fills_the_window_with_the_seconds_before_it(monkeypatch):
+    """As a past time's window is: full at once, not one point growing."""
+    import grid_monitor.time_window.api as api
+
+    feed, history = replay_feed(), _History()
+    feed._reader = history
+    monkeypatch.setattr(api, "feed_for", lambda _client_id: feed)
+    state = api.ClientState()
+    sought = T0 + timedelta(seconds=40)
+    assert feed._current("42#7.1")
+    feed.on_frame(frames(1, start=sought)[0])
+    feed.on_frame(frames(1, start=sought + timedelta(seconds=0.02))[0])
+    assert api.build_message(state) is None  # held: not one point first, then the window
+    await feed._backfilling
+
+    assert history.asked == [(sought - timedelta(seconds=30), sought)]
+    times = feed.window.snapshot([])[0]
+    assert len(times) == 1500 and times[-1] == (sought + timedelta(seconds=0.02)).timestamp()
+    assert (times[1:] > times[:-1]).all()
+    message = api.build_message(state)
+    assert message.mode == "full" and len(message.t) == 1500
+
+
+def test_a_replay_reads_the_seconds_before_it_from_the_history_it_plays(monkeypatch):
+    """The reader is the replayed source, by its name: not a part of the past (``[past]``)."""
+    monkeypatch.setenv("GRID_MONITOR_SOURCES", "rtsim:rtsim-from-cim,history:synthetic-history")
+    reader = replay_feed()._history_reader()
+    assert reader is not None and reader.kind == "history"
+
+
+async def test_a_slow_read_shows_what_is_played_then_puts_the_seconds_before_it_in(monkeypatch):
+    import grid_monitor.live as live
+
+    monkeypatch.setattr(live, "HOLD_SECONDS", 0.05)
+    gate = threading.Event()
+    feed = replay_feed()
+    feed._reader = _History(gate)
+    sought = T0 + timedelta(seconds=40)
+    assert feed._current("42#7.1")
+    feed.on_frame(frames(1, start=sought)[0])
+    await asyncio.sleep(0.2)
+    assert feed.window.appended == 1  # shown, past the hold
+    generation = feed.window.generation
+    gate.set()
+    await feed._backfilling
+    assert feed.window.generation == generation + 1 and feed.window.snapshot([])[0][-1] == sought.timestamp()
+    assert len(feed.window.snapshot([])[0]) == 1500
+
+
+async def test_a_backfill_of_where_the_replay_was_is_dropped():
+    feed = replay_feed()
+    feed._reader = _History()
+    assert feed._current("42#7.1")
+    feed.on_frame(frames(1, start=T0 + timedelta(seconds=40))[0])
+    reading = feed._backfilling
+    assert feed._current("42#7.2")  # sought again before the read came back
+    assert reading.cancelled() or reading.cancelling()
+    feed.on_frame(frames(1, start=T0 + timedelta(seconds=50))[0])
+    await feed._backfilling
+    times = feed.window.snapshot([])[0]  # the 30 s before 50 s, and the frame played; none of 10 to 40 s
+    assert times[0] > (T0 + timedelta(seconds=20)).timestamp() and times[-1] == (T0 + timedelta(seconds=50)).timestamp()
+
+
+async def test_a_replay_from_its_start_has_nothing_before_it_to_fill():
+    feed = replay_feed()
+    feed._reader = _History()
+    assert feed._current("42#7.1")
+    feed.on_frame(frames(1)[0])
+    await feed._backfilling
+    assert feed.window.appended == 1 and feed.window.snapshot([])[0][0] == T0.timestamp()
+
+
 def test_a_window_still_filling_is_sent_without_rows_that_have_no_time(monkeypatch):
     import grid_monitor.time_window.api as api
 

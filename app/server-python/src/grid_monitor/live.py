@@ -75,6 +75,9 @@ KEY = live_key(SOURCE)
 WINDOW_SECONDS = 30
 #: Frames the follower may fall behind by before the oldest are dropped: 10 s at 50 Hz.
 FRAME_BACKLOG = 500
+#: How long a replay's first frames are held while the seconds before them are read (``_backfill``):
+#: past it they are shown, and the seconds before put in when they come.
+HOLD_SECONDS = 1.0
 #: A feed that has sent nothing for this long is not streaming.
 STREAMING_WITHIN = 2.0
 #: The pipeline's source that keeps the alarms and the operators' actions (``pipelines/grid-monitor.toml``).
@@ -121,6 +124,16 @@ def history_source(name: str):
         return PIPELINE.sources.build(name)  # type: ignore[attr-defined]
     except (KeyError, AttributeError):
         return None
+
+
+def named_history(name: str):
+    """The pipeline's history source ``name``, built alone as a reader (the one a browser replays, to
+    draw what it holds); ``None`` when the pipeline has no history of that name."""
+    try:
+        source = PIPELINE.sources.build(name)  # type: ignore[attr-defined]
+    except KeyError:
+        return None
+    return source if source.kind == "history" else None
 
 
 class Views:
@@ -186,6 +199,14 @@ class GridFeed:
         #: Whether the grid must be read again once the read under way is done.
         self._reread = False
         self._cim = ThreadPoolExecutor(1, thread_name_prefix="grid-monitor-cim")
+        #: A reader of the replayed history, built alone (``named_history``) the first time it is
+        #: needed: the run's own instance is busy playing. ``False`` once it could not be built.
+        self._reader = None
+        #: The read of the seconds before a replay's first frame, while it runs (``_backfill``).
+        self._backfilling: asyncio.Task | None = None
+        #: The frames played while that read runs, kept out of the window until it is back (or
+        #: ``HOLD_SECONDS`` have passed), so a view is sent the window whole and not one point first.
+        self._held: list[PmuFrame] | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -260,11 +281,20 @@ class GridFeed:
             self.on_frame(frame)
 
     def on_frame(self, frame: PmuFrame) -> None:
-        generation = self.window.generation
-        self.window.append(frame)
         self.frames += 1
         self._last_frame_at = time.time()
         self._frame_time = frame.timestamp.timestamp()
+        if self._held is not None:
+            self._held.append(frame)
+            return
+        if self.window.header is None and self.run is not None and self._start_backfill(frame):
+            self._held = [frame]
+            return
+        self._append(frame)
+
+    def _append(self, frame: PmuFrame) -> None:
+        generation = self.window.generation
+        self.window.append(frame)
         self._header.set()
         if generation and self.window.generation != generation and self.run is None:
             self._layout_changed()
@@ -304,6 +334,10 @@ class GridFeed:
         t = self.now()
         for uuid in {alarm.app_uuid for alarm in self.alarms.list() if alarm.t_end is None}:
             self.alarms.retire(uuid, t, "Alarm cleared: the replay moved.")
+        if self._backfilling is not None:
+            self._backfilling.cancel()  # of where the replay was: the window it would fill is gone
+            self._backfilling = None
+        self._held = None
         self.window.clear()
         self._header.clear()
         self._seeded = None
@@ -320,6 +354,70 @@ class GridFeed:
         if frame is not None:
             self._seeded = frame.timestamp
             self.on_frame(frame)
+
+    def _start_backfill(self, frame: PmuFrame) -> bool:
+        """A replay's stream has its first frame (a seek, a step back, a loop, a replay opened):
+        read the ``WINDOW_SECONDS`` before it from the history, so the window is full at once, as a
+        past time's is, rather than growing from one point. Only the window: the modules start at
+        the frame played, as they would have had the replay started there.
+
+        Returns whether it reads, in which case the frames played are held until it is back.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False  # a test feeding frames by hand, with no loop: nothing to read on
+        reader = self._history_reader()
+        if reader is None:
+            return False
+        self._backfilling = loop.create_task(self._backfill(reader, frame.timestamp))
+        return True
+
+    async def _backfill(self, reader, first: datetime) -> None:
+        start = first - timedelta(seconds=WINDOW_SECONDS)
+        reading = asyncio.ensure_future(
+            asyncio.to_thread(lambda: [each for each in reader.read(start, first) if isinstance(each, PmuFrame)])
+        )
+        try:
+            try:
+                before = await asyncio.wait_for(asyncio.shield(reading), HOLD_SECONDS)
+            except TimeoutError:
+                # Slow: show what is played, and put the seconds before it in when they come.
+                self._release([])
+                generation = self.window.generation
+                before = await reading
+                if self.window.generation == generation:  # else the replay moved, or its layout changed
+                    self.window.backfill(before)  # a view sees the new generation at its next tick
+                return
+        except asyncio.CancelledError:
+            reading.cancel()
+            raise
+        except Exception:  # the window then fills as the replay plays, as it did
+            logger.exception("could not read the %d s before a replay of %s", WINDOW_SECONDS, self.source)
+            before = []
+        self._release(before)
+
+    def _release(self, before: list[PmuFrame]) -> None:
+        """Into the window: the frames read from before the replay's first, then those it held."""
+        held, self._held = self._held or [], None
+        if not held:
+            return
+        layout, first = held[0].header.header_id, held[0].timestamp
+        for frame in before:
+            if frame.header.header_id == layout and frame.timestamp < first:
+                self._append(frame)
+        for frame in held:
+            self._append(frame)
+
+    def _history_reader(self):
+        """The replayed history, as a reader of its own; ``None`` when it cannot be had."""
+        if self._reader is None:
+            try:
+                self._reader = named_history(self.source) or False
+            except Exception:
+                logger.exception("could not build a reader of %s", self.source)
+                self._reader = False
+        return self._reader or None
 
     def now(self) -> float:
         """What time it is on this feed, epoch seconds: the wall clock's on the live grid; on a replay,

@@ -62,10 +62,33 @@ class MeasurementWindow:
         if self.header is None or frame.header.header_id != self.header.header_id:
             self._start(frame.header)
         self.header = frame.header  # the same layout, with what enrichment has added to it since
-        self._t[self._k] = frame.timestamp.timestamp()
-        self._data[self._k] = np.array(frame.values, dtype=float)  # None is NaN
+        self._put(frame.timestamp.timestamp(), np.array(frame.values, dtype=float))  # None is NaN
+
+    def _put(self, t: float, values: np.ndarray) -> None:
+        self._t[self._k] = t
+        self._data[self._k] = values
         self._k = (self._k + 1) % len(self._t)
         self.appended += 1
+
+    def backfill(self, frames: list[PmuFrame]) -> bool:
+        """Put ``frames`` before what the window holds: the seconds before where a replay started,
+        read after its first frames arrived. Only those of the window's layout and older than its
+        oldest row are taken, the newest last; the window then starts a new generation (a reader is
+        sent it whole) holding them and what it held. False, and the window untouched, for none."""
+        if self.header is None or not self.appended:
+            return False
+        times, rows = self.snapshot(list(range(self.header.n_columns)))
+        layout = self.header.header_id
+        before = [frame for frame in frames if frame.header.header_id == layout and frame.timestamp.timestamp() < times[0]]
+        if not before:
+            return False
+        header = self.header
+        self._start(header)
+        for frame in before[-len(self._t):]:
+            self._put(frame.timestamp.timestamp(), np.array(frame.values, dtype=float))
+        for t, values in zip(times, rows, strict=True):
+            self._put(float(t), values)
+        return True
 
     def clear(self) -> None:
         """Start over: forget the layout, so the next frame starts a new generation even in the same
