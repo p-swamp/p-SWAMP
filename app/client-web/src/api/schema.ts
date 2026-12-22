@@ -759,10 +759,11 @@ export interface paths {
         };
         /**
          * History
-         * @description Some channels over a past window, read from the pipeline's recorder of frames: every frame
+         * @description Some channels over a past window, read from the source holding the past's frames: every frame
          *     when the window holds no more than ``points``, otherwise each bucket's least and greatest value
          *     (see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would
-         *     be over a million numbers; 422 for a window that is not one, or a key that is not a key.
+         *     be over a million numbers, or the window too long for a source that cannot thin as it reads;
+         *     422 for a window that is not one, or a key that is not a key.
          */
         get: operations["time_window_history"];
         put?: never;

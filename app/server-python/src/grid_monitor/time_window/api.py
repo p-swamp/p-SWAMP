@@ -14,14 +14,14 @@ are the same ones, so the view keeps what it chose and is sent the window whole.
 gone and nothing has come instead (a history that cannot be opened), it is sent a full message with no
 channels, once, so it does not go on showing the last one.
 
-A past window is fetched, not streamed: ``GET /history`` reads the pipeline's recorder of frames
-(``live.FRAMES``), thinned to the points a chart can show. Fetching rather than playing the past
+A past window is fetched, not streamed: ``GET /history`` reads the source holding the past's frames
+(``live.FRAMES``: a recorder, or a remote history), thinned to the points a chart can show. Fetching rather than playing the past
 is a trial (``doc/WIP-adr-019-plan.md``, step 5).
 """
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket
@@ -238,6 +238,12 @@ MAX_POINTS = 20_000
 #: The most numbers one past read may return (points × channels × 2, low and high): a request over it
 #: is refused (413) rather than slow, so a mistake is loud.
 MAX_VALUES = 1_000_000
+#: The longest window read from a history that cannot thin as it reads (``thins_as_it_reads``): its
+#: every frame is read, over HTTP for a remote one. Until the remote data contract thins (ADR-019
+#: plan, step 6), a longer one is refused rather than left to run. Measured on the remote data stub
+#: (50 Hz, 44 stations): 15 minutes took 48 s, and held up a replay of that history meanwhile, since
+#: both read the stub; 2 minutes is some 6 s.
+MAX_UNTHINNED = timedelta(minutes=2)
 
 
 @router.get("/history", operation_id="time_window_history")
@@ -247,10 +253,11 @@ async def history(
     channels: list[str] = Query(description="The channels, by their `key` (GET /channels)."),
     points: int = Query(DEFAULT_POINTS, ge=1, le=MAX_POINTS, description="The most points per channel: about the chart's width."),
 ) -> TimeWindowHistory:
-    """Some channels over a past window, read from the pipeline's recorder of frames: every frame
+    """Some channels over a past window, read from the source holding the past's frames: every frame
     when the window holds no more than ``points``, otherwise each bucket's least and greatest value
     (see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would
-    be over a million numbers; 422 for a window that is not one, or a key that is not a key."""
+    be over a million numbers, or the window too long for a source that cannot thin as it reads;
+    422 for a window that is not one, or a key that is not a key."""
     if start.tzinfo is None or end.tzinfo is None:
         raise HTTPException(status_code=422, detail="start and end need a time zone")
     if start >= end:
@@ -270,11 +277,13 @@ async def history(
         )
     frames = history_source(FRAMES)
     if frames is None:
-        raise HTTPException(status_code=404, detail=f"this pipeline records no frames (no source named {FRAMES!r})")
-    read = getattr(frames, "read_envelope", None)
-    if read is None:
-        raise HTTPException(status_code=501, detail=f"the source {FRAMES!r} cannot thin a window yet")
-    envelope = await asyncio.to_thread(read, start, end, columns, points)
+        raise HTTPException(status_code=404, detail="this pipeline keeps no frames of its past (GRID_MONITOR_PAST_FRAMES)")
+    if not frames.thins_as_it_reads and end - start > MAX_UNTHINNED:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{frames.source} reads every frame to draw a window, so at most {MAX_UNTHINNED} of it at a time",
+        )
+    envelope = await asyncio.to_thread(frames.read_envelope, start, end, columns, points)
     thinned = envelope.bucket is not None
     return TimeWindowHistory(
         start=start.timestamp(),

@@ -80,11 +80,14 @@ FRAME_BACKLOG = 500
 HOLD_SECONDS = 1.0
 #: A feed that has sent nothing for this long is not streaming.
 STREAMING_WITHIN = 2.0
-#: The pipeline's source that keeps the alarms and the operators' actions (``pipelines/grid-monitor.toml``).
+#: The parts of the live grid's past (ADR-019), each held by the source the pipeline's ``[past]``
+#: names (``pipelines/grid-monitor.toml``), or ``GRID_MONITOR_PAST_<PART>``: a recorder, or any other
+#: history (a remote one, over ClickHouse), read alike. The alarms and the operators' actions on them:
 RECORDS = "records"
-#: The pipeline's source that holds the grid's frames, for a past time (ADR-019): a recorder fed by
-#: the simulation, ``PmuFrame`` in its ``MESSAGES``. Opt-in, as a recorder of frames is
-#: (``docker-compose.recording.yml``): without it the monitor has no past measurements.
+#: The modules' results:
+RESULTS = "results"
+#: The grid's frames, for a past time. Opt-in (``docker-compose.recording.yml`` names a recorder of
+#: them): without it the monitor has no past measurements.
 FRAMES = "frames"
 #: The topics it keeps that make up the alarm list.
 ALARM_TOPICS = (AlarmMessage.topic_name(), AlarmAction.topic_name())
@@ -117,13 +120,10 @@ class _Status:
     received_at: float
 
 
-def history_source(name: str):
-    """The pipeline's source ``name`` (``RECORDS``, ``FRAMES``), built alone as a reader, not a run;
-    ``None`` when the pipeline has none of that name."""
-    try:
-        return PIPELINE.sources.build(name)  # type: ignore[attr-defined]
-    except (KeyError, AttributeError):
-        return None
+def history_source(part: str):
+    """The source holding ``part`` of the past (``RECORDS``, ``RESULTS``, ``FRAMES``), built alone as
+    a reader, not a run; ``None`` when the pipeline names none."""
+    return PIPELINE.sources.build_past(part)  # type: ignore[attr-defined]
 
 
 def named_history(name: str):
@@ -134,6 +134,11 @@ def named_history(name: str):
     except KeyError:
         return None
     return source if source.kind == "history" else None
+
+
+def past_source_name(part: str) -> str | None:
+    """The name of the source holding ``part`` of the past, for a message; ``None`` for none."""
+    return PIPELINE.sources.past_source(part)  # type: ignore[attr-defined]
 
 
 class Views:

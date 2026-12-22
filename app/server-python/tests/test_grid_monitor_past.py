@@ -80,6 +80,7 @@ def recorded(tmp_path, monkeypatch):
     12 s, and a mode's estimates; frames throughout. Read by the app without its lifespan."""
     folder = tmp_path / "recordings"  # RESULTS_DIR (conftest)
     monkeypatch.setenv("GRID_MONITOR_SOURCES", WITH_FRAMES)
+    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "frames")
     monkeypatch.setenv("FRAMES_DIR", str(folder))
     frames = Recorder("frames", dir=folder)
     for k in range(20 * 50):
@@ -135,6 +136,7 @@ def test_the_phasors_are_the_frame_then_coloured_by_the_islands_then(recorded):
     assert by_station["s1"]["mag"] == 401_000.0  # kV, sent in volts
     assert by_station["s2"]["ang"] == pytest.approx(math.radians(20 + 15.5), abs=1e-6)  # degrees, sent in radians
     assert {s: p["island"] for s, p in by_station.items()} == {"s0": 0, "s1": 0, "s2": 1}
+
 
 
 def test_what_is_not_recorded_is_a_404_and_a_time_without_a_zone_a_422(recorded, monkeypatch):

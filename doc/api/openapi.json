@@ -6615,7 +6615,7 @@
     },
     "/api/time-window/history": {
       "get": {
-        "description": "Some channels over a past window, read from the pipeline's recorder of frames: every frame\nwhen the window holds no more than ``points``, otherwise each bucket's least and greatest value\n(see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would\nbe over a million numbers; 422 for a window that is not one, or a key that is not a key.",
+        "description": "Some channels over a past window, read from the source holding the past's frames: every frame\nwhen the window holds no more than ``points``, otherwise each bucket's least and greatest value\n(see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would\nbe over a million numbers, or the window too long for a source that cannot thin as it reads;\n422 for a window that is not one, or a key that is not a key.",
         "operationId": "time_window_history",
         "parameters": [
           {

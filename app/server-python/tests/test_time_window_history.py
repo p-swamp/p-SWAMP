@@ -26,6 +26,7 @@ def iso(moment: datetime) -> str:
 @pytest.fixture
 def frames_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("GRID_MONITOR_SOURCES", WITH_FRAMES)
+    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "frames")
     monkeypatch.setenv("FRAMES_DIR", str(tmp_path / "frames"))
     monkeypatch.setenv("FRAMES_FEED", "rtsim")
     return tmp_path / "frames"
@@ -123,3 +124,28 @@ def test_the_live_grid_s_frames_are_recorded_and_read_back(frames_dir, monkeypat
             assert len(body["t"]) <= 100
     finally:
         open_store(CimSettings(cim_path=SAMPLE_GRID)).reset()
+
+
+def test_any_history_can_hold_the_past_s_frames_and_is_thinned_alike(client, monkeypatch):
+    """Not only a recorder: a history with no store of its own to thin in (a remote one, say) is read
+    and thinned in Python (``SourceModule.read_envelope``), and answers in the same shape."""
+    monkeypatch.setenv("GRID_MONITOR_SOURCES", "rtsim:rtsim-from-cim,records:recorder,results:recorder,past:synthetic-history")
+    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "past")
+    start = datetime(2025, 10, 1, tzinfo=UTC)
+    whole = get(client, start, start + timedelta(seconds=1), "3000|f|f")
+    assert whole.status_code == 200, whole.text
+    assert whole.json()["bucket_s"] is None and len(whole.json()["t"]) == 50
+    thinned = get(client, start, start + timedelta(seconds=60), "3000|f|f", "nowhere|f|f", points=30).json()
+    assert thinned["bucket_s"] == pytest.approx(2.0) and len(thinned["t"]) == 30
+    assert all(low <= high for low, high in zip(thinned["low"][0], thinned["high"][0]))
+    assert thinned["missing"] == ["nowhere|f|f"]
+
+
+def test_a_source_that_reads_every_frame_to_draw_is_held_to_a_short_window(client, monkeypatch, recording):
+    monkeypatch.setenv("GRID_MONITOR_SOURCES", WITH_FRAMES + ",remote:synthetic-history")
+    # The recorder thins as it reads: an hour of it is one query.
+    assert get(client, T0 - timedelta(minutes=30), T0 + timedelta(minutes=30), F).status_code == 200
+    monkeypatch.setenv("GRID_MONITOR_PAST_FRAMES", "remote")
+    start = datetime(2025, 10, 1, tzinfo=UTC)
+    refused = get(client, start, start + timedelta(hours=1), "3000|f|f")
+    assert refused.status_code == 413 and "at most 0:02:00" in refused.json()["detail"]

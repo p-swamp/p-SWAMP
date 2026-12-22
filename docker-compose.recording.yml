@@ -4,7 +4,8 @@
 #   file write to a scratch folder that a restart of the container empties. With it, the
 #   alarm list survives a restart;
 # - a recorder of the live grid's frames, `frames`, which the grid monitor reads a past
-#   window from (GET /api/time-window/history), and kept off its player. GRID_MONITOR_SOURCES replaces the
+#   window from (GET /api/time-window/history), named its past's frames by
+#   GRID_MONITOR_PAST_FRAMES and kept off its player. GRID_MONITOR_SOURCES replaces the
 #   pipeline file's sources, so it lists them all again: keep it in step with
 #   pipelines/grid-monitor.toml (the file's settings of `records` and `results` still apply)
 #   and with docker-compose.yml's, which adds the remote history after the simulation;
@@ -24,6 +25,8 @@ services:
       RECORDS_DIR: "/data/recordings"
       RESULTS_DIR: "/data/recordings"
       GRID_MONITOR_SOURCES: "rtsim:rtsim-from-cim,remote:remote-history,records:recorder,results:recorder,frames:recorder"
+      # `frames` holds the live grid's past frames (pipelines/grid-monitor.toml, [past]).
+      GRID_MONITOR_PAST_FRAMES: "frames"
       FRAMES_DIR: "/data/recordings"
       FRAMES_FEED: "rtsim"
       # Read for the monitor's past, never replayed: a replay's modules would say what

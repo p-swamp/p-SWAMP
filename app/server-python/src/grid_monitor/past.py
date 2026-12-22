@@ -1,9 +1,10 @@
 """The grid monitor at a past time: what each panel would have shown then, from what the pipeline
 recorded (ADR-019).
 
-The modules' results come from the ``results`` recorder, and are folded with the functions the live
+The modules' results come from the source that holds them (``live.RESULTS``, a recorder), and are folded with the functions the live
 follower folds them with (``folds.py``), so a panel at a past time shows what it showed live. A frame
-comes from the ``frames`` recorder (opt-in: ``live.FRAMES``). Each read is plain blocking code, run off
+comes from the source that holds the frames (``live.FRAMES``, opt-in): a recorder or a remote history,
+read alike. Each read is plain blocking code, run off
 the loop (``read_at``), and each is a fetch of one instant, ``at``: the trial of
 ``doc/WIP-adr-019-plan.md``, step 5.
 
@@ -29,10 +30,7 @@ from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_web.wire import IslandingResult, LineOutageLog, OscillationState
 
 from .folds import Oscillations, fold_bank, fold_estimate, fold_islanding, fold_outages
-from .live import FRAMES, LIVE, history_source
-
-#: The pipeline's recorder of the modules' results (``pipelines/grid-monitor.toml``).
-RESULTS = "results"
+from .live import FRAMES, LIVE, RESULTS, history_source
 #: How far back the last islanding assessment is looked for: the detector reports about once a second.
 ISLANDING_LOOKBACK = timedelta(seconds=30)
 #: How much of the outage log is folded: its events of the hour before, and what is out at the time.
@@ -58,10 +56,10 @@ class NotRecorded(Exception):
     """What a past read needs is not recorded by this pipeline, or not at that time: a 404."""
 
 
-def _source(name: str):
-    source = history_source(name)
+def _source(part: str):
+    source = history_source(part)
     if source is None:
-        raise NotRecorded(f"this pipeline has no recorder named {name!r}")
+        raise NotRecorded(f"this pipeline keeps no {part} of its past (GRID_MONITOR_PAST_{part.upper()})")
     return source
 
 
@@ -146,3 +144,4 @@ async def read_at(at: datetime, read: Callable[[datetime], T]) -> T:
         return await asyncio.to_thread(read, at)
     except NotRecorded as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
