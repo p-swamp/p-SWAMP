@@ -83,7 +83,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -258,14 +258,15 @@ class SourceModule(Module, Configurable):
         self.parameters = dict(values)
 
     @classmethod
-    def from_env(cls, name: str, **overrides: Any):
+    def from_env(cls, name: str, defaults: Mapping[str, str] | None = None, **overrides: Any):
         """An instance called ``name``, its settings read from ``{NAME}_{SETTING}``
-        unless ``overrides`` supplies them."""
+        unless ``overrides`` supplies them; ``defaults`` (a pipeline file's ``settings``,
+        by lower-case keyword, as the environment writes them) stand in for an unset variable."""
         settings: dict[str, Any] = {}
         for setting in cls.env_settings:
             keyword = setting.setting.lower()
             if keyword not in overrides:
-                value = read_setting(name, setting)
+                value = read_setting(name, setting, (defaults or {}).get(keyword))
                 if value is not None:
                     settings[keyword] = value
         return cls(name, **settings, **overrides)

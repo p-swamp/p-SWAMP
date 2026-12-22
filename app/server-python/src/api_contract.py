@@ -224,6 +224,17 @@ def check_apps(apps: list[AppEntry]) -> None:
             )
 
 
+def _without_null_defaults(schema):
+    """``schema`` without any ``"default": null``. FastAPI leaves that out of a reply's schema and
+    pydantic writes it in the socket's, for one and the same field (a reply reusing a socket's model,
+    such as ``GET /api/islanding/alarms/history``'s ``Alarm``): not a difference of shape."""
+    if isinstance(schema, dict):
+        return {k: _without_null_defaults(v) for k, v in schema.items() if not (k == "default" and v is None)}
+    if isinstance(schema, list):
+        return [_without_null_defaults(v) for v in schema]
+    return schema
+
+
 def _merge_schemas(components: dict, new: dict) -> None:
     """Add generated schemas to the document, refusing to redefine one.
 
@@ -236,7 +247,7 @@ def _merge_schemas(components: dict, new: dict) -> None:
     """
     for name, schema in new.items():
         existing = components.get(name)
-        if existing is not None and existing != schema:
+        if existing is not None and _without_null_defaults(existing) != _without_null_defaults(schema):
             raise RuntimeError(
                 f"Two different schemas are both called {name!r}. Rename one of "
                 f"the models, or give it an explicit "

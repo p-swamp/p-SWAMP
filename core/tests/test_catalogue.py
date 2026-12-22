@@ -32,7 +32,8 @@ def test_the_live_grid_s_frames_go_from_the_simulation_to_the_modules(catalogue)
     frames = topic(catalogue, "grid-monitor", "pmu.frame")
     assert frames["message"] == "PmuFrame"
     assert frames["role"] == "data"
-    assert frames["producers"] == ["source rtsim"]
+    # The simulation, and the pipeline's two recorders (ADR-019), each a history a browser may replay.
+    assert frames["producers"] == ["source records", "source results", "source rtsim"]
     assert frames["consumers"] == ["islanding-detection", "line-outage", "mode-bank", "n4sid"]
     assert "live.<source>" in frames["on_kafka"]
 

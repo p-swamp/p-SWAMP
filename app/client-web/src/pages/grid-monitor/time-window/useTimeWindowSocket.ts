@@ -7,13 +7,9 @@ import type { Wire } from '@/api/wire'
 
 import { appendSamples, gapFor } from './appendSamples'
 
-export type ChannelInfo = {
-  idx: number
-  station: string
-  channel: string
-  measurement: string
-  label: string
-}
+/** A column of the stream; `key` names it across layouts, which a past
+ *  window is asked for by. */
+export type ChannelInfo = Wire['Channel']
 
 /**
  * The chart's data, held as plain arrays outside React entirely.
@@ -48,7 +44,7 @@ export type WindowBuffer = {
 
 type TimeWindowMessage = Wire['TimeWindowSlice']
 
-function emptyBuffer(): WindowBuffer {
+export function emptyBuffer(): WindowBuffer {
   return { t: [], series: [], channels: [], capacity: 0, span: null, gap: gapFor(null) }
 }
 

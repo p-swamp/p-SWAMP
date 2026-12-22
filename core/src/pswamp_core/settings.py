@@ -83,11 +83,11 @@ def parse_setting(key: str, setting: EnvSetting, raw: str) -> Any:
         raise MissingSettingError(f"{key} must be a valid {setting.kind}: {raw!r}") from error
 
 
-def read_setting(name: str, setting: EnvSetting) -> Any:
-    """The value of one declared setting, parsed per its ``kind``; its default,
-    or ``None``, when unset."""
+def read_setting(name: str, setting: EnvSetting, fallback: str | None = None) -> Any:
+    """The value of one declared setting, parsed per its ``kind``: the environment's, else
+    ``fallback`` (a pipeline file's), else its default, or ``None`` when none is set."""
     key = env_key(name, setting.setting)
-    raw = os.environ.get(key, "").strip() or setting.default
+    raw = os.environ.get(key, "").strip() or fallback or setting.default
     if raw is None:
         if setting.required:
             raise MissingSettingError(f"{key} is required to configure {name!r}")

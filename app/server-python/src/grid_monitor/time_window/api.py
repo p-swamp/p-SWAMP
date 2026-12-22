@@ -13,9 +13,15 @@ default selection. When only the window starts over (a replay's seek, step back 
 are the same ones, so the view keeps what it chose and is sent the window whole. When what it read is
 gone and nothing has come instead (a history that cannot be opened), it is sent a full message with no
 channels, once, so it does not go on showing the last one.
+
+A past window is fetched, not streamed: ``GET /history`` reads the pipeline's recorder of frames
+(``live.FRAMES``), thinned to the points a chart can show. Fetching rather than playing the past
+is a trial (``doc/WIP-adr-019-plan.md``, step 5).
 """
 
+import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket
@@ -23,10 +29,10 @@ from pydantic import BaseModel, Field, model_validator
 from shared import CLIENT_ID_PATTERN, ClientId, CommandAck, SessionRegistry, read_client_id
 
 from pswamp_web.pump import serve_ticks
-from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowSlice, series
+from pswamp_web.wire import ChannelCatalogue, Channel, TimeWindowHistory, TimeWindowSlice, series
 
 from ..feeds import feed_for
-from ..live import GridFeed, accept
+from ..live import FRAMES, GridFeed, accept, history_source
 from ..window import MeasurementWindow
 
 # How often a view is updated. Fast enough to read as live, and slow enough
@@ -221,3 +227,63 @@ async def list_channels(client_id: OptionalClientId = None) -> ChannelCatalogue:
     if not await feed.wait_header(CHANNELS_WAIT):
         raise HTTPException(503, "the grid is not streaming yet")
     return ChannelCatalogue(channels=feed.window.channels)
+
+
+# --- a past window ----------------------------------------------------------
+
+#: The default number of points of a past window: about a chart's width in pixels.
+DEFAULT_POINTS = 2000
+#: The most points one past read may ask for.
+MAX_POINTS = 20_000
+#: The most numbers one past read may return (points × channels × 2, low and high): a request over it
+#: is refused (413) rather than slow, so a mistake is loud.
+MAX_VALUES = 1_000_000
+
+
+@router.get("/history", operation_id="time_window_history")
+async def history(
+    start: datetime = Query(description="From this instant, with a time zone."),
+    end: datetime = Query(description="Until this instant, exclusive, with a time zone."),
+    channels: list[str] = Query(description="The channels, by their `key` (GET /channels)."),
+    points: int = Query(DEFAULT_POINTS, ge=1, le=MAX_POINTS, description="The most points per channel: about the chart's width."),
+) -> TimeWindowHistory:
+    """Some channels over a past window, read from the pipeline's recorder of frames: every frame
+    when the window holds no more than ``points``, otherwise each bucket's least and greatest value
+    (see ``TimeWindowHistory``). 404 when the pipeline records no frames; 413 when the reply would
+    be over a million numbers; 422 for a window that is not one, or a key that is not a key."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status_code=422, detail="start and end need a time zone")
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be before end")
+    columns = []
+    for key in channels:
+        parts = key.split("|")
+        if len(parts) != 3 or not all(parts):
+            raise HTTPException(status_code=422, detail=f"{key!r} is not a channel key (station|channel|measurement)")
+        columns.append(tuple(parts))
+    if not columns:
+        raise HTTPException(status_code=422, detail="no channels asked for")
+    if points * len(columns) * 2 > MAX_VALUES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{len(columns)} channels at {points} points is over {MAX_VALUES} values: ask for fewer of either",
+        )
+    frames = history_source(FRAMES)
+    if frames is None:
+        raise HTTPException(status_code=404, detail=f"this pipeline records no frames (no source named {FRAMES!r})")
+    read = getattr(frames, "read_envelope", None)
+    if read is None:
+        raise HTTPException(status_code=501, detail=f"the source {FRAMES!r} cannot thin a window yet")
+    envelope = await asyncio.to_thread(read, start, end, columns, points)
+    thinned = envelope.bucket is not None
+    return TimeWindowHistory(
+        start=start.timestamp(),
+        end=end.timestamp(),
+        channels=list(channels),
+        bucket_s=envelope.bucket,
+        t=series(envelope.times, ndigits=3),
+        series=None if thinned else [series(values) for values in envelope.low],
+        low=[series(values) for values in envelope.low] if thinned else None,
+        high=[series(values) for values in envelope.high] if thinned else None,
+        missing=[key for key, found in zip(channels, envelope.found) if not found],
+    )
