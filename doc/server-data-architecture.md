@@ -167,7 +167,7 @@ same in both; only the transport differs.
 A worker is the same image running `python -m pswamp_core.worker`, configured
 by the same transport variables as the server plus:
 
-```
+```shell
 PSWAMP_WORKER_PIPELINES=pmu-test-streamer.toml   # pipeline files whose modules to host (relative to the working directory)
 PSWAMP_WORKER_MODULES=range-summary              # optional: only these
 ```
@@ -519,7 +519,7 @@ pipeline file (`pipelines/<app>.toml`; `name` and `module`, an entry point; the
 first is the default), which `<APP>_SOURCES` (`name:entry-point,...`) replaces
 when set. Each source reads its own `{NAME}_{SETTING}` variables:
 
-```
+```shell
 PMU_TEST_STREAMER_SOURCES=sample:sample-replay,live:acme-feed
 LIVE_BOOTSTRAP_SERVERS=kafka.acme:9092
 ```
@@ -720,9 +720,14 @@ async def ws_endpoint(ws: WebSocket) -> None:
 The browser contract is the one `doc/the-client-server-api.md` describes,
 unchanged: commands up as POSTs, state down one socket, the acknowledgement
 never carries state, and all of it is generated into `doc/api/openapi.json`.
-The state message carries core messages (`PmuFrame`, `PlayerStatus`, a
+The state message carries core messages (`PlayerStatus`, a
 `ResultEnvelope`) as they are, so the page's types are generated from the
-same classes.
+same classes. The frame is the exception: its layout (`PmuHeader`) is four lists as long
+as the frame, two thirds of its bytes (135 of 204 kB for 600 phasors, 50 times a second),
+and it does not change while the stream's layout does not. So the frame goes down as
+`PmuFrameValues` (time, stream and values, with the `header_id` it follows) and the
+layout as `header`, only on a socket's first message and when the layout changes; a
+`LayoutTracker` per socket keeps which it was sent, and the page keeps the last one it got.
 
 *Where.* `app/server-python/src/shared.py`, `pmu_test_streamer/api.py`;
 `app/client-web/src/pages/pmu-test-streamer/`.
@@ -772,10 +777,11 @@ are `ErrorEvent`s, so they reach the error tray.
 ### Remote data
 *What.* `RemoteHistory` (`modules/remote-history/`) is a playable history source over a deployment's own
 remote data service: a small REST api in front of whatever store holds its
-history. Coverage is `GET /v1/coverage`. A range is `POST /v1/queries`, and its
-records come back as that call's streamed response, one NDJSON line each,
-closed by an `end` line. A long range is read as pages of at most
-`REMOTE_PAGE` records, each query starting after the last page's last record;
+history. Coverage is `GET /v1/coverage`. A range is `POST /v1/phasors`, and its
+records come back as that call's streamed response, one message each (NDJSON, or
+length-prefixed MessagePack when the client prefers it, which is its default),
+closed by an `end` message. A long range is read as pages of at most
+`REMOTE_PAGE` timestamp records, each query starting after the last page's last record;
 the paging is inside the source's `aread`, so to the player it is one stream.
 **The contract is
 `doc/remote-data-integration-contract.md`**, in HTTP terms alone. In compose

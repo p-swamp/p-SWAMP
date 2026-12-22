@@ -205,6 +205,11 @@ Two consequences:
   nothing but the dev loop passes that context: CI, minikube and a deployment
   build the image without it. See "Trying a module from outside the repo" in
   `doc/module-cookbook.md`.
+- **Profiling tools are development-only in the container.** The local Compose
+  image is built with `PSWAMP_PROFILE=1`, which installs the locked `profiling`
+  dependency group and grants the server `SYS_PTRACE` so `py-spy` can attach to
+  it and its child processes. Ordinary CI, minikube and downstream builds leave
+  the argument at its `0` default and do not ship `py-spy`.
 
 **What `pswamp check` gates.** `app/`, `models/`, `core/`, `modules/` and
 `tools/` (ruff `--select F`, `tsc`, the lockfile check, the pipeline files, the
@@ -458,6 +463,9 @@ Key invariants to preserve:
   and a command the outage swallowed reaches the tray. A readiness probe failing
   on the broker would also take the grid monitor, which needs no broker, off the
   Service.
+- **WebSocket compression is off.** uvicorn's permessage-deflate compresses every message
+  of every socket on the event loop: with eight clients on the PMU test streamer (a state of
+  tens of kB, 50 times a second) it was a third of the server's CPU. `server.py` turn it off.
 - **Every api lives under `/api/<app>/`.** The prefix is `AppEntry.prefix`,
   derived from that entry's slug in `APPS` in `server.py` rather than from the
   package, so a router declares plain paths (`"/ws"`, `"/count/bump"`) and is
@@ -614,7 +622,9 @@ The rules to keep:
   `reads_sources` reads a `SourceSet` of its own wherever it is hosted. `Pipeline` refuses a source listed
   among its modules, so this holds for a pipeline declared in code too.
   `pswamp_core.testing.SourceConformance` is a
-  source's executable contract.
+  source's executable contract. A source whose reading is CPU may do that reading in worker
+  processes of its own, as `remote-history` does with `REMOTE_WORKERS`: the run, the router and
+  every frame the pipeline sees stay in the server.
 - **A pipeline is data.** `pipelines/<app>.toml` names modules and sources by
   entry point, never by import path; a module joins a pipeline by being installed
   and listed. `Pipeline.load` (`core/src/pswamp_core/pipeline_config.py`) keeps

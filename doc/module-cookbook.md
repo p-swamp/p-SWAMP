@@ -26,7 +26,7 @@ The examples come from two apps:
 
 ## Generate the starting point
 
-```
+```shell
 uv run pswamp new module peak-frequency "Peak frequency"
 ```
 
@@ -145,7 +145,7 @@ class PeakFrequencyModule(Module):
 
 ### Test it without the pipeline
 
-```
+```shell
 uv run pswamp test module peak-frequency
 ```
 
@@ -361,7 +361,7 @@ State comes down the socket; commands go up as POSTs.
 
 Two terminals, the server first:
 
-```
+```shell
 uv run pswamp dev server      # the server, Kafka and the workers, on 127.0.0.1:8000
 uv run pswamp dev client  # the web client with hot reload, on http://localhost:5173
 ```
@@ -430,7 +430,7 @@ export function PeakFrequencyPage() {
    The whole server in-process (`TestClient`, in-memory transport, the module
    hosted in the server), a result arriving on the page's socket.
 
-   ```
+   ```shell
    uv run pswamp test server -k peak_frequency    # this and the module's tests
    ```
 
@@ -882,7 +882,7 @@ the models and the sources it needs installed as path dependencies on a checkout
 There it runs from scripts and tests against simulated frames, as any module does.
 To see it in the full stack before it moves in, point the dev loop at that project:
 
-```
+```shell
 uv run pswamp dev server --extra-modules ../my-prototype                      # joins pipelines/grid-monitor.toml
 uv run pswamp dev server --extra-modules ../my-prototype --pipeline <app>     # or another pipeline
 ```
@@ -917,7 +917,7 @@ The project can carry the stack's configuration too, such as the grid it loads,
 in a compose file of its own. Run the command from the project, through the
 checkout's CLI:
 
-```
+```shell
 uv run --project ../p-swamp pswamp dev server --extra-modules . -f compose.override.yml
 ```
 

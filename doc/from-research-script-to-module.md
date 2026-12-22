@@ -91,7 +91,7 @@ problems apart.
   shows whether it keeps up at 50 frames/s.
 - Optionally, run it in the full stack with no change to the repo:
 
-  ```
+  ```shell
   uv run pswamp dev server --extra-modules ../<sandbox>
   ```
 
@@ -145,7 +145,7 @@ contributors. The page the generator writes is enough to start with.
 From here on the researcher edits only `modules/<name>/` and, when the results
 change, `models/src/pswamp_models/<pkg>/`. One recipe covers every change:
 
-```
+```shell
 git switch main
 git pull
 git switch -c <name>/short-description

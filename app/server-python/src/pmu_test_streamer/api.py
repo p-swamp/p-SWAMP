@@ -39,7 +39,7 @@ from pswamp_models.common import Command
 from pswamp_models.excursion import AutoPauseCommand, ExcursionResult
 from pswamp_models.frame_stats import FrameStatsResult
 from pswamp_models.player import PlayerStatus
-from pswamp_models.pmu import PmuFrame
+from pswamp_models.pmu import PmuFrame, PmuHeader
 from pswamp_models.range_summary import RangeSummaryResult, SummarizeRangeCommand
 
 logger = get_logger("pmu")
@@ -59,24 +59,65 @@ async def lifespan(app: FastAPI):
 # --- the socket message --------------------------------------------------------------
 
 
+class PmuFrameValues(BaseModel):
+    """A frame without its layout: the part that changes 50 times a second. Its layout is
+    ``PmuStreamState.header``, which the client keeps and which ``header_id`` names."""
+
+    timestamp: datetime = Field(description="The PMU time of this instant.")
+    mRID: str = Field(description="The stream (a PDC, a recording).")
+    header_id: str = Field(description="The `PmuHeader.header_id` of the layout `values` follows.")
+    values: list[float | None] = Field(description="One value per column of that layout; null where NaN.")
+
+
 class PmuStreamState(BaseModel):
     """What the page renders, pushed on connect and after every change. Its parts
-    are the core's messages as they are, so the browser's types are generated
-    from the same classes."""
+    are the core's messages as they are, except the frame, whose layout (four lists a
+    column long, most of a frame's bytes) is sent only when it changes: see ``LayoutTracker``."""
 
     type: Literal["state"] = "state"
-    frame: PmuFrame | None = Field(description="The frame at the cursor, with its layout.")
+    frame: PmuFrameValues | None = Field(description="The frame at the cursor, without its layout: `header` has that.")
+    header: PmuHeader | None = Field(
+        description=(
+            "The layout of `frame`, when it is not the one last sent on this socket (the first message, "
+            "and each change of layout); null otherwise. A client keeps the last one it received, which "
+            "`frame.header_id` names."
+        )
+    )
     player: PlayerStatus = Field(description="Where the player is and which controls apply.")
     stats: FrameStatsResult | None = Field(description="The frame statistics for (about) that frame.")
     excursion: ExcursionResult | None = Field(description="The excursion module's latest result.")
     summary: RangeSummaryResult | None = Field(description="The answer to this client's last range summary.")
 
 
-def state_message(run: PipelineRun) -> PmuStreamState:
+class LayoutTracker:
+    """The layout last sent on one socket, so that a frame's layout rides along only when it
+    differs. A layout is four lists as long as the frame (135 kB of 204 kB for 600 phasors), and
+    it is the same for as long as the stream is; one tracker per socket, since each client must
+    be sent it once."""
+
+    def __init__(self) -> None:
+        self.header_id: str | None = None
+
+    def split(self, frame: PmuFrame | None) -> tuple[PmuFrameValues | None, PmuHeader | None]:
+        """``frame`` as its values, and its layout if this socket has not been sent it. No frame
+        changes nothing: the client keeps the layout it has, as this tracker keeps the id."""
+        if frame is None:
+            return None, None
+        header_id = frame.header.header_id
+        send = None if header_id == self.header_id else frame.header
+        self.header_id = header_id
+        values = PmuFrameValues(timestamp=frame.timestamp, mRID=frame.mRID, header_id=header_id, values=frame.values)
+        return values, send
+
+
+def state_message(run: PipelineRun, layouts: LayoutTracker | None = None) -> PmuStreamState:
+    """The state to push. ``layouts`` is the socket's tracker; without one every message carries its layout."""
     status = run.status()
     frame = run.frame if isinstance(run.frame, PmuFrame) else None
+    values, header = (layouts or LayoutTracker()).split(frame)
     return PmuStreamState(
-        frame=frame,
+        frame=values,
+        header=header,
         player=status,
         stats=_about(run.latest.get(FrameStatsResult), frame),
         excursion=run.latest.get(ExcursionResult),
@@ -140,4 +181,5 @@ async def summary(client_id: ClientId, body: SummaryBody) -> CommandAck:
 async def ws_endpoint(ws: WebSocket) -> None:
     async with connected_pipeline(ws, REGISTRY) as run:
         if run is not None:
-            await push_changes(ws, run, lambda: state_message(run))
+            layouts = LayoutTracker()  # per socket: each client is sent the layout once
+            await push_changes(ws, run, lambda: state_message(run, layouts))

@@ -2422,130 +2422,32 @@ export interface components {
             version: "v1";
         };
         /**
-         * PmuFrame
-         * @description One instant of every channel in a stream.
-         * @example {
-         *       "header": {
-         *         "analog": [
-         *           "3f5e0000-0000-4000-8000-000000000101",
-         *           "3f5e0000-0000-4000-8000-000000000101",
-         *           "3f5e0000-0000-4000-8000-000000000102",
-         *           "3f5e0000-0000-4000-8000-000000000103",
-         *           "3f5e0000-0000-4000-8000-000000000111",
-         *           "3f5e0000-0000-4000-8000-000000000111",
-         *           "3f5e0000-0000-4000-8000-000000000112",
-         *           "3f5e0000-0000-4000-8000-000000000113",
-         *           "3f5e0000-0000-4000-8000-000000000121",
-         *           "3f5e0000-0000-4000-8000-000000000121"
-         *         ],
-         *         "channel": [
-         *           "V",
-         *           "V",
-         *           "f",
-         *           "f",
-         *           "V",
-         *           "V",
-         *           "f",
-         *           "f",
-         *           "I_Alpha-Beta_400_kV_line",
-         *           "I_Alpha-Beta_400_kV_line"
-         *         ],
-         *         "cimReferenceId": "3f5e0000-0000-4000-8000-000000000001",
-         *         "data_rate": 50,
-         *         "header_id": "fa3f8ff01947",
-         *         "measurement": [
-         *           "V_Magnitude",
-         *           "V_Angle",
-         *           "f",
-         *           "df",
-         *           "V_Magnitude",
-         *           "V_Angle",
-         *           "f",
-         *           "df",
-         *           "I_Magnitude",
-         *           "I_Angle"
-         *         ],
-         *         "station": [
-         *           "Alpha_400",
-         *           "Alpha_400",
-         *           "Alpha_400",
-         *           "Alpha_400",
-         *           "Beta_400",
-         *           "Beta_400",
-         *           "Beta_400",
-         *           "Beta_400",
-         *           "Alpha_400",
-         *           "Alpha_400"
-         *         ],
-         *         "units": [
-         *           "kV",
-         *           "deg",
-         *           "Hz",
-         *           "Hz/s",
-         *           "kV",
-         *           "deg",
-         *           "Hz",
-         *           "Hz/s",
-         *           "A",
-         *           "deg"
-         *         ]
-         *       },
-         *       "mRID": "live.rtsim",
-         *       "timestamp": "2026-03-14T09:26:53.020000Z",
-         *       "values": [
-         *         401.7,
-         *         -3.42,
-         *         49.998,
-         *         -0.002,
-         *         403.1,
-         *         0,
-         *         49.999,
-         *         -0.001,
-         *         812.4,
-         *         -31.6
-         *       ],
-         *       "version": "v1"
-         *     }
+         * PmuFrameValues
+         * @description A frame without its layout: the part that changes 50 times a second. Its layout is
+         *     ``PmuStreamState.header``, which the client keeps and which ``header_id`` names.
          */
-        PmuFrame: {
-            /** @description The channel layout; `values` follows its column order. */
-            header: components["schemas"]["PmuHeader"];
+        PmuFrameValues: {
+            /**
+             * Header Id
+             * @description The `PmuHeader.header_id` of the layout `values` follows.
+             */
+            header_id: string;
             /**
              * Mrid
              * @description The stream (a PDC, a recording).
-             * @example live.rtsim
              */
             mRID: string;
             /**
              * Timestamp
              * Format: date-time
              * @description The PMU time of this instant.
-             * @example 2026-03-14T09:26:53.020000Z
              */
             timestamp: string;
             /**
              * Values
-             * @description One value per header column; null where NaN.
-             * @example [
-             *       401.7,
-             *       -3.42,
-             *       49.998,
-             *       -0.002,
-             *       403.1,
-             *       0,
-             *       49.999,
-             *       -0.001,
-             *       812.4,
-             *       -31.6
-             *     ]
+             * @description One value per column of that layout; null where NaN.
              */
             values: (number | null)[];
-            /**
-             * Version
-             * @default v1
-             * @constant
-             */
-            version: "v1";
         };
         /**
          * PmuHeader
@@ -2672,14 +2574,16 @@ export interface components {
         /**
          * PmuStreamState
          * @description What the page renders, pushed on connect and after every change. Its parts
-         *     are the core's messages as they are, so the browser's types are generated
-         *     from the same classes.
+         *     are the core's messages as they are, except the frame, whose layout (four lists a
+         *     column long, most of a frame's bytes) is sent only when it changes: see ``LayoutTracker``.
          */
         PmuStreamState: {
             /** @description The excursion module's latest result. */
             excursion: components["schemas"]["ExcursionResult"] | null;
-            /** @description The frame at the cursor, with its layout. */
-            frame: components["schemas"]["PmuFrame"] | null;
+            /** @description The frame at the cursor, without its layout: `header` has that. */
+            frame: components["schemas"]["PmuFrameValues"] | null;
+            /** @description The layout of `frame`, when it is not the one last sent on this socket (the first message, and each change of layout); null otherwise. A client keeps the last one it received, which `frame.header_id` names. */
+            header: components["schemas"]["PmuHeader"] | null;
             /** @description Where the player is and which controls apply. */
             player: components["schemas"]["PlayerStatus"];
             /** @description The frame statistics for (about) that frame. */

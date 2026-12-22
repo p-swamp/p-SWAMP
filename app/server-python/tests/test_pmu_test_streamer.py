@@ -56,7 +56,28 @@ def test_the_socket_opens_on_the_paused_recording(server):
     assert index(state) == 0 and datetime.fromisoformat(state["frame"]["timestamp"]) == SAMPLE_START
     assert datetime.fromisoformat(player["coverage_end"]) == SAMPLE_START + timedelta(seconds=3)
     assert "frame_index" not in state and "frame_count" not in state
-    assert state["frame"]["header"]["cimReferenceId"] == "3f5e0000-0000-4000-8000-000000000001"  # the sample grid
+    assert state["header"]["cimReferenceId"] == "3f5e0000-0000-4000-8000-000000000001"  # the sample grid
+    assert "header" not in state["frame"]  # the layout is beside the frame, not in it
+
+
+def test_the_layout_is_sent_once_per_socket_and_then_only_the_values(server):
+    with server.websocket_connect("/api/pmu-test-streamer/ws?client_id=103") as ws:
+        first = ws.receive_json()
+        header = first["header"]
+        assert header is not None and first["frame"]["header_id"] == header["header_id"]
+        assert len(first["frame"]["values"]) == len(header["station"])  # one value per column of the layout
+        server.post("/api/pmu-test-streamer/playback/speed?client_id=103", json={"speed": 5})
+        server.post("/api/pmu-test-streamer/playback/play?client_id=103")
+        playing = [s for s in (ws.receive_json() for _ in range(15)) if s["frame"] is not None]
+        server.post("/api/pmu-test-streamer/playback/pause?client_id=103")
+    assert len(playing) > 3
+    assert all(s["header"] is None for s in playing)  # the same layout: not sent again
+    assert {s["frame"]["header_id"] for s in playing} == {header["header_id"]}  # and the values follow it
+
+    # A new socket (a reload, a reconnect) has no layout yet: it is sent it again.
+    with server.websocket_connect("/api/pmu-test-streamer/ws?client_id=103") as ws:
+        again = ws.receive_json()
+    assert again["header"] is not None and again["header"]["header_id"] == header["header_id"]
 
 
 def test_play_brings_frames_and_their_stats(server):

@@ -8,14 +8,14 @@ stream (the remote history's NDJSON). The pydantic model stays the one definitio
 of the shape; ``struct_type`` derives its msgspec twin from it, so the two cannot
 drift apart::
 
-    _Record = struct_type(RecordMessage)
-    record = msgspec.json.decode(line, type=_Record)
+    _Data = struct_type(PhasorsData)
+    data = msgspec.json.decode(line, type=_Data)
 
-A tagged union (a discriminated line, ``{"kind": "record", "msg": {...}}``) is one
+A tagged union (a discriminated line, ``{"kind": "timestamp", "msg": {...}}``) is one
 derived struct per member, joined with ``|``::
 
     _Line = msgspec.json.Decoder(
-        struct_type(RecordResponse, tag_field="kind") | struct_type(EndResponse, tag_field="kind")
+        struct_type(PhasorsResponse, tag_field="kind") | struct_type(EndResponse, tag_field="kind")
     )
 
 What carries over: field names (the validation alias is the wire name), types
