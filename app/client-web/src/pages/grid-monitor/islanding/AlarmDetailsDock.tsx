@@ -7,20 +7,18 @@ import { cn } from '@/lib/utils'
 import { Panel } from '../Panel'
 import { useMonitorTime, useSetMonitorTime } from '../monitorTime'
 import { useDashboardPlacement } from '../dashboardPlacement'
+import { EVENT_LEAD } from '../timeline'
 import { AlarmDetails } from './AlarmDetails'
 import { AlarmView } from './AlarmView'
 import { useIslandingData } from './islandingContext'
 import type { Alarm } from './useIslandingSocket'
 import { useOpenAlarm } from './useOpenAlarm'
 
-/** Seconds of the window after the alarm's start, when it is shown: the rest is before it. */
-const AFTER_START = 20
-
-/** Where "Show details" puts the playhead: `AFTER_START` past the alarm's start, but never past
+/** Where "Show details" puts the playhead: `EVENT_LEAD` past the alarm's start, but never past
  *  now, which an alarm raised less than that ago would (and its window would end where nothing is
  *  recorded yet). */
 function detailsAt(alarm: Alarm): number {
-  return Math.min(alarm.t_start + AFTER_START, Math.floor(Date.now() / 1000))
+  return Math.min(alarm.t_start + EVENT_LEAD, Math.floor(Date.now() / 1000))
 }
 
 /**

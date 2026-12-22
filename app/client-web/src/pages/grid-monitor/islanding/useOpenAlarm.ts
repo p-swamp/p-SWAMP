@@ -12,7 +12,9 @@ import type { Alarm } from './useIslandingSocket'
  * (`/<alarm.dashboard>?alarm=<uuid>`), where its details appear beside that
  * module's view: the alarm view is a dashboard plus an alarm. An alarm whose
  * module has no dashboard in this client yet (`dashboardOf`), or none at all,
- * opens on Overview, with the frequencies alone. The time is kept either way.
+ * opens on Overview, with the frequencies alone. The time is kept either way,
+ * unless `at` moves the playhead too, in the same navigation (the time bar's
+ * alarm marks do: one entry in the history, one set of fetches).
  *
  * In the URL rather than in state, so that an open alarm survives a reload and
  * can be linked to, and so that the back button closes it.
@@ -27,9 +29,10 @@ export function useOpenAlarm() {
   const uuid = search.get(ALARM_PARAM)
 
   const open = useCallback(
-    (alarm: Pick<Alarm, 'uuid' | 'dashboard'>) => {
+    (alarm: Pick<Alarm, 'uuid' | 'dashboard'>, at?: number) => {
       const dashboard = dashboardOf(alarm.dashboard)
-      navigate(href(dashboard ? `/${dashboard.slug}` : '/', { [ALARM_PARAM]: alarm.uuid }))
+      const time = at === undefined ? {} : Object.fromEntries(withMonitorTime(new URLSearchParams(), { mode: 'past', at }))
+      navigate(href(dashboard ? `/${dashboard.slug}` : '/', { ...time, [ALARM_PARAM]: alarm.uuid }))
     },
     [navigate, href],
   )

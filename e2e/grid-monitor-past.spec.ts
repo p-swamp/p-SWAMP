@@ -27,7 +27,10 @@ const COLD_START_MS = 120_000
 /** How far before now the tests' playhead sits: the recorder writes about once a second. */
 const BEHIND_S = 10
 
-const timeBar = (page: Page) => page.getByRole('region', { name: 'Recorded time' })
+/** The player's bar, which at a past time shows the instant, its steps and the slider. */
+const timeBar = (page: Page) => page.getByRole('region', { name: 'Player' })
+/** The bar's way back to live: there only at a past time. */
+const backToLive = (page: Page) => timeBar(page).getByRole('button', { name: 'Back to live' })
 const slider = (page: Page) => timeBar(page).getByRole('slider', { name: 'Time shown' })
 const frequency = (page: Page) => page.getByRole('region', { name: 'Frequency' })
 
@@ -81,7 +84,8 @@ test.describe('Grid monitor at a past time', () => {
   test('a past time in the URL shows the recording, and the time bar steps it and goes back to live', async ({ page }) => {
     const at = now() - BEHIND_S
     await page.goto(`/?time=past&at=${iso(at)}`)
-    await expect(timeBar(page)).toBeVisible()
+    await expect(backToLive(page)).toBeVisible()
+    await expect(timeBar(page).getByText('Recorded', { exact: true })).toBeVisible()
     await expect(timeBar(page).getByText('the alarm list and the module statuses stay live')).toBeVisible()
 
     // The frequency dock reads the thirty seconds to the playhead from the recording.
@@ -94,19 +98,35 @@ test.describe('Grid monitor at a past time', () => {
     await timeBar(page).getByRole('button', { name: '10 s forward' }).click()
     await expect.poll(() => playhead(page)).toBe(at)
 
-    await timeBar(page).getByRole('button', { name: 'Back to live' }).click()
+    await backToLive(page).click()
     await expect.poll(() => playhead(page)).toBeNull()
     await expect(page).not.toHaveURL(/time=/)
-    await expect(timeBar(page)).toHaveCount(0)
+    await expect(backToLive(page)).toHaveCount(0)
+    await expect(timeBar(page).getByText('LIVE', { exact: true })).toBeVisible()
     await expect(frequency(page).getByText('Recorded', { exact: true })).toHaveCount(0)
+  })
+
+  test('the player does not offer the recording of the live grid', async ({ page }) => {
+    // `frames` is read for the past, beside the recorded results; replayed, its modules would
+    // say what need not match them (FRAMES_PLAYER=false).
+    await page.goto('/')
+    const sources = timeBar(page).getByRole('group', { name: 'Source' })
+    await expect(sources.getByRole('button', { name: 'rtsim', exact: true })).toHaveAttribute('aria-pressed', 'true', {
+      timeout: COLD_START_MS,
+    })
+    await expect(sources.getByRole('button', { name: 'frames', exact: true })).toHaveCount(0)
   })
 
   test('the slider draws the recorded band and moves the playhead when let go', async ({ page }) => {
     const at = now() - BEHIND_S
     await page.goto(`/?time=past&at=${iso(at)}`)
     await expect(slider(page)).toHaveValue(String(at))
-    // With no alarm open, its span is ten minutes before the playhead to now (five after, at most).
-    await expect(slider(page)).toHaveAttribute('min', String(at - 600))
+    // With no alarm open, its span is fifteen minutes around the playhead, cut short by now and
+    // keeping its width, so most of it is before the playhead.
+    await expect(timeBar(page).getByRole('button', { name: '15 min around the time shown' })).toHaveAttribute('aria-pressed', 'true')
+    const min = Number(await slider(page).getAttribute('min'))
+    expect(at - min).toBeGreaterThan(600)
+    expect(at - min).toBeLessThanOrEqual(900)
     // The band of every station's frequency, one thinned read of the recording.
     await expect(timeBar(page).getByTestId('time-slider-band')).toBeAttached({ timeout: 30_000 })
     await expect(timeBar(page).getByText('Nothing recorded in this span')).toHaveCount(0)
@@ -131,10 +151,11 @@ test.describe('Grid monitor at a past time', () => {
     await page.mouse.click(box.x + box.width / 5, box.y + box.height / 2)
     await expect.poll(() => playhead(page)).toBeLessThan(at - 300)
     const moved = playhead(page)!
-    expect(moved).toBeGreaterThanOrEqual(at - 600)
+    expect(moved).toBeGreaterThanOrEqual(min)
     await expect(slider(page)).toHaveValue(String(moved))
-    // The span stays put while the playhead is in it, and the measurement window follows the playhead.
-    await expect(slider(page)).toHaveAttribute('min', String(at - 600))
+    // The span stays put while the playhead is in it (but for growing with now, every 10 s, at its
+    // width), and the measurement window follows the playhead.
+    expect(Number(await slider(page).getAttribute('min')) - min).toBeLessThanOrEqual(11)
     await expect.poll(() => windowsRead.includes(moved), { timeout: 30_000 }).toBe(true)
   })
 
@@ -146,15 +167,17 @@ test.describe('Grid monitor at a past time', () => {
     const islandingPast = pastOf('islanding')
     await page.goto(`/islanding?time=past&at=${iso(at)}`)
     expect((await islandingPast).status()).toBe(200)
-    await expect(timeBar(page)).toBeVisible()
+    await expect(backToLive(page)).toBeVisible()
     const islands = page.getByRole('region', { name: 'Islands' })
     await expect(islands.getByRole('cell', { name: 'System', exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(islands.getByText(/Nothing recorded to show/)).toHaveCount(0)
 
-    // The focused route has no time bar, but reads the time in its URL all the same.
+    // A focused route's bar says it is a past time, with no slider (it has no alarm to span).
     const phasorsPast = pastOf('phasors')
     await page.goto(`/phasors?time=past&at=${iso(at)}`)
     expect((await phasorsPast).status()).toBe(200)
+    await expect(backToLive(page)).toBeVisible()
+    await expect(slider(page)).toHaveCount(0)
     await expect(page.getByText(/^max [\d.]+ kV · mean angle/)).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(/Nothing recorded to show/)).toHaveCount(0)
   })
@@ -176,7 +199,7 @@ test.describe('Grid monitor at a past time', () => {
       // Live, the alarm's chart starts a minute before it: recorded, then the live window.
       const details = page.getByRole('region', { name: 'Alarm details' })
       await expect(details.getByText('From a minute before the alarm: recorded, then live.')).toBeVisible({ timeout: 30_000 })
-      await expect(timeBar(page)).toHaveCount(0)
+      await expect(backToLive(page)).toHaveCount(0)
 
       // Show details: the playhead twenty seconds after the alarm's start, but never past now (the
       // alarm was raised moments ago), the alarm still open, and the slider over the alarm's span,
@@ -189,13 +212,25 @@ test.describe('Grid monitor at a past time', () => {
       expect(at).toBeLessThanOrEqual(clicked)
       await expect(slider(page)).toBeVisible()
       expect(Number(await slider(page).inputValue())).toBeCloseTo(at, 0)
-      const start = Number(await slider(page).getAttribute('min')) + 60 // the alarm's start
+      // The alarm's start, to the whole second below it (the slider's edges are whole seconds).
+      const start = Number(await slider(page).getAttribute('min')) + 60
       expect(at).toBeGreaterThan(start - 1) // the playhead is a whole second
-      expect(at).toBeLessThanOrEqual(start + 20)
+      expect(at).toBeLessThan(start + 21)
       await expect(timeBar(page).getByTestId('time-slider-band')).toBeAttached({ timeout: 30_000 })
       // At a past time the chart is the playhead's window, not the alarm's growing one.
       await expect(details.getByText(/From a minute before the alarm/)).toHaveCount(0)
       await expect(details.getByRole('button', { name: 'Whole alarm' })).toBeVisible()
+
+      // The alarm is a mark on the slider's band (the newest is this one), and opens at its start.
+      const mark = timeBar(page).getByRole('button', { name: /^islanding-detection alarm at / }).last()
+      await expect(mark).toBeVisible()
+      await mark.click()
+      await expect(page).toHaveURL(/\/islanding\?time=past&at=[^&]+&alarm=[\w-]+$/)
+      // Twenty seconds after the alarm's start; `start` is the slider's edge, a whole second below it.
+      await expect.poll(() => playhead(page)).toBeGreaterThanOrEqual(start + 20)
+      expect(playhead(page)!).toBeLessThan(start + 21)
+      await backToLive(page).click()
+      await expect(page).toHaveURL(/\/islanding\?alarm=[\w-]+$/)
     } finally {
       await resetGrid(page, SPEC_CLIENT)
     }
