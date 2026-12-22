@@ -21,7 +21,7 @@ reading the message. Its keys are the module's own (ADR-020).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import ClassVar, Literal
 
 from .data_model import DataModel
 from .examples import Field
@@ -37,6 +37,9 @@ class AlarmEvent(DataModel):
     """One step in an alarm's life, as the module that raised it sees it."""
 
     __example__ = {"app": {"name": "mode-bank"}}
+
+    #: An alarm outlives the process that raised it: a recorder keeps it (ADR-019).
+    recordable: ClassVar[bool] = True
 
     version: Literal["v1"] = "v1"
     timestamp: datetime = Field(description="The assessment the event comes from, in message time.")
