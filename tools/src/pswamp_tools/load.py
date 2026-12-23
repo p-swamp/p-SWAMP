@@ -14,6 +14,13 @@ in the background (the CIM graph loaded into its store, the live grid
 simulation) and what its first streamer run does once (read the grid's
 measurements, open the remote history) hold its event loop for seconds, so a
 level measured over them fails for reasons that are not load.
+
+Instead of fixed levels, a search (``--bisect LOW..HIGH``, ``find_capacity``)
+bisects for the most clients that pass every threshold: the server's capacity.
+A failing level is run once more and counts as failing only if it fails again,
+since one level can fail by chance (a /healthz spike). The run then passes when
+that capacity is at least ``--min-clients``, whatever the levels over it did:
+that is CI's gate.
 """
 
 from __future__ import annotations
@@ -24,10 +31,13 @@ import re
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from . import _ui
@@ -49,6 +59,9 @@ STARTUP_WAIT_S = 180.0
 _STARTUP_GET_S = 70.0
 #: The services whose CPU and memory the table shows, when compose runs them, and their labels.
 SHOWN = {"server": "server", "module-worker": "worker"}
+#: A search's pause before each level after the first, so what an overloaded level left
+#: behind (a backlog on the transport, runs being torn down) is not the next level's load.
+SETTLE_S = 10.0
 
 
 @dataclass(frozen=True)
@@ -76,6 +89,74 @@ def parse_clients(text: str) -> list[int]:
     if not levels:
         raise ValueError("--clients needs at least one level")
     return levels
+
+
+def parse_range(text: str) -> tuple[int, int]:
+    """``"1..32"`` → ``(1, 32)``: the client counts a search spans, both ends included."""
+    low, sep, high = text.partition("..")
+    if not sep or not low.strip().isdigit() or not high.strip().isdigit() or not 1 <= int(low) <= int(high):
+        raise ValueError(f"--bisect takes LOW..HIGH, two whole numbers with 1 <= LOW <= HIGH, not {text!r}")
+    return int(low), int(high)
+
+
+def find_capacity(low: int, high: int, probe: Callable[[int], bool]) -> tuple[int, int | None]:
+    """Bisect ``low..high`` for the most clients that pass: ``(passing, failing)``.
+
+    What: ``probe(n)`` runs a level of ``n`` clients and says whether it passed.
+    ``passing`` is the most clients that passed (``low - 1`` when ``low`` failed),
+    ``failing`` the fewest that failed (``None`` when ``high`` passed).
+    Why: it assumes a level that passes passes at every count below it, so one
+    chance failure would put the capacity too low; a failing level is therefore
+    probed once more, and fails only if it fails again.
+    """
+    good, bad = low - 1, high + 1
+    while bad - good > 1:
+        middle = (good + bad) // 2
+        if probe(middle) or probe(middle):
+            good = middle
+        else:
+            bad = middle
+    return good, (bad if bad <= high else None)
+
+
+@dataclass(frozen=True)
+class Capacity:
+    """What a search found, and the gate it is held to."""
+
+    low: int
+    high: int
+    required: int  # --min-clients: the fewest clients that must pass
+    passing: int  # the most clients that passed every threshold; low - 1 when low failed
+    failing: int | None  # the fewest that failed, twice; None when high passed
+
+    @property
+    def met(self) -> bool:
+        return self.passing >= self.required
+
+    def found(self) -> str:
+        """The capacity, in one line."""
+        if self.failing is None:
+            return f"at least {self.passing} concurrent clients pass every threshold (the top of the search, {self.low}..{self.high})"
+        if self.passing < self.low:
+            return f"{self.low} client(s) already fail: the capacity is below the search's range ({self.low}..{self.high})"
+        return f"{self.passing} concurrent client(s) pass every threshold; {self.failing} fail"
+
+    def verdict(self) -> str:
+        return f"required at least {self.required}: {'met' if self.met else 'NOT met'}"
+
+    def short(self) -> str:
+        """The capacity, for the run's last line."""
+        if self.failing is None:
+            return f"capacity at least {self.passing} concurrent clients (every level searched passed)"
+        if self.passing < self.low:
+            return f"capacity below {self.low} concurrent client(s) ({self.low} already fail)"
+        return f"capacity {self.passing} concurrent client(s) ({self.failing} fail)"
+
+
+def level_name(level: dict) -> str:
+    """``8 clients``, or ``8 clients (again)`` for a level run a second time."""
+    count = level["summary"]["clients"]
+    return f"{count} clients" + (" (again)" if level.get("label", "").endswith("again") else "")
 
 
 def evaluate(summary: dict, limits: Thresholds = Thresholds()) -> list[tuple[str, bool, str]]:
@@ -253,7 +334,9 @@ def _num(value: float | None, form: str) -> str:
 def metrics(level: dict) -> list[tuple[str, str]]:
     """One level as ``(metric, value)`` rows: the table's column for it."""
     s = level["summary"]
+    checks = level.get("checks")
     rows = [
+        ("Result", "–" if not checks else "pass" if all(c["passed"] for c in checks) else "FAIL"),
         ("Served", f"{s['served']}/{s['clients']}"),
         ("Frames/s min", _num(s.get("frames_per_s_min"), ".1f")),
         ("Pace min", _num(s.get("progress_min"), ".2f") + "×"),
@@ -272,11 +355,11 @@ def metrics(level: dict) -> list[tuple[str, str]]:
 
 
 def grid(levels: list[dict]) -> tuple[list[str], list[list[str]]]:
-    """Headers (``Clients``, then each level's count) and one row per metric."""
+    """Headers (``Clients``, then each level's label or count) and one row per metric."""
     columns = [metrics(level) for level in levels]
     names = [name for name, _ in columns[0]] if columns else []
     rows = [[name, *(column[i][1] for column in columns)] for i, name in enumerate(names)]
-    return ["Clients", *(str(level["summary"]["clients"]) for level in levels)], rows
+    return ["Clients", *(level.get("label") or str(level["summary"]["clients"]) for level in levels)], rows
 
 
 def print_table(levels: list[dict]) -> None:
@@ -286,15 +369,25 @@ def print_table(levels: list[dict]) -> None:
         table.add_column(title, justify="left" if i == 0 else "right", no_wrap=True)
     for cells in rows:
         table.add_row(*cells)
-    _ui.console.print(table)
+    # Off a terminal (CI's log, a file) the console is 80 columns, which cuts a search's many columns
+    # short, and print(width=) cannot widen it: a wider console on the same stream can.
+    out = _ui.console if _ui.console.is_terminal else Console(file=_ui.console.file, width=240, highlight=False)
+    out.print(table)
     _ui.info("Min/max: the worst client. Pace: stream time per wall second.")
     _ui.info("Stalls: gaps over 3 frame intervals. Stats: messages with frame stats.")
     _ui.info("CPU: % of one core, steady-window mean. MiB: the last reading.")
 
 
-def markdown(levels: list[dict], failures: list[str], warm_notes: tuple[str, ...] | list[str] = ()) -> str:
+def markdown(
+    levels: list[dict], failures: list[str], warm_notes: tuple[str, ...] | list[str] = (), capacity: Capacity | None = None
+) -> str:
+    """The job summary: the capacity first when searched, the table, what was over a threshold."""
     head, rows = grid(levels)
-    lines = ["## PMU test streamer load test", "", "| " + " | ".join(head) + " |", "|---" + "|--:" * (len(head) - 1) + "|"]
+    lines = ["## PMU test streamer load test", ""]
+    if capacity is not None:
+        mark = "✅" if capacity.met else "❌"
+        lines += [f"### {mark} Capacity: {capacity.found()}", "", f"**{capacity.verdict().capitalize()}** (`--min-clients`).", ""]
+    lines += ["| " + " | ".join(head) + " |", "|---" + "|--:" * (len(head) - 1) + "|"]
     lines += ["| " + " | ".join(cells) + " |" for cells in rows]
     if failures:
         lines += ["", "**Over a threshold:**", *(f"- {f}" for f in failures)]
@@ -392,8 +485,12 @@ def load(
     json_path: Path | None,
     limits: Thresholds = Thresholds(),
     warmup: float = 15.0,
+    search: tuple[int, int] | None = None,
+    required: int | None = None,
 ) -> int:
-    """Run every level, after ``warm_up`` unless ``warmup`` is 0; the exit code."""
+    """Run every level of ``clients``, or, given ``search`` (``LOW, HIGH``), bisect it
+    for the capacity and hold that to ``required`` (``LOW`` unless given); after
+    ``warm_up`` unless ``warmup`` is 0. The exit code."""
     require_tool("uv", purpose="for the load test's WebSocket clients")
     base = (url or DEFAULT_URL).rstrip("/")
     report = _ui.Report()
@@ -402,6 +499,7 @@ def load(
     sampler: StatsSampler | None = None
     levels: list[dict] = []
     warm_notes: list[str] = []
+    capacity: Capacity | None = None
 
     _ui.section("Server under test")
     try:
@@ -410,7 +508,7 @@ def load(
             engine = _engine_if_any()
         else:
             engine = find_engine()
-            cap = max(max(clients), 8)
+            cap = max(search[1] if search else max(clients), 8)
             _ui.info(f"Container engine: {engine.name} ({engine.cli}); compose: {' '.join(engine.compose)}")
             _ui.info("Clearing any running p-swamp containers…")
             teardown(engine)
@@ -434,51 +532,92 @@ def load(
             _ui.info("The server under test is not this repo's compose stack: no CPU or memory figures.")
 
         driver = server_dir() / "tools" / DRIVER
-        for count in clients:
-            _ui.section(f"{count} client(s), {steady:g} s steady at {speed:g}× on {source!r}")
+
+        def measure(count: int) -> bool:
+            """One level of ``count`` clients, kept in ``levels``; whether it passed every
+            threshold. Fixed levels record each check in the report; a search's levels only
+            show theirs, since a level over the capacity failing is what a search looks for."""
+            again = any(level["summary"]["clients"] == count for level in levels)
+            if search is not None and levels:
+                _ui.info(f"Settling for {SETTLE_S:g} s…")
+                time.sleep(SETTLE_S)
+            confirm = " -- again, to confirm a failure" if again else ""
+            _ui.section(f"{count} client(s), {steady:g} s steady at {speed:g}× on {source!r}{confirm}")
             with tempfile.TemporaryDirectory() as folder:
                 out = Path(folder) / "level.json"
                 options = ["--clients", str(count), "--steady", str(steady), "--speed", str(speed), "--source", source]
-                argv = uv_server("python", str(driver), base, *options, "--out", str(out))
-                code = run(argv, cwd=repo_root())
-                if code != 0 or not out.exists():
-                    report.record(f"{count} clients: the driver ran", False, f"exit code {code}")
-                    continue
-                result = json.loads(out.read_text(encoding="utf-8"))
-            summary = result["summary"]
-            start, end = (datetime.fromisoformat(t) for t in summary["steady_utc"])
-            level = {"summary": summary, "containers": sampler.window(start, end) if sampler else {}, "checks": []}
-            for label, passed, detail in evaluate(summary, limits):
-                report.record(f"{count} clients: {label}", passed, detail)
-                level["checks"].append({"check": label, "passed": passed, "detail": detail})
-            if (summary.get("driver_lag_ms_p99") or 0) > 50:
-                lag = summary["driver_lag_ms_p99"]
-                _ui.info(f"Note: the driver itself lagged (p99 {lag:.0f} ms); its numbers may understate the server.")
-            level["clients"] = result["clients"]
+                code = run(uv_server("python", str(driver), base, *options, "--out", str(out)), cwd=repo_root())
+                result = json.loads(out.read_text(encoding="utf-8")) if code == 0 and out.exists() else None
+            if result is None:
+                ran = {"check": "the driver ran", "passed": False, "detail": f"exit code {code}"}
+                level = {"summary": {"clients": count, "served": 0}, "containers": {}, "checks": [ran], "clients": []}
+            else:
+                summary = result["summary"]
+                start, end = (datetime.fromisoformat(t) for t in summary["steady_utc"])
+                checks = [{"check": label, "passed": passed, "detail": detail} for label, passed, detail in evaluate(summary, limits)]
+                level = {"summary": summary, "containers": sampler.window(start, end) if sampler else {}, "checks": checks}
+                level["clients"] = result["clients"]
+            level["label"] = f"{count} again" if again else str(count)
             levels.append(level)
+            for check in level["checks"]:
+                if search is None:
+                    report.record(f"{count} clients: {check['check']}", check["passed"], check["detail"])
+                elif check["passed"]:
+                    _ui.ok(check["check"])
+                else:
+                    _ui.bad(check["check"], check["detail"])
+            if (level["summary"].get("driver_lag_ms_p99") or 0) > 50:
+                lag = level["summary"]["driver_lag_ms_p99"]
+                _ui.info(f"Note: the driver itself lagged (p99 {lag:.0f} ms); its numbers may understate the server.")
+            return all(check["passed"] for check in level["checks"])
+
+        if search is None:
+            for count in clients:
+                measure(count)
+            shown = levels
+        else:
+            low, high = search
+            passing, failing = find_capacity(low, high, measure)
+            capacity = Capacity(low, high, low if required is None else required, passing, failing)
+            shown = sorted(levels, key=lambda level: level["summary"]["clients"])  # retries stay after their first run
 
         _ui.section("Results")
-        if levels:
-            print_table(levels)
+        if shown:
+            print_table(shown)
         if json_path is not None:
+            searched = None if capacity is None else asdict(capacity) | {"met": capacity.met, "found": capacity.found()}
             json_path.write_text(
                 json.dumps(
-                    {"thresholds": asdict(limits), "warmup": {"seconds": warmup, "notes": warm_notes}, "levels": levels},
+                    {
+                        "thresholds": asdict(limits),
+                        "warmup": {"seconds": warmup, "notes": warm_notes},
+                        "search": searched,
+                        "levels": levels,
+                    },
                     indent=1,
                     default=str,
                 ),
                 encoding="utf-8",
             )
             _ui.info(f"Every number: {json_path}")
+        over = report.failures
+        if capacity is not None:
+            over = [f"{level_name(level)}: {c['check']} ({c['detail']})" for level in shown for c in level["checks"] if not c["passed"]]
+            if not capacity.met and started and engine is not None:
+                server_logs(engine)
+            report_capacity(capacity, levels, report)
+        elif report.failures and started and engine is not None:
+            server_logs(engine)
         step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if step_summary:
             with open(step_summary, "a", encoding="utf-8") as out:
-                out.write(markdown(levels, report.failures, warm_notes))
-        if report.failures and started and engine is not None:
-            server_logs(engine)
+                out.write(markdown(shown, over, warm_notes, capacity))
+        hint = "`--json PATH` keeps every client's numbers; `uv run pswamp test load --help` lists the thresholds."
+        if capacity is None:
+            return report.finish("Load test passed: every level within its thresholds.", hint)
         return report.finish(
-            "Load test passed: every level within its thresholds.",
-            "`--json PATH` keeps every client's numbers; `uv run pswamp test load --help` lists the thresholds.",
+            f"Load test passed: {capacity.short()}; at least {capacity.required} required.",
+            f"Load test failed: {capacity.short()}; at least {capacity.required} required.\n{hint}",
         )
     finally:
         if sampler is not None:
@@ -486,3 +625,23 @@ def load(
         if started and engine is not None:
             _ui.console.print("\nStopping the stack…")
             run(engine.compose_cmd("down", "--remove-orphans"), cwd=repo_root(), quiet=True)
+
+
+def report_capacity(capacity: Capacity, levels: list[dict], report: _ui.Report) -> None:
+    """The search's answer, last before the summary, and its gate in ``report``; under
+    GitHub Actions also an annotation, which the run's page and the pull request show."""
+    _ui.section(f"Capacity: searched {capacity.low}..{capacity.high} clients; a level fails when it fails twice")
+    # soft_wrap: each on one line in CI's log, where the console is 80 columns.
+    _ui.console.print(f"  [bold]{escape(capacity.found())}[/bold]", soft_wrap=True)
+    last = next((level for level in reversed(levels) if level["summary"]["clients"] == capacity.failing), None)
+    if last is not None:
+        over = "; ".join(f"{c['check']} ({c['detail']})" for c in last["checks"] if not c["passed"])
+        _ui.console.print(f"    At {level_name(last)}: {over}", markup=False, soft_wrap=True)
+    report.record(
+        f"at least {capacity.required} concurrent client(s) pass (--min-clients {capacity.required})",
+        capacity.met,
+        capacity.found(),
+    )
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        kind = "notice" if capacity.met else "error"
+        print(f"::{kind} title=Load test capacity::{capacity.found()}; {capacity.verdict()}", flush=True)

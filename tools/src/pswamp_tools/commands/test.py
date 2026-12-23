@@ -201,7 +201,15 @@ def load(
         envvar="LOADTEST_URL",
         help="Test a server already running at this URL and manage no lifecycle (the CI path).",
     ),
-    clients: str = typer.Option("2,4,8,16,32", "--clients", help="Concurrent clients, one level each, comma-separated."),
+    clients: Optional[str] = typer.Option(
+        None, "--clients", help="Concurrent clients, one level each, comma-separated. [default: 2,4,8,16,32]"
+    ),
+    bisect: Optional[str] = typer.Option(
+        None, "--bisect", help="Instead of --clients: search LOW..HIGH (e.g. 1..32) for the most clients that pass every threshold."
+    ),
+    min_clients: Optional[int] = typer.Option(
+        None, "--min-clients", min=1, help="With --bisect: fail unless at least this many clients pass. [default: LOW]"
+    ),
     steady: float = typer.Option(60.0, "--steady", min=5.0, help="Seconds of steady state measured per level."),
     speed: float = typer.Option(1.0, "--speed", min=0.1, max=10.0, help="Replay speed every client plays at."),
     source: str = typer.Option("remote", "--source", help="The streamer source every client plays."),
@@ -225,6 +233,13 @@ def load(
       seek within 2 s and a summary within 5 s (slowest client); /healthz p99
       <= 100 ms; nothing but outage notices on the error tray.
 
+    --bisect LOW..HIGH searches instead: it bisects the range for the most
+    clients that pass every threshold, the server's capacity, settling 10 s
+    before each level. A failing level is run once more and counts as failing
+    only if it fails again (one level can fail by chance). The run passes when
+    the capacity is at least --min-clients, whatever the levels above it did,
+    and ends with the capacity, the level that failed and why: CI's gate.
+
     First comes a warm-up, which nothing is judged on: it waits (3 min at
     most) until the CIM graph is loaded and the live grid is streaming,
     which the server does in the background after /healthz answers, then one
@@ -234,24 +249,38 @@ def load(
     Without --url it owns the server like `pswamp test smoke`: every p-swamp
     container is removed (a running dev stack included), the compose stack is
     built and started with PMU_TEST_STREAMER_MAX_RUNS raised to the largest
-    level, and taken down afterwards. Its server is the dev one (uvicorn
+    level (a search's HIGH), and taken down afterwards. Its server is the dev one (uvicorn
     --reload and its polling watcher). With --url the server's own cap
     applies, and more clients than that are refused (1013). When the server
     under test is this repo's compose stack (:8000 here), the table adds the
     server's and the module worker's CPU and memory.
-    Under GitHub Actions the table is also written to the job summary.
+    Under GitHub Actions the table is also written to the job summary, the
+    capacity first, and the capacity is an annotation on the run.
 
       pswamp test load --clients 8,16 --steady 30
+
+      pswamp test load --bisect 1..32 --min-clients 4 --steady 30
 
       pswamp test load --url http://127.0.0.1:8000 --json load.json
     """
     _ = repo_root()  # fail early, before touching any container, if not in the repo
+    search: tuple[int, int] | None = None
     try:
-        levels = load_test.parse_clients(clients)
+        if bisect is not None:
+            if clients is not None:
+                raise ValueError("--bisect searches for the levels itself: give it or --clients, not both")
+            search = load_test.parse_range(bisect)
+            if min_clients is not None and not search[0] <= min_clients <= search[1]:
+                raise ValueError(f"--min-clients {min_clients} is outside the search, {bisect}: it could never be shown to pass")
+        elif min_clients is not None:
+            raise ValueError("--min-clients is the gate of a search: give --bisect LOW..HIGH with it")
+        levels = load_test.parse_clients(clients or "2,4,8,16,32")
     except ValueError as error:
         _ui.error(str(error))
         raise typer.Exit(2) from None
     if 0 < warmup < 5:
         _ui.error(f"--warmup is 0 (none) or at least 5 seconds, as --steady is, not {warmup:g}")
         raise typer.Exit(2)
-    raise typer.Exit(load_test.load(url, levels, steady, speed, source, json_path, warmup=warmup))
+    raise typer.Exit(
+        load_test.load(url, levels, steady, speed, source, json_path, warmup=warmup, search=search, required=min_clients)
+    )
